@@ -188,6 +188,7 @@
         </label>
       </div>
       {#if !cloud}
+      <strong class="models">Speech model to download</strong>
       <div class="stack" role="radiogroup" aria-label="Speech model">
         {#each models as m (m.id)}
           <label class="perm pick" class:picked={m.id === s?.model}>
@@ -296,6 +297,7 @@
   .pick input { accent-color: var(--primary); margin: 0; }
   .download { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .block { display: block; }
+  .models { margin-top: 8px; font-weight: 600; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip { height: 28px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 400; color: var(--muted); border-color: var(--border); }
   .chip.on { background: var(--active); border-color: var(--active); color: var(--text); font-weight: 500; }

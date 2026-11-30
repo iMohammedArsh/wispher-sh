@@ -69,9 +69,10 @@ Sources, checked 2026-11-30:
 
 - The Mac server transcribes one recording at a time; others wait. Load has not been measured.
 - The Mac must stay awake and online, or everything goes to the 214-minute backup.
-- CPU time, measured live on 2026-11-30: 9 ms for a 25 s cloud request through the Mac, and
-  17 to 82 ms on the Cloudflare backup. The free plan's limit is 10 ms. All requests succeeded,
-  but the backup (and longer clips) may be refused under real use until it is made cheaper.
+- CPU time, measured live on 2026-11-30 after switching to the built-in base64 encoder: 6 ms
+  for a 25 s cloud request through the Mac; on the Cloudflare backup 6 ms for a 3.5 s clip,
+  33 to 36 ms for 25 s and 60 ms for 25 s of quiet speech. The free plan's limit is 10 ms.
+  All requests succeeded, but long ones on the backup may be refused under real use.
 
 ## What was built
 

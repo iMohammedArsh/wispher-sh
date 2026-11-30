@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { boost, pcm16 } from "./audio.js";
+import { boost, pcm16, toBase64 } from "./audio.js";
 
 function wav(samples, rate = 16000) {
   const buffer = new ArrayBuffer(44 + samples.length * 2);
@@ -33,4 +33,8 @@ test("silence and non-WAV data pass through untouched", () => {
   assert.equal(boost(silent).buffer, silent);
   const junk = new Uint8Array(100).buffer;
   assert.equal(boost(junk).buffer, junk);
+});
+test("the encoder keeps every byte", () => {
+  const bytes = Uint8Array.from({ length: 100_000 }, (_, i) => (i * 7) % 256);
+  assert.deepEqual(Uint8Array.from(atob(toBase64(bytes.buffer)), (c) => c.charCodeAt(0)), bytes);
 });

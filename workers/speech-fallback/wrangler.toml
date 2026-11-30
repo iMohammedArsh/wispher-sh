@@ -2,6 +2,8 @@
 name = "hams-stt-fallback"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
+# For node:buffer (the native base64 encoder).
+compatibility_flags = ["nodejs_compat"]
 workers_dev = false
 preview_urls = false
 

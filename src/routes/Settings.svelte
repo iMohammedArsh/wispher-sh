@@ -750,6 +750,7 @@
 
   .output { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
   .choices { display: grid; gap: 6px; grid-auto-rows: 1fr; }
+  .choices + .panel { margin-top: 10px; }
   .choice { display: flex; align-items: center; gap: 10px; padding: 0 12px; min-height: 44px; border: 1px solid var(--border); border-radius: var(--radius-card); cursor: pointer; background: var(--surface); }
   .choice.selected { border-color: var(--text); }
   .result { margin: 0; display: flex; flex-direction: column; gap: 12px; background: var(--raised); border-color: transparent; }

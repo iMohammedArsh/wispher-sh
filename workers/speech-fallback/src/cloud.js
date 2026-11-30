@@ -9,6 +9,7 @@ import { pcm16 } from "./audio.js";
 export const MAX_CLOUD_AUDIO = 8 * 1024 * 1024; // about four minutes of 16 kHz speech
 const RATE = 16000;
 const BYTES_PER_SECOND = RATE * 2;
+const HEADER = 4096; // far more than a WAV header
 const REMEMBER_MS = 5 * 60 * 1000;
 const REMEMBER_MAX = 2000;
 const FIELDS = ["model", "response_format", "temperature", "hams_raw", "languages", "language", "prompt"];
@@ -67,16 +68,16 @@ async function readUpload(request, body) {
   const file = form.get("file");
   if (!file || typeof file === "string") return { error: fail(400, "No audio in the upload.") };
   if (file.size > MAX_CLOUD_AUDIO) return { error: fail(413, "That recording is too long for Hams cloud. Keep it under four minutes.") };
-  const audio = await file.arrayBuffer();
   // The limit counts bytes, so only the one format with a fixed number of bytes a second.
-  if (pcm16(audio)?.rate !== RATE) return { error: fail(415, "Hams cloud takes 16 kHz mono WAV audio.") };
+  // The header says which; reading only that saves copying the whole recording.
+  if (pcm16(await file.slice(0, HEADER).arrayBuffer())?.rate !== RATE) return { error: fail(415, "Hams cloud takes 16 kHz mono WAV audio.") };
   const clean = new FormData();
-  clean.set("file", new Blob([audio], { type: "audio/wav" }), "audio.wav");
+  clean.set("file", file.slice(0, file.size, "audio/wav"), "audio.wav");
   for (const name of FIELDS) {
     const value = form.get(name);
     if (typeof value === "string") clean.set(name, value.slice(0, 2000));
   }
-  return { form: clean, audio, seconds: Math.max(1, Math.ceil((audio.byteLength - 44) / BYTES_PER_SECOND)) };
+  return { form: clean, file, seconds: Math.max(1, Math.ceil((file.size - 44) / BYTES_PER_SECOND)) };
 }
 
 /**
@@ -124,7 +125,7 @@ export async function cloud(request, body, env, token, { mac, workersAi }) {
     console.error("cloud request failed:", error?.message || "unknown");
     return fail(503, "Hams cloud isn't available right now.");
   }
-  return workersAi(upload.form, upload.audio, env);
+  return workersAi(upload.form, await upload.file.arrayBuffer(), env);
 }
 
 /** Daily: only today's counts matter. */
