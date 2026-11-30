@@ -9,6 +9,9 @@ edition = "2021"
 default = ["local-stt"]
 # In-process whisper.cpp. Disable to type-check without a C++ toolchain.
 local-stt = ["dep:whisper-rs"]
+# AI4Bharat's Conformer through ONNX Runtime, for languages Whisper spells badly
+# (Malayalam). The speech server and the bench turn it on.
+conformer = ["local-stt", "dep:ort"]
 # Derive specta::Type on the types the desktop frontend receives (bindings.ts).
 specta = ["dep:specta"]
 
@@ -16,8 +19,9 @@ specta = ["dep:specta"]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "blocking", "multipart"] }
 futures-util = "0.3"
+getrandom = "0.3"
 parking_lot = "0.12"
 thiserror = "2"
 tracing = "0.1"
@@ -25,6 +29,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 dirs = "7"
 rubato = "0.16"
 realfft = "3"
+ort = { version = "=2.0.0-rc.15", optional = true }
 regex = "1"
 whisper-rs = { version = "0.15", optional = true }
 specta = { version = "=2.0.0-rc.28", features = ["derive"], optional = true }

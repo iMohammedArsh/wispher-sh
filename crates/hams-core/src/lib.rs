@@ -6,6 +6,7 @@
 //! (`Recorder`, `Ui`), [`desktop::Desktop`], [`stt::Transcriber`],
 //! [`llm::Polisher`] and [`settings::SecretStore`].
 
+pub mod account;
 pub mod audio;
 pub mod controller;
 pub mod desktop;

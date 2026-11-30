@@ -23,7 +23,7 @@ use crate::llm::{self, Polisher, Task};
 use crate::desktop::{AppTarget, Delivered, Desktop};
 use crate::settings::{DeliveryMode, Settings, SettingsStore};
 use crate::store::{self, NewHistory, Store};
-use crate::stt::{CancelFn, SttRequest, Transcriber};
+use crate::stt::{self, CancelFn, SttRequest, Transcriber};
 use crate::text;
 
 /// A press shorter than this is a tap, not a hold.
@@ -70,6 +70,8 @@ pub trait Recorder: Send + Sync {
 pub trait Ui: Send + Sync {
     fn status(&self, status: &Status);
     fn level(&self, level: f32);
+    /// A shortcut or button was used while signed out: show where to sign in.
+    fn sign_in_needed(&self) {}
     /// Live preview text while recording.
     fn partial(&self, _text: &str) {}
     /// Notes mode: the transcript so far, for the Notes screen.
@@ -77,6 +79,13 @@ pub trait Ui: Send + Sync {
     /// History, stats or the dictionary changed on disk.
     fn data_changed(&self) {}
 }
+
+/// Whether someone is signed in. Dictation, commands and notes need an account.
+pub trait Access: Send + Sync {
+    fn signed_in(&self) -> bool;
+}
+
+pub const SIGN_IN_FIRST: &str = "Sign in to Hams to dictate";
 
 pub type PolisherFactory = Arc<dyn Fn(&Settings) -> Arc<dyn Polisher> + Send + Sync>;
 
@@ -89,6 +98,7 @@ pub struct Deps {
     pub ui: Arc<dyn Ui>,
     pub store: Arc<Store>,
     pub settings: Arc<SettingsStore>,
+    pub access: Arc<dyn Access>,
     /// Read by the keyboard hook so Escape is only swallowed while recording.
     pub recording: Arc<AtomicBool>,
     /// Our own process id: dictating into Hams itself only copies.
@@ -96,6 +106,10 @@ pub struct Deps {
 }
 
 // ---- status sent to the UI -----------------------------------------------------
+
+/// A recording at least this long (ms) was a deliberate attempt to dictate.
+const HEARD_NOTHING_MS: u64 = 1200;
+const HEARD_NOTHING: &str = "Couldn't hear you. Speak a bit closer, or use the built-in mic: Bluetooth headsets often cut soft voices.";
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
@@ -386,6 +400,13 @@ impl Actor {
     }
 
     async fn start(&mut self, kind: Kind, binding: Binding, mode: Mode) {
+        // Checked before the mic opens: signed out, nothing is recorded.
+        if !self.deps.access.signed_in() {
+            self.deps.ui.status(&Status { phase: Phase::Error, kind, message: Some(SIGN_IN_FIRST.into()), ..Status::default() });
+            self.deps.ui.status(&Status::default());
+            self.deps.ui.sign_in_needed();
+            return;
+        }
         let settings = self.deps.settings.get();
         let desktop = Arc::clone(&self.deps.desktop);
         let recorder = Arc::clone(&self.deps.recorder);
@@ -586,7 +607,7 @@ fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink)
                 }
                 // The live preview steps aside until this chunk is done.
                 let _busy = BusyGuard::new(&busy);
-                let mut chunk_request = SttRequest { quiet: captured.quiet, ..chunk_request };
+                let mut chunk_request = SttRequest { quiet: captured.quiet, raw: captured.raw.clone(), ..chunk_request };
                 let language = lock.then(|| stt.resolve_language(&captured.samples, &chunk_request));
                 if let Some(language) = &language {
                     chunk_request.language = language.clone();
@@ -652,6 +673,7 @@ async fn process_note(deps: &Deps, job: Job, note: ChunkTask) {
     if rest.has_speech {
         let mut request = stt_request(&settings, &dictionary);
         request.quiet = rest.quiet;
+        request.raw = rest.raw.clone();
         if let Some(language) = language {
             request.language = language;
         }
@@ -746,6 +768,13 @@ fn spawn_field_learning(deps: &Deps, target: AppTarget, pasted: String) {
     });
 }
 
+/// More than half a second of audio that isn't digital silence (peak above about -52 dBFS).
+fn has_signal(raw: &crate::audio::RawAudio) -> bool {
+    raw.rate > 0
+        && raw.samples.len() as u64 * 1000 / raw.rate as u64 >= 600
+        && raw.samples.iter().any(|s| s.abs() > 0.0025)
+}
+
 fn stt_request(settings: &Settings, dictionary: &[store::DictionaryEntry]) -> SttRequest {
     SttRequest {
         language: settings.language.clone(),
@@ -754,6 +783,7 @@ fn stt_request(settings: &Settings, dictionary: &[store::DictionaryEntry]) -> St
         vocabulary: text::vocabulary(dictionary),
         // Set per recording, from `Captured::quiet`.
         quiet: false,
+        raw: None,
     }
 }
 
@@ -836,20 +866,46 @@ async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>) {
         None => (Vec::new(), None),
     };
     let recorder = Arc::clone(&deps.recorder);
-    let captured = match blocking(move || recorder.stop()).await {
+    let mut captured = match blocking(move || recorder.stop()).await {
         Ok(captured) => captured,
         Err(error) => return fail(error),
     };
+    tracing::info!(
+        "Recording of {} ms: speech {}, quiet {}",
+        captured.duration_ms,
+        captured.has_speech,
+        captured.quiet
+    );
+    // The device's own speech check is what loses quiet voices. A Hams server looks at the
+    // untouched recording with the better check, so give it anything with real signal.
+    if !captured.has_speech && pieces.is_empty() {
+        if let Some(raw) = captured.raw.clone().filter(|raw| has_signal(raw)) {
+            let stt = Arc::clone(&deps.stt);
+            if blocking(move || Ok(stt.judges_speech())).await.unwrap_or(false) {
+                tracing::info!("No speech found on the device; letting the server decide");
+                captured.samples = crate::audio::dsp::resample(&raw.samples, raw.rate, 16_000);
+                captured.has_speech = true;
+            }
+        }
+    }
     if !captured.has_speech && pieces.is_empty() {
         tracing::debug!("No speech detected; nothing to do");
+        // A deliberate hold with nothing heard is a problem the user can fix, so say
+        // so. A brief accidental press stays silent.
+        if captured.duration_ms >= HEARD_NOTHING_MS {
+            return deps.ui.status(&Status { message: Some(HEARD_NOTHING.into()), ..status(Phase::Error) });
+        }
         return deps.ui.status(&Status::default());
     }
+    let quiet = captured.quiet;
+    let captured_ms = captured.duration_ms;
 
     let settings = deps.settings.get();
     let dictionary = deps.store.dictionary().unwrap_or_default();
     if captured.has_speech {
         let mut request = stt_request(&settings, &dictionary);
         request.quiet = captured.quiet;
+        request.raw = captured.raw.clone();
         if let Some(language) = language {
             request.language = language;
         }
@@ -865,11 +921,18 @@ async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>) {
             Err(error) => tracing::warn!("The end of a dictation couldn't be transcribed: {error}"),
         }
     }
-    let raw = pieces.join(" ");
+    let mut raw = pieces.join(" ");
+    if stt::looks_invented(&raw, quiet) {
+        tracing::info!("Dropped a transcript Whisper likely made up from noise: {raw:?}");
+        raw.clear();
+    }
     let transcribed_in = released.elapsed();
     let options = text::Options { voice_commands: settings.voice_commands, remove_fillers: settings.remove_fillers };
     let cleaned = text::clean(&raw, &options);
     if cleaned.is_empty() {
+        if captured_ms >= HEARD_NOTHING_MS {
+            return deps.ui.status(&Status { message: Some(HEARD_NOTHING.into()), ..status(Phase::Error) });
+        }
         return deps.ui.status(&Status::default());
     }
 
@@ -1011,6 +1074,8 @@ mod tests {
         quiet: Mutex<bool>,
         /// Voice-note chunks still to hand out from `drain`.
         chunks: Mutex<u32>,
+        /// `stop` returns the untouched recording too, with a faint voice in it.
+        faint_raw: Mutex<bool>,
     }
     impl Recorder for FakeRecorder {
         fn start(&self, _: Option<&str>) -> AppResult<()> {
@@ -1018,7 +1083,8 @@ mod tests {
             Ok(())
         }
         fn stop(&self) -> AppResult<Captured> {
-            Ok(Captured { samples: vec![0.0; 16_000], duration_ms: 1_500, has_speech: *self.speech.lock(), quiet: *self.quiet.lock() })
+            let raw = (*self.faint_raw.lock()).then(|| Arc::new(crate::audio::RawAudio { samples: vec![0.01; 24_000], rate: 16_000 }));
+            Ok(Captured { samples: vec![0.0; 16_000], duration_ms: 1_500, has_speech: *self.speech.lock(), quiet: *self.quiet.lock(), raw })
         }
         fn cancel(&self) {
             *self.cancels.lock() += 1;
@@ -1027,13 +1093,13 @@ mod tests {
             0.5
         }
         fn snapshot(&self) -> Option<Captured> {
-            Some(Captured { samples: vec![0.0; 16_000], duration_ms: 1_000, has_speech: *self.speech.lock(), quiet: *self.quiet.lock() })
+            Some(Captured { samples: vec![0.0; 16_000], duration_ms: 1_000, has_speech: *self.speech.lock(), quiet: *self.quiet.lock(), raw: None })
         }
         fn drain(&self, _: u32) -> Option<Captured> {
             let mut left = self.chunks.lock();
             (*left > 0).then(|| {
                 *left -= 1;
-                Captured { samples: vec![0.0; 16_000], duration_ms: 30_000, has_speech: true, quiet: *self.quiet.lock() }
+                Captured { samples: vec![0.0; 16_000], duration_ms: 30_000, has_speech: true, quiet: *self.quiet.lock(), raw: None }
             })
         }
     }
@@ -1057,8 +1123,13 @@ mod tests {
         preview_entered: AtomicBool,
         /// A hanging preview pass was told to stop.
         preview_cancelled: AtomicBool,
+        /// Behaves like a Hams server: it looks for speech itself.
+        judges: AtomicBool,
     }
     impl Transcriber for FakeStt {
+        fn judges_speech(&self) -> bool {
+            self.judges.load(Ordering::SeqCst)
+        }
         fn transcribe(&self, _: &[f32], request: &SttRequest) -> AppResult<String> {
             self.languages.lock().push(request.language.clone());
             self.quiet.lock().push(request.quiet);
@@ -1122,7 +1193,18 @@ mod tests {
     }
 
     #[derive(Default)]
+    struct FakeAccess {
+        signed_out: AtomicBool,
+    }
+    impl Access for FakeAccess {
+        fn signed_in(&self) -> bool {
+            !self.signed_out.load(Ordering::SeqCst)
+        }
+    }
+
+    #[derive(Default)]
     struct FakeUi {
+        sign_in_requests: Mutex<u32>,
         statuses: Mutex<Vec<Status>>,
         partials: Mutex<Vec<String>>,
         notes: Mutex<Vec<String>>,
@@ -1132,6 +1214,9 @@ mod tests {
             self.statuses.lock().push(status.clone());
         }
         fn level(&self, _: f32) {}
+        fn sign_in_needed(&self) {
+            *self.sign_in_requests.lock() += 1;
+        }
         fn partial(&self, text: &str) {
             self.partials.lock().push(text.to_string());
         }
@@ -1157,6 +1242,7 @@ mod tests {
     }
 
     struct Harness {
+        access: Arc<FakeAccess>,
         controller: Controller,
         recorder: Arc<FakeRecorder>,
         desktop: Arc<FakeDesktop>,
@@ -1175,7 +1261,9 @@ mod tests {
         let settings_handle = Arc::clone(&settings);
         let polisher: Arc<dyn Polisher> = Arc::new(FakePolisher(polish));
         let stt = Arc::new(FakeStt { text: transcript.into(), ..FakeStt::default() });
+        let access = Arc::new(FakeAccess::default());
         let controller = Controller::spawn(Deps {
+            access: access.clone(),
             recorder: recorder.clone(),
             stt: stt.clone(),
             desktop: desktop.clone(),
@@ -1186,7 +1274,7 @@ mod tests {
             recording: Arc::new(AtomicBool::new(false)),
             own_pid: 1,
         });
-        Harness { controller, recorder, desktop, ui, stt, store, settings: settings_handle }
+        Harness { access, controller, recorder, desktop, ui, stt, store, settings: settings_handle }
     }
 
     impl Harness {
@@ -1212,6 +1300,31 @@ mod tests {
             tokio::task::yield_now().await;
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn signed_out_nothing_records_until_someone_signs_in() {
+        let h = harness("hello", None);
+        h.access.signed_out.store(true, Ordering::SeqCst);
+        for input in [Input::Toggle, Input::Note, Input::Hotkey(HotkeyAction::Pressed(Binding::Command))] {
+            h.send(input);
+        }
+        h.press();
+        settle().await;
+        h.release();
+        settle().await;
+        assert_eq!(*h.recorder.starts.lock(), 0);
+        assert!(h.delivered().is_empty());
+        assert_eq!(*h.ui.sign_in_requests.lock(), 4);
+        assert!(h.ui.statuses.lock().iter().any(|s| s.message.as_deref() == Some(SIGN_IN_FIRST)));
+        assert_eq!(h.phases().last(), Some(&Phase::Idle));
+
+        h.access.signed_out.store(false, Ordering::SeqCst);
+        h.send(Input::Toggle);
+        settle().await;
+        h.send(Input::Stop);
+        settle().await;
+        assert_eq!(h.delivered(), vec!["Hello"]);
     }
 
     #[tokio::test(start_paused = true)]
@@ -1534,6 +1647,67 @@ mod tests {
         settle().await;
         assert!(h.delivered().is_empty());
         assert!(h.store.history("", 10).unwrap().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_hams_server_hears_what_the_device_check_missed() {
+        let h = harness("soft words", None);
+        *h.recorder.speech.lock() = false;
+        *h.recorder.faint_raw.lock() = true;
+        h.stt.judges.store(true, Ordering::SeqCst);
+        h.press();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        h.release();
+        settle().await;
+        assert_eq!(h.delivered(), vec!["Soft words".to_string()], "the recording goes to the server");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_ordinary_engine_still_drops_a_recording_with_no_speech() {
+        let h = harness("ghost", None);
+        *h.recorder.speech.lock() = false;
+        *h.recorder.faint_raw.lock() = true;
+        h.press();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        h.release();
+        settle().await;
+        assert!(h.delivered().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_deliberate_hold_with_nothing_heard_says_so() {
+        let h = harness("ghost", None);
+        *h.recorder.speech.lock() = false;
+        h.press();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        h.release();
+        settle().await;
+        // The fake recording is 1.5 s long: a real attempt, so the user is told.
+        let last = h.ui.statuses.lock().last().cloned().unwrap();
+        assert_eq!(last.phase, Phase::Error);
+        assert!(last.message.unwrap().contains("Couldn't hear you"));
+        assert!(h.delivered().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_invented_transcript_from_a_quiet_recording_is_not_pasted() {
+        let h = harness("Okay. Thank you.", None);
+        *h.recorder.quiet.lock() = true;
+        h.press();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        h.release();
+        settle().await;
+        assert!(h.delivered().is_empty());
+        assert!(h.store.history("", 10).unwrap().is_empty());
+        assert_eq!(h.phases().last(), Some(&Phase::Error));
+
+        // The same words on a normal-level recording are real dictation.
+        let h = harness("Okay. Thank you.", None);
+        h.press();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        h.release();
+        settle().await;
+        assert_eq!(h.delivered().len(), 1);
     }
 
     #[tokio::test(start_paused = true)]

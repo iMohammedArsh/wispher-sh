@@ -13,6 +13,7 @@ use crate::llm::{self, LlmClient, Polisher, Task};
 use crate::settings::{AiProvider, Settings};
 use crate::state::AppState;
 use crate::store::{DictionaryEntry, HistoryItem, Note, Snippet, Stats, Suggestion};
+use crate::stt;
 use crate::stt::models::{self, ModelStatus};
 use crate::{platform, text};
 
@@ -348,6 +349,12 @@ fn diagnostic_text(
     let mut lines = vec![
         format!("Hams {version} on {} ({})", std::env::consts::OS, std::env::consts::ARCH),
         format!("Speech model: {} (downloaded: {})", settings.model, yes(model_installed)),
+        match settings.speech.engine {
+            crate::settings::SpeechEngine::Local => "Speech engine: this computer".to_string(),
+            crate::settings::SpeechEngine::Remote => {
+                format!("Speech engine: hosted server (falls back to this computer: {})", yes(settings.speech.fallback_local))
+            }
+        },
         format!("Language: {}", settings.language),
         format!("Delivery: {:?}", settings.delivery),
         format!("AI polish: {:?} (key saved: {})", settings.ai.provider, yes(has_api_key)),
@@ -432,6 +439,46 @@ pub async fn test_ai(state: State<'_, AppState>) -> AppResult<String> {
             vocabulary: vec!["Hams".into()],
         })
         .await
+}
+
+/// Save (or, when empty, remove) the speech server's token in the OS keychain.
+#[tauri::command]
+pub fn set_speech_token(state: State<AppState>, token: String) -> AppResult<()> {
+    state.secrets.set_account(stt::remote::TOKEN_ACCOUNT, token.trim())
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(specta::Type))]
+pub struct SpeechStatus {
+    has_token: bool,
+    /// Set when the last dictation ran on this computer because the server couldn't be reached.
+    fallback_note: Option<String>,
+}
+
+#[tauri::command]
+pub fn speech_status(state: State<AppState>) -> SpeechStatus {
+    SpeechStatus { has_token: state.secrets.has_account(stt::remote::TOKEN_ACCOUNT), fallback_note: state.speech.note() }
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(specta::Type))]
+pub struct SpeechProbe {
+    millis: u64,
+    endpoint: String,
+}
+
+/// "Test connection": sends one second of silence to the address as typed (not yet
+/// saved) with the typed token, or the saved one when the field is empty.
+#[tauri::command]
+pub async fn test_speech_server(state: State<'_, AppState>, url: String, model: String, token: Option<String>) -> AppResult<SpeechProbe> {
+    let token = token.filter(|t| !t.trim().is_empty()).or_else(|| state.secrets.get_account(stt::remote::TOKEN_ACCOUNT));
+    let timeout = std::time::Duration::from_millis(state.settings.get().speech.remote_timeout_ms);
+    let model = if model.trim().is_empty() { "whisper-1".to_string() } else { model.trim().to_string() };
+    let config = stt::remote::RemoteConfig { url, token, model, timeout };
+    let probe = tauri::async_runtime::spawn_blocking(move || stt::remote::probe(config))
+        .await
+        .map_err(|e| AppError::Transcription(e.to_string()))??;
+    Ok(SpeechProbe { millis: probe.millis, endpoint: probe.endpoint })
 }
 
 #[tauri::command]

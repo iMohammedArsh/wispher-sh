@@ -1,0 +1,13 @@
+# Free always-on backup for the Hams speech server (see README.md).
+name = "hams-stt-fallback"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+preview_urls = false
+
+[ai]
+binding = "AI"
+
+[[routes]]
+pattern = "stt.wusla.co/*"
+zone_name = "wusla.co"

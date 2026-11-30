@@ -49,6 +49,7 @@ import com.wusla.hams.ui.components.Tone
 import com.wusla.hams.ui.theme.HamsType
 import com.wusla.hams.ui.theme.Tokens
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 /** You and its settings areas, one at a time: pick an area, change it, go back. */
 @Composable
@@ -66,10 +67,12 @@ fun SettingsScreen(model: AppModel, area: String?, requestMic: ((Boolean) -> Uni
                 BackBar({ setArea(null) }, "You")
                 Spacer(Modifier.height(8.dp))
                 when (area) {
+                    "account" -> AccountArea(model)
                     "languages" -> LanguagesArea(model) { setArea("model") }
                     "model" -> ModelArea(model)
                     "speech" -> CleanUpArea(model)
                     "ai" -> AiArea(model)
+                    "engine" -> EngineArea()
                     "styles" -> StylesArea(model)
                     "privacy" -> PrivacyArea(model)
                     "setup" -> {
@@ -148,6 +151,87 @@ private fun CleanUpArea(model: AppModel) {
         SwitchRow("Learn from my edits", "Suggest dictionary fixes when you correct a dictation in History", s.learnFromEdits, { v -> model.save { edit { put("learn_from_edits", v) } } })
         Rule()
         SwitchRow("Learn from fixes in the app", "Re-read the field for a minute after inserting and suggest fixes for words you correct there", s.learnFromFields, { v -> model.save { edit { put("learn_from_fields", v) } } })
+    }
+}
+
+/** Where the speech is turned into text: this phone, or a Hams server that does the work. */
+@Composable
+private fun EngineArea() {
+    val c = Tokens.colors
+    val scope = rememberCoroutineScope()
+    var url by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf("") }
+    var enabled by remember { mutableStateOf(false) }
+    var hasToken by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+    var result by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    fun load() {
+        scope.launch {
+            io { speechServerJson() }.onSuccess {
+                val j = JSONObject(it)
+                enabled = j.getBoolean("enabled")
+                url = j.optString("url")
+                hasToken = j.optBoolean("has_token")
+                note = if (j.isNull("fallback_note")) null else j.getString("fallback_note")
+            }
+        }
+    }
+    LaunchedEffect(Unit) { load() }
+
+    ScreenTitle("Speech engine", "On this phone, your voice never leaves it. With a server, each recording is sent to it over HTTPS and the server does the work, so the engine can improve without updating the app.")
+    Panel {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Chip("This phone", {
+                scope.launch { io { setSpeechServer("", "") }.onSuccess { result = null; load() } }
+            }, selected = !enabled)
+            Chip("My server", {
+                if (url.isNotBlank()) scope.launch {
+                    io { setSpeechServer(url, token) }.fold({ result = null; token = ""; load() }, { result = it.message })
+                } else result = "Enter the server's address below, then press Use this server."
+            }, selected = enabled)
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Server address", style = HamsType.bodyStrong, color = c.text)
+        Spacer(Modifier.height(6.dp))
+        Field(url, { url = it }, "Address", placeholder = "https://…")
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Access token", style = HamsType.bodyStrong, color = c.text, modifier = Modifier.weight(1f))
+            if (hasToken) Pill("Saved", Tone.Positive)
+        }
+        Spacer(Modifier.height(6.dp))
+        Field(token, { token = it }, if (hasToken) "Replace token" else "Paste the token", secret = true)
+        Spacer(Modifier.height(4.dp))
+        Muted("Stored encrypted with a key held by Android's secure hardware. It is only ever sent to this address.")
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PrimaryButton("Use this server", {
+                scope.launch {
+                    io { setSpeechServer(url, token) }.fold({ result = "Saved. Dictations now go to your server."; token = ""; load() }, { result = it.message })
+                }
+            }, enabled = url.isNotBlank())
+            QuietButton(if (busy) "Testing…" else "Test", {
+                busy = true
+                result = null
+                scope.launch {
+                    result = io { testSpeechServer(url, token) }.fold({ it }, { it.message ?: "Failed" })
+                    busy = false
+                }
+            }, enabled = !busy && url.isNotBlank())
+        }
+        result?.let {
+            Spacer(Modifier.height(8.dp))
+            Muted(it)
+        }
+    }
+    note?.let {
+        Spacer(Modifier.height(12.dp))
+        Panel {
+            Text("The server wasn't reachable", style = HamsType.bodyStrong, color = c.text)
+            Muted("The last dictation ran on this phone instead. $it")
+        }
     }
 }
 
@@ -290,9 +374,11 @@ private fun StylesArea(model: AppModel) {
 private fun PrivacyArea(model: AppModel) {
     ScreenTitle("Privacy")
     Panel {
-        Muted("Your voice is transcribed on this phone by Whisper. Audio is kept in memory only while you dictate and is never saved or sent.")
+        Muted("Your voice is transcribed on this phone by Whisper. Audio is kept in memory only while you dictate and is never saved or sent. The one exception is a speech server you set up yourself (You → Speech engine): then each recording is sent to that server, over HTTPS, and nowhere else.")
         Spacer(Modifier.height(10.dp))
         Muted("History, your dictionary and snippets are stored only on this phone and excluded from backups.")
+        Spacer(Modifier.height(10.dp))
+        Muted("Your account holds your email, your name if you give one, your signed-in devices and whether you want product news. Nothing you say or type is part of it.")
         Spacer(Modifier.height(10.dp))
         Muted("AI polish is off unless you turn it on. Then only the cleaned-up text goes to the provider you picked, using your key.")
         Spacer(Modifier.height(10.dp))

@@ -1,5 +1,7 @@
 package com.wusla.hams
 
+import com.wusla.hams.core.DeviceDetails
+import android.database.sqlite.SQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.wusla.hams.core.DictationStatus
@@ -68,6 +70,7 @@ class EngineOnDeviceTest {
         }
         override fun onLevel(level: Float) {}
         override fun onPartial(text: String) {}
+        override fun onAccountChanged() {}
         override fun onDataChanged() {}
         override fun log(level: UByte, message: String) {}
     }
@@ -95,6 +98,23 @@ class EngineOnDeviceTest {
         return out.toByteArray()
     }
 
+    /**
+     * Dictation needs an account. The first engine creates the database; the test then caches
+     * an account in it, as signing in would, and opens the engine again.
+     */
+    private fun signedInEngine(dir: File, host: Host): HamsEngine {
+        val device = DeviceDetails("Test device", "test", null)
+        HamsEngine(dir.absolutePath, host, NoVault, device).close()
+        val flags = SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS
+        SQLiteDatabase.openDatabase(File(dir, "hams.sqlite3").path, null, flags).use {
+            it.execSQL(
+                "INSERT OR REPLACE INTO kv(key, value) VALUES ('account', ?)",
+                arrayOf("{\"id\":\"test\",\"email\":\"test@example.com\",\"plan\":\"free\"}"),
+            )
+        }
+        return HamsEngine(dir.absolutePath, host, NoVault, device)
+    }
+
     private object NoVault : SecretVault {
         override fun get(account: String): String? = null
         override fun set(account: String, value: String) = false
@@ -107,7 +127,7 @@ class EngineOnDeviceTest {
         com.wusla.hams.core.Hams.init(context)
         val dir = File(context.cacheDir, "engine-test-${System.nanoTime()}").apply { mkdirs() }
         val host = FakeField()
-        val engine = HamsEngine(dir.absolutePath, host, NoVault)
+        val engine = signedInEngine(dir, host)
         host.engine = engine
         host.pcm = pcmOf(testContext.assets.open("dictation.wav").use { it.readBytes() })
 
@@ -153,7 +173,7 @@ class EngineOnDeviceTest {
         com.wusla.hams.core.Hams.init(context)
         val dir = File(context.cacheDir, "engine-long-${System.nanoTime()}").apply { mkdirs() }
         val host = FakeField()
-        val engine = HamsEngine(dir.absolutePath, host, NoVault)
+        val engine = signedInEngine(dir, host)
         host.engine = engine
         host.paceMs = 50
         val one = pcmOf(testContext.assets.open("dictation.wav").use { it.readBytes() })

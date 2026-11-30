@@ -8,6 +8,8 @@ export const inTauri = "__TAURI_INTERNALS__" in window;
 
 // Types the Rust side sends, generated from the serde structs (see bindings.ts).
 // The `_Serialize` shapes are what Rust emits; they're also valid to send back.
+export type Account = Rust.Account_Serialize;
+export type AccountStatus = Rust.AccountStatus_Serialize;
 export type Phase = Rust.Phase;
 export type Status = Rust.Status_Serialize;
 export type DeliveryMode = Rust.DeliveryMode;
@@ -31,6 +33,9 @@ export type Permissions = Rust.Permissions;
 export type HotkeyMode = Rust.HotkeyMode;
 export type MicPermission = Rust.MicPermission;
 export type RestyleResult = Rust.RestyleResult;
+export type SpeechSettings = Rust.SpeechSettings;
+export type SpeechStatus = Rust.SpeechStatus;
+export type SpeechProbe = Rust.SpeechProbe;
 export type UpdateInfo = Rust.UpdateInfo;
 export type UpdateProgress = Rust.UpdateProgress_Serialize;
 
@@ -44,6 +49,17 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 }
 
 export const api = {
+  accountStatus: () => call<AccountStatus>("account_status"),
+  accountEmailStart: (email: string) => call<void>("account_email_start", { email }),
+  accountEmailVerify: (email: string, code: string) => call<Account>("account_email_verify", { email, code }),
+  accountGoogle: () => call<Account>("account_google"),
+  accountGoogleCancel: () => call<void>("account_google_cancel"),
+  accountRefresh: () => call<void>("account_refresh"),
+  accountSetName: (name: string) => call<Account>("account_set_name", { name }),
+  accountSetNews: (news: boolean) => call<Account>("account_set_news", { news }),
+  accountSignOutDevice: (id: string) => call<Account>("account_sign_out_device", { id }),
+  accountSignOut: () => call<void>("account_sign_out"),
+  accountDelete: () => call<void>("account_delete"),
   getSettings: () => call<SettingsView>("get_settings"),
   saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
   setApiKey: (provider: AiProvider, key: string) => call<void>("set_api_key", { provider, key }),
@@ -94,6 +110,9 @@ export const api = {
   recentApps: () => call<string[]>("recent_apps"),
   defaultAiModel: (provider: AiProvider) => call<string>("default_ai_model", { provider }),
   testAi: () => call<string>("test_ai"),
+  setSpeechToken: (token: string) => call<void>("set_speech_token", { token }),
+  speechStatus: () => call<SpeechStatus>("speech_status"),
+  testSpeechServer: (url: string, model: string, token: string | null) => call<SpeechProbe>("test_speech_server", { url, model, token }),
   /** The models a local Ollama has installed. Rejects with a readable reason when it can't be reached. */
   ollamaModels: () => call<string[]>("ollama_models"),
   autostartEnabled: () => call<boolean>("autostart_enabled"),

@@ -21,4 +21,15 @@ pub struct Captured {
     /// The speech was whispered or far from the microphone (very low level).
     /// `prepare` already compensated; the decoder can be more forgiving too.
     pub quiet: bool,
+    /// The recording as the microphone delivered it (before any clean-up), kept so
+    /// a hosted engine can do the clean-up itself and improve without app updates.
+    /// Set by [`PushRecorder`]; shared, so holding it costs nothing.
+    pub raw: Option<std::sync::Arc<RawAudio>>,
+}
+
+/// Mono samples at the device's own rate.
+#[derive(Debug, Clone, Default)]
+pub struct RawAudio {
+    pub samples: Vec<f32>,
+    pub rate: u32,
 }

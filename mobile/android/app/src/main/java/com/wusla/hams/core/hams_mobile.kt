@@ -693,6 +693,9 @@ internal interface UniffiCallbackInterfaceHostMethod12 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceHostMethod13 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceHostMethod14 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`level`: Byte,`message`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceSecretVaultMethod0 : com.sun.jna.Callback {
@@ -720,7 +723,7 @@ internal open class UniffiVTableCallbackInterfaceDownloadListener(
     }
 
 }
-@Structure.FieldOrder("uniffiFree", "uniffiClone", "micStart", "micStop", "field", "textBeforeCursor", "selectedText", "fieldText", "commit", "deleteBeforeCursor", "copy", "onStatus", "onLevel", "onPartial", "onDataChanged", "log")
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "micStart", "micStop", "field", "textBeforeCursor", "selectedText", "fieldText", "commit", "deleteBeforeCursor", "copy", "onStatus", "onLevel", "onPartial", "onDataChanged", "onAccountChanged", "log")
 internal open class UniffiVTableCallbackInterfaceHost(
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
     @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
@@ -737,7 +740,8 @@ internal open class UniffiVTableCallbackInterfaceHost(
     @JvmField internal var `onLevel`: UniffiCallbackInterfaceHostMethod10? = null,
     @JvmField internal var `onPartial`: UniffiCallbackInterfaceHostMethod11? = null,
     @JvmField internal var `onDataChanged`: UniffiCallbackInterfaceHostMethod12? = null,
-    @JvmField internal var `log`: UniffiCallbackInterfaceHostMethod13? = null,
+    @JvmField internal var `onAccountChanged`: UniffiCallbackInterfaceHostMethod13? = null,
+    @JvmField internal var `log`: UniffiCallbackInterfaceHostMethod14? = null,
 ) : Structure() {
     class UniffiByValue(
         `uniffiFree`: UniffiCallbackInterfaceFree? = null,
@@ -755,8 +759,9 @@ internal open class UniffiVTableCallbackInterfaceHost(
         `onLevel`: UniffiCallbackInterfaceHostMethod10? = null,
         `onPartial`: UniffiCallbackInterfaceHostMethod11? = null,
         `onDataChanged`: UniffiCallbackInterfaceHostMethod12? = null,
-        `log`: UniffiCallbackInterfaceHostMethod13? = null,
-    ): UniffiVTableCallbackInterfaceHost(`uniffiFree`,`uniffiClone`,`micStart`,`micStop`,`field`,`textBeforeCursor`,`selectedText`,`fieldText`,`commit`,`deleteBeforeCursor`,`copy`,`onStatus`,`onLevel`,`onPartial`,`onDataChanged`,`log`,), Structure.ByValue
+        `onAccountChanged`: UniffiCallbackInterfaceHostMethod13? = null,
+        `log`: UniffiCallbackInterfaceHostMethod14? = null,
+    ): UniffiVTableCallbackInterfaceHost(`uniffiFree`,`uniffiClone`,`micStart`,`micStop`,`field`,`textBeforeCursor`,`selectedText`,`fieldText`,`commit`,`deleteBeforeCursor`,`copy`,`onStatus`,`onLevel`,`onPartial`,`onDataChanged`,`onAccountChanged`,`log`,), Structure.ByValue
 
    internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceHost) {
         `uniffiFree` = other.`uniffiFree`
@@ -774,6 +779,7 @@ internal open class UniffiVTableCallbackInterfaceHost(
         `onLevel` = other.`onLevel`
         `onPartial` = other.`onPartial`
         `onDataChanged` = other.`onDataChanged`
+        `onAccountChanged` = other.`onAccountChanged`
         `log` = other.`log`
     }
 
@@ -831,6 +837,26 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_downloadlistener_on_progress(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_account_delete(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_account_email_start(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_account_email_verify(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_account_google(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_account_json(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_account_refresh(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_account_set_name(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_account_set_news(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_account_sign_out(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_account_sign_out_device(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_can_undo(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_cancel(
@@ -846,6 +872,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hams_mobile_checksum_method_hamsengine_dictionary_upsert(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_download_model(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_google_client_id(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_history_clear(
     ): Int
@@ -897,6 +925,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_set_languages(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_set_speech_server(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_settings_json(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_snippet_delete(
@@ -904,6 +934,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hams_mobile_checksum_method_hamsengine_snippet_upsert(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_snippets_json(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_speech_server_json(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_stats_json(
     ): Int
@@ -918,6 +950,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hams_mobile_checksum_method_hamsengine_suggestions_json(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_test_ai(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_test_speech_server(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_toggle(
     ): Int
@@ -950,6 +984,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hams_mobile_checksum_method_host_on_partial(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_host_on_data_changed(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_host_on_account_changed(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_host_log(
     ): Int
@@ -994,8 +1030,28 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_hams_mobile_fn_free_hamsengine(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_hams_mobile_fn_constructor_hamsengine_new(`dataDir`: RustBuffer.ByValue,`host`: Long,`vault`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_hams_mobile_fn_constructor_hamsengine_new(`dataDir`: RustBuffer.ByValue,`host`: Long,`vault`: Long,`device`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
+    external fun uniffi_hams_mobile_fn_method_hamsengine_account_delete(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_account_email_start(`ptr`: Long,`email`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_account_email_verify(`ptr`: Long,`email`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_account_google(`ptr`: Long,`idToken`: RustBuffer.ByValue,`nonce`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_account_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hams_mobile_fn_method_hamsengine_account_refresh(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_account_set_name(`ptr`: Long,`name`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_account_set_news(`ptr`: Long,`news`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_account_sign_out(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_account_sign_out_device(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_can_undo(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1012,6 +1068,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_download_model(`ptr`: Long,`id`: RustBuffer.ByValue,`listener`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_google_client_id(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_history_clear(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_history_delete(`ptr`: Long,`id`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1062,6 +1120,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_set_languages(`ptr`: Long,`codes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_set_speech_server(`ptr`: Long,`url`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_settings_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_snippet_delete(`ptr`: Long,`id`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1069,6 +1129,8 @@ internal object UniffiLib {
     external fun uniffi_hams_mobile_fn_method_hamsengine_snippet_upsert(`ptr`: Long,`trigger`: RustBuffer.ByValue,`expansion`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_snippets_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hams_mobile_fn_method_hamsengine_speech_server_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_stats_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1083,6 +1145,8 @@ internal object UniffiLib {
     external fun uniffi_hams_mobile_fn_method_hamsengine_suggestions_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_test_ai(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hams_mobile_fn_method_hamsengine_test_speech_server(`ptr`: Long,`url`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_toggle(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1121,6 +1185,8 @@ internal object UniffiLib {
     external fun uniffi_hams_mobile_fn_method_host_on_partial(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_host_on_data_changed(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_hams_mobile_fn_method_host_on_account_changed(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_host_log(`ptr`: Long,`level`: Byte,`message`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1266,6 +1332,36 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_downloadlistener_on_progress() and 0xFFFF) != 33169) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_account_delete() and 0xFFFF) != 38693) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_account_email_start() and 0xFFFF) != 6643) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_account_email_verify() and 0xFFFF) != 35143) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_account_google() and 0xFFFF) != 29645) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_account_json() and 0xFFFF) != 14424) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_account_refresh() and 0xFFFF) != 4854) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_account_set_name() and 0xFFFF) != 28834) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_account_set_news() and 0xFFFF) != 27222) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_account_sign_out() and 0xFFFF) != 30890) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_account_sign_out_device() and 0xFFFF) != 38479) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_can_undo() and 0xFFFF) != 932) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1288,6 +1384,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_download_model() and 0xFFFF) != 48724) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_google_client_id() and 0xFFFF) != 18790) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_history_clear() and 0xFFFF) != 4673) {
@@ -1365,6 +1464,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_set_languages() and 0xFFFF) != 46246) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_set_speech_server() and 0xFFFF) != 16949) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_settings_json() and 0xFFFF) != 62790) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1375,6 +1477,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_snippets_json() and 0xFFFF) != 42711) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_speech_server_json() and 0xFFFF) != 60359) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_stats_json() and 0xFFFF) != 27561) {
@@ -1396,6 +1501,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_test_ai() and 0xFFFF) != 47434) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_test_speech_server() and 0xFFFF) != 13876) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_toggle() and 0xFFFF) != 3774) {
@@ -1446,7 +1554,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_host_on_data_changed() and 0xFFFF) != 55281) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_hams_mobile_checksum_method_host_log() and 0xFFFF) != 593) {
+    if ((lib.uniffi_hams_mobile_checksum_method_host_on_account_changed() and 0xFFFF) != 40957) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_host_log() and 0xFFFF) != 56191) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_secretvault_get() and 0xFFFF) != 53562) {
@@ -1455,7 +1566,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_secretvault_set() and 0xFFFF) != 61622) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_hams_mobile_checksum_constructor_hamsengine_new() and 0xFFFF) != 30155) {
+    if ((lib.uniffi_hams_mobile_checksum_constructor_hamsengine_new() and 0xFFFF) != 53005) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -2309,6 +2420,56 @@ public object FfiConverterTypeDownloadListener: FfiConverter<DownloadListener, L
 public interface HamsEngineInterface {
     
     /**
+     * Blocking.
+     */
+    fun `accountDelete`()
+    
+    /**
+     * Blocking: emails a six-digit code.
+     */
+    fun `accountEmailStart`(`email`: kotlin.String)
+    
+    /**
+     * Blocking.
+     */
+    fun `accountEmailVerify`(`email`: kotlin.String, `code`: kotlin.String)
+    
+    /**
+     * Blocking: the ID token from Android's Google sign-in and the nonce it was asked with.
+     */
+    fun `accountGoogle`(`idToken`: kotlin.String, `nonce`: kotlin.String)
+    
+    /**
+     * The signed-in account as JSON, or "null". Dictation needs one.
+     */
+    fun `accountJson`(): kotlin.String
+    
+    /**
+     * Blocking. Offline keeps the cached account.
+     */
+    fun `accountRefresh`()
+    
+    /**
+     * Blocking.
+     */
+    fun `accountSetName`(`name`: kotlin.String)
+    
+    /**
+     * Blocking: product news by email, on or off.
+     */
+    fun `accountSetNews`(`news`: kotlin.Boolean)
+    
+    /**
+     * Blocking. History, words and settings stay on the phone.
+     */
+    fun `accountSignOut`()
+    
+    /**
+     * Blocking: signs another device out.
+     */
+    fun `accountSignOutDevice`(`id`: kotlin.String)
+    
+    /**
      * Whether Undo / Rewrite still apply to the field under the keyboard.
      */
     fun `canUndo`(): kotlin.Boolean
@@ -2336,6 +2497,11 @@ public interface HamsEngineInterface {
      * Blocking (network). Download a model; resumes an interrupted download.
      */
     fun `downloadModel`(`id`: kotlin.String, `listener`: DownloadListener)
+    
+    /**
+     * The OAuth client id Android's Google sign-in asks a token for; empty when not set up.
+     */
+    fun `googleClientId`(): kotlin.String
     
     /**
      * Delete all history except pinned items.
@@ -2466,6 +2632,14 @@ public interface HamsEngineInterface {
     fun `setLanguages`(`codes`: List<kotlin.String>)
     
     /**
+     * Use a hosted speech engine (an address like `https://…`, and its token), or
+     * the phone's own model when `url` is empty. The address and token stay saved
+     * either way. The server does the audio
+     * clean-up and decoding, so improving it needs no app update.
+     */
+    fun `setSpeechServer`(`url`: kotlin.String, `token`: kotlin.String)
+    
+    /**
      * `{"settings": {...}, "has_api_key": bool}`. The settings object is the
      * desktop app's `Settings` (see `src/lib/bindings.ts`); change fields in
      * place and send the whole object back to keep fields this app doesn't know.
@@ -2477,6 +2651,12 @@ public interface HamsEngineInterface {
     fun `snippetUpsert`(`trigger`: kotlin.String, `expansion`: kotlin.String)
     
     fun `snippetsJson`(): kotlin.String
+    
+    /**
+     * JSON `{enabled, url, has_token, fallback_note}` for the speech engine screen.
+     * `fallback_note` says why the last dictation ran on the phone instead.
+     */
+    fun `speechServerJson`(): kotlin.String
     
     /**
      * JSON `Stats`.
@@ -2507,6 +2687,13 @@ public interface HamsEngineInterface {
      * Blocking (network). Send a sample sentence through the configured provider.
      */
     fun `testAi`(): kotlin.String
+    
+    /**
+     * Send one second of silence to the server and say how it went ("Connected,
+     * 230 ms"); an error explains what's wrong. Slow: call it off the main thread.
+     * An empty `token` uses the saved one.
+     */
+    fun `testSpeechServer`(`url`: kotlin.String, `token`: kotlin.String): kotlin.String
     
     /**
      * Start hands-free, or finish the current recording.
@@ -2554,7 +2741,7 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
      * Open (or create) the database in `data_dir` and start the engine.
      * Create one per process and keep it for the life of the app.
      */
-    constructor(`dataDir`: kotlin.String, `host`: Host, `vault`: SecretVault) :
+    constructor(`dataDir`: kotlin.String, `host`: Host, `vault`: SecretVault, `device`: DeviceDetails) :
         this(UniffiWithHandle, 
     uniffiRustCallWithError(HamsException) { _status ->
     UniffiLib.uniffi_hams_mobile_fn_constructor_hamsengine_new(
@@ -2562,7 +2749,8 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
         
         FfiConverterString.lower(`dataDir`),
         FfiConverterTypeHost.lower(`host`),
-        FfiConverterTypeSecretVault.lower(`vault`),_status)
+        FfiConverterTypeSecretVault.lower(`vault`),
+        FfiConverterTypeDeviceDetails.lower(`device`),_status)
 }
     )
 
@@ -2641,6 +2829,173 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
             UniffiLib.uniffi_hams_mobile_fn_clone_hamsengine(handle, status)
         }
     }
+
+    
+    /**
+     * Blocking.
+     */
+    @Throws(HamsException::class)override fun `accountDelete`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_account_delete(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Blocking: emails a six-digit code.
+     */
+    @Throws(HamsException::class)override fun `accountEmailStart`(`email`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_account_email_start(
+        it,
+        
+        FfiConverterString.lower(`email`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Blocking.
+     */
+    @Throws(HamsException::class)override fun `accountEmailVerify`(`email`: kotlin.String, `code`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_account_email_verify(
+        it,
+        
+        FfiConverterString.lower(`email`),
+        FfiConverterString.lower(`code`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Blocking: the ID token from Android's Google sign-in and the nonce it was asked with.
+     */
+    @Throws(HamsException::class)override fun `accountGoogle`(`idToken`: kotlin.String, `nonce`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_account_google(
+        it,
+        
+        FfiConverterString.lower(`idToken`),
+        FfiConverterString.lower(`nonce`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The signed-in account as JSON, or "null". Dictation needs one.
+     */override fun `accountJson`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_account_json(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Blocking. Offline keeps the cached account.
+     */
+    @Throws(HamsException::class)override fun `accountRefresh`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_account_refresh(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Blocking.
+     */
+    @Throws(HamsException::class)override fun `accountSetName`(`name`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_account_set_name(
+        it,
+        
+        FfiConverterString.lower(`name`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Blocking: product news by email, on or off.
+     */
+    @Throws(HamsException::class)override fun `accountSetNews`(`news`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_account_set_news(
+        it,
+        
+        FfiConverterBoolean.lower(`news`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Blocking. History, words and settings stay on the phone.
+     */override fun `accountSignOut`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_account_sign_out(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Blocking: signs another device out.
+     */
+    @Throws(HamsException::class)override fun `accountSignOutDevice`(`id`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_account_sign_out_device(
+        it,
+        
+        FfiConverterString.lower(`id`),_status)
+}
+    }
+    
+    
 
     
     /**
@@ -2765,6 +3120,22 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 }
     }
     
+    
+
+    
+    /**
+     * The OAuth client id Android's Google sign-in asks a token for; empty when not set up.
+     */override fun `googleClientId`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_google_client_id(
+        it,
+        _status)
+}
+    }
+    )
+    }
     
 
     
@@ -3198,6 +3569,27 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 
     
     /**
+     * Use a hosted speech engine (an address like `https://…`, and its token), or
+     * the phone's own model when `url` is empty. The address and token stay saved
+     * either way. The server does the audio
+     * clean-up and decoding, so improving it needs no app update.
+     */
+    @Throws(HamsException::class)override fun `setSpeechServer`(`url`: kotlin.String, `token`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_set_speech_server(
+        it,
+        
+        FfiConverterString.lower(`url`),
+        FfiConverterString.lower(`token`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * `{"settings": {...}, "has_api_key": bool}`. The settings object is the
      * desktop app's `Settings` (see `src/lib/bindings.ts`); change fields in
      * place and send the whole object back to keep fields this app doesn't know.
@@ -3250,6 +3642,24 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
     callWithHandle {
     uniffiRustCallWithError(HamsException) { _status ->
     UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_snippets_json(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * JSON `{enabled, url, has_token, fallback_note}` for the speech engine screen.
+     * `fallback_note` says why the last dictation ran on the phone instead.
+     */
+    @Throws(HamsException::class)override fun `speechServerJson`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_speech_server_json(
         it,
         _status)
 }
@@ -3367,6 +3777,27 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
     UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_test_ai(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Send one second of silence to the server and say how it went ("Connected,
+     * 230 ms"); an error explains what's wrong. Slow: call it off the main thread.
+     * An empty `token` uses the saved one.
+     */
+    @Throws(HamsException::class)override fun `testSpeechServer`(`url`: kotlin.String, `token`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_test_speech_server(
+        it,
+        
+        FfiConverterString.lower(`url`),
+        FfiConverterString.lower(`token`),_status)
 }
     }
     )
@@ -3615,6 +4046,11 @@ public interface Host {
      * History, the dictionary or settings changed.
      */
     fun `onDataChanged`()
+    
+    /**
+     * Someone signed in or out, or the account's details changed.
+     */
+    fun `onAccountChanged`()
     
     /**
      * Engine log lines (level: 1 error … 5 trace).
@@ -3934,6 +4370,21 @@ open class HostImpl: Disposable, AutoCloseable, Host
 
     
     /**
+     * Someone signed in or out, or the account's details changed.
+     */override fun `onAccountChanged`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_host_on_account_changed(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
      * Engine log lines (level: 1 error … 5 trace).
      */override fun `log`(`level`: kotlin.UByte, `message`: kotlin.String)
         = 
@@ -4119,7 +4570,18 @@ internal object uniffiCallbackInterfaceHost {
             uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
         }
     }
-    internal object `log`: UniffiCallbackInterfaceHostMethod13 {
+    internal object `onAccountChanged`: UniffiCallbackInterfaceHostMethod13 {
+        override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeHost.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onAccountChanged`(
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `log`: UniffiCallbackInterfaceHostMethod14 {
         override fun callback(`uniffiHandle`: Long,`level`: Byte,`message`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeHost.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -4161,6 +4623,7 @@ internal object uniffiCallbackInterfaceHost {
         `onLevel`,
         `onPartial`,
         `onDataChanged`,
+        `onAccountChanged`,
         `log`,
     )
 
@@ -4561,6 +5024,58 @@ public object FfiConverterTypeSecretVault: FfiConverter<SecretVault, Long> {
 
     override fun write(value: SecretVault, buf: ByteBuffer) {
         buf.putLong(lower(value))
+    }
+}
+
+
+
+/**
+ * What this phone tells the account server about itself.
+ */
+data class DeviceDetails (
+    /**
+     * The model ("Pixel 8"), not a name the owner chose.
+     */
+    var `name`: kotlin.String
+    , 
+    var `appVersion`: kotlin.String
+    , 
+    /**
+     * Debug builds only: an account server on the development computer.
+     */
+    var `testServer`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDeviceDetails: FfiConverterRustBuffer<DeviceDetails> {
+    override fun read(buf: ByteBuffer): DeviceDetails {
+        return DeviceDetails(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DeviceDetails) = (
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`appVersion`) +
+            FfiConverterOptionalString.allocationSize(value.`testServer`)
+    )
+
+    override fun write(value: DeviceDetails, buf: ByteBuffer) {
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`appVersion`, buf)
+            FfiConverterOptionalString.write(value.`testServer`, buf)
     }
 }
 

@@ -35,3 +35,10 @@ w3_debug.png
 
 # Design tool working files
 .taste-skill/
+
+# hams-bench output (baselines live in bench/baselines/)
+bench-results/
+
+# Worker local secrets and state
+.dev.vars
+.wrangler/

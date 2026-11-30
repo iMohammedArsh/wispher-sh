@@ -1,0 +1,19 @@
+{
+  "name": "hams-accounts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler d1 migrations apply hams-accounts --local && wrangler dev",
+    "test": "vitest run",
+    "check": "tsc --noEmit",
+    "deploy": "wrangler d1 migrations apply hams-accounts --remote && wrangler deploy",
+    "send-news": "node scripts/send-news.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.10.0",
+    "@cloudflare/workers-types": "5.20261128.1",
+    "typescript": "7.0.2",
+    "vitest": "4.1.12",
+    "wrangler": "4.169.0"
+  }
+}

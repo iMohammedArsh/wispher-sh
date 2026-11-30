@@ -483,6 +483,7 @@ private fun MicPad(
     val c = Tokens.colors
     val view = LocalView.current
     val engine = Hams.engineOrNull
+    val signedIn = Hams.account.collectAsState().value != null
     val recording = phase == Phase.RECORDING
     val working = phase == Phase.TRANSCRIBING || phase == Phase.POLISHING || phase == Phase.DELIVERING
     val pad = if (editor.hasSelection) Pad.COMMAND else Pad.DICTATE
@@ -491,6 +492,7 @@ private fun MicPad(
     val blocker: Pair<String, String?>? = when {
         !ready -> "Starting…" to "-"
         engine == null -> "Hams couldn't start. Open the app to see why." to null
+        !signedIn -> "Tap to sign in to Hams." to "signin"
         editor.kind == FieldKind.PASSWORD -> "Hams is off in password fields." to "-"
         !editor.micAllowed -> "Tap to allow the microphone in Hams." to "permission"
         !editor.modelReady -> "Tap to download the speech model." to "model"

@@ -54,6 +54,24 @@ pub const CATALOG: &[ModelInfo] = &[
         mobile: false,
     },
     ModelInfo {
+        id: "small.en",
+        file: "ggml-small.en.bin",
+        label: "Small · English",
+        size_mb: 466,
+        multilingual: false,
+        note: "English only. More accurate for English than Small, same speed.",
+        mobile: false,
+    },
+    ModelInfo {
+        id: "distil-large-v3",
+        file: "ggml-distil-large-v3.bin",
+        label: "Distil Large v3 · English",
+        size_mb: 1520,
+        multilingual: false,
+        note: "English only. Near-Large accuracy at about six times Large's speed. Needs Apple Silicon or a fast CPU.",
+        mobile: false,
+    },
+    ModelInfo {
         id: "base-q5_1",
         file: "ggml-base-q5_1.bin",
         label: "Base",
@@ -95,6 +113,13 @@ pub const CATALOG: &[ModelInfo] = &[
 pub const MOBILE_DEFAULT: &str = "base-q5_1";
 
 const BASE_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
+/// Distil-Whisper publishes its ggml files in its own repository.
+const DISTIL_URL: &str = "https://huggingface.co/distil-whisper/distil-large-v3-ggml/resolve/main";
+
+fn url_for(model: &ModelInfo) -> String {
+    let base = if model.id.starts_with("distil-") { DISTIL_URL } else { BASE_URL };
+    format!("{base}/{}", model.file)
+}
 
 pub fn info(id: &str) -> Option<&'static ModelInfo> {
     CATALOG.iter().find(|m| m.id == id)
@@ -106,6 +131,29 @@ pub fn path_for(id: &str) -> Option<PathBuf> {
 
 pub fn is_installed(id: &str) -> bool {
     path_for(id).is_some_and(|p| p.is_file())
+}
+
+/// Models trained on one language, by (language, file in the models folder). They are
+/// not in the catalog: nothing hosts a download for them yet, so they are built here
+/// with `scripts/make-language-pack.sh`. Whisper itself can't write Malayalam (it
+/// answers in other scripts and loops).
+pub const LANGUAGE_PACKS: &[(&str, &str)] = &[("ml", "ggml-pack-ml.bin")];
+
+/// The installed pack for this language, if any.
+pub fn language_pack(language: &str) -> Option<PathBuf> {
+    let (_, file) = LANGUAGE_PACKS.iter().find(|(code, _)| *code == language)?;
+    Some(crate::paths::models_dir().join(file)).filter(|path| path.is_file())
+}
+
+/// Languages that also have a Conformer pack, by (language, folder in the models
+/// folder). Only builds with the `conformer` feature use one; it spells better than
+/// the Whisper pack above (Malayalam FLEURS: 6% of characters wrong against 8%).
+pub const CONFORMER_PACKS: &[(&str, &str)] = &[("ml", "conformer-ml")];
+
+/// The installed Conformer pack for this language, if any.
+pub fn conformer_pack(language: &str) -> Option<PathBuf> {
+    let (_, folder) = CONFORMER_PACKS.iter().find(|(code, _)| *code == language)?;
+    Some(crate::paths::models_dir().join(folder)).filter(|dir| dir.join("vocab.txt").is_file())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -151,7 +199,7 @@ pub async fn download_cancellable(id: &str, cancel: Arc<AtomicBool>, progress: i
     if target.is_file() {
         return Ok(target);
     }
-    let url = format!("{BASE_URL}/{}", model.file);
+    let url = url_for(model);
     fetch(&url, &target, model.size_mb as u64 * 1_048_576, &cancel, STALL_TIMEOUT, progress).await?;
     Ok(target)
 }
@@ -260,6 +308,29 @@ pub fn delete(id: &str) -> AppResult<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn catalog_ids_and_files_are_unique() {
+        for (i, a) in super::CATALOG.iter().enumerate() {
+            for b in &super::CATALOG[i + 1..] {
+                assert_ne!(a.id, b.id);
+                assert_ne!(a.file, b.file);
+            }
+        }
+    }
+
+    #[test]
+    fn distil_models_come_from_the_distil_repository() {
+        let url = super::url_for(super::info("distil-large-v3").unwrap());
+        assert_eq!(url, "https://huggingface.co/distil-whisper/distil-large-v3-ggml/resolve/main/ggml-distil-large-v3.bin");
+        assert!(super::url_for(super::info("small").unwrap()).starts_with("https://huggingface.co/ggerganov/whisper.cpp/"));
+    }
+
+    #[test]
+    fn english_only_models_are_flagged() {
+        assert!(!super::info("distil-large-v3").unwrap().multilingual);
+        assert!(!super::info("small.en").unwrap().multilingual);
+    }
+
     use super::*;
     use std::sync::atomic::AtomicUsize;
     use tokio::io::AsyncReadExt;

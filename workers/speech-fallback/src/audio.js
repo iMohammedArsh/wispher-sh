@@ -1,0 +1,73 @@
+// Gives a quiet 16-bit mono WAV a lift before Whisper hears it. This is the small part of
+// Hams' quiet-speech clean-up that fits in a Worker: no noise gate, no voice-band trim.
+const TARGET = 0.08; // about -22 dBFS: where normal speech sits
+const MAX_GAIN = 31.6; // +30 dB
+const PEAK = 0.95;
+
+/** Finds the PCM data of a 16-bit WAV, or null when it is anything else. */
+export function pcm16(buffer) {
+  const view = new DataView(buffer);
+  if (buffer.byteLength < 44 || view.getUint32(0, false) !== 0x52494646 || view.getUint32(8, false) !== 0x57415645) return null;
+  let at = 12;
+  let ok = false;
+  let rate = 16000;
+  while (at + 8 <= buffer.byteLength) {
+    const id = view.getUint32(at, false);
+    const size = view.getUint32(at + 4, true);
+    if (id === 0x666d7420) { // "fmt "
+      ok = view.getUint16(at + 8, true) === 1 && view.getUint16(at + 10, true) === 1 && view.getUint16(at + 22, true) === 16;
+      rate = view.getUint32(at + 12, true);
+    } else if (id === 0x64617461) { // "data"
+      if (!ok) return null;
+      const length = Math.min(size, buffer.byteLength - at - 8) & ~1;
+      return { offset: at + 8, length, rate };
+    }
+    at += 8 + size + (size & 1);
+  }
+  return null;
+}
+
+/** Level of the louder frames (the 90th percentile of 20 ms RMS), 0..1. */
+function speechLevel(view, offset, count, rate) {
+  const frame = Math.max(1, Math.round(rate * 0.02));
+  const levels = [];
+  for (let start = 0; start + frame <= count; start += frame) {
+    let sum = 0;
+    for (let i = start; i < start + frame; i++) {
+      const s = view.getInt16(offset + i * 2, true) / 32768;
+      sum += s * s;
+    }
+    levels.push(Math.sqrt(sum / frame));
+  }
+  if (!levels.length) return 0;
+  levels.sort((a, b) => a - b);
+  return levels[Math.min(levels.length - 1, Math.floor(levels.length * 0.9))];
+}
+
+/** Returns the audio, louder when it was quiet. Anything unexpected comes back unchanged. */
+export function boost(buffer) {
+  const found = pcm16(buffer);
+  if (!found) return { buffer, gainDb: 0 };
+  const view = new DataView(buffer);
+  const count = found.length / 2;
+  let peak = 0;
+  for (let i = 0; i < count; i++) peak = Math.max(peak, Math.abs(view.getInt16(found.offset + i * 2, true)) / 32768);
+  const level = speechLevel(view, found.offset, count, found.rate || 16000);
+  if (peak === 0 || level === 0) return { buffer, gainDb: 0 };
+  const gain = Math.min(TARGET / level, MAX_GAIN, PEAK / peak);
+  if (gain <= 1.2) return { buffer, gainDb: 0 };
+  const out = buffer.slice(0);
+  const target = new DataView(out);
+  for (let i = 0; i < count; i++) {
+    const v = Math.round(view.getInt16(found.offset + i * 2, true) * gain);
+    target.setInt16(found.offset + i * 2, Math.max(-32768, Math.min(32767, v)), true);
+  }
+  return { buffer: out, gainDb: Math.round(20 * Math.log10(gain) * 10) / 10 };
+}
+
+export function toBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}

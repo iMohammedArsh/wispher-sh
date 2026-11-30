@@ -1,5 +1,5 @@
 // One app-wide store, fed by Rust events. Components read it directly.
-import { api, errorText, on, type Permissions, type Settings, type SettingsView, type Status, type UpdateInfo, type UpdateProgress } from "./ipc";
+import { api, errorText, on, type Account, type Permissions, type Settings, type SettingsView, type Status, type UpdateInfo, type UpdateProgress } from "./ipc";
 
 const idle: Status = {
   phase: "idle",
@@ -13,12 +13,16 @@ const idle: Status = {
 };
 
 export type Route = "home" | "history" | "notes" | "dictionary" | "snippets" | "styles" | "settings";
-export type SettingsArea = "general" | "shortcuts" | "speech" | "output" | "ai" | "learning" | "updates" | "health";
+export type SettingsArea = "account" | "general" | "shortcuts" | "speech" | "output" | "ai" | "learning" | "updates" | "health";
 
 class AppStore {
   status = $state<Status>(idle);
   view = $state<SettingsView | null>(null);
   route = $state<Route>("home");
+  /** Who is signed in. null shows the sign-in screen (once `accountKnown`). */
+  account = $state.raw<Account | null>(null);
+  accountKnown = $state(false);
+  googleSignIn = $state(false);
   /** Which Settings view is open. */
   settingsArea = $state<SettingsArea>("general");
   /** Learned corrections waiting for approval (the Dictionary nav count). */
@@ -48,6 +52,15 @@ class AppStore {
 
   async init() {
     await on<Status>("status", (s) => (this.status = s));
+    await on<Account | null>("account-changed", (a) => (this.account = a));
+    try {
+      const { account, google } = await api.accountStatus();
+      this.account = account;
+      this.googleSignIn = google;
+    } catch (error) {
+      this.notify(errorText(error), "error");
+    }
+    this.accountKnown = true;
     await on("data-changed", () => {
       this.dataVersion++;
       void this.refreshSuggestions();
@@ -108,6 +121,19 @@ class AppStore {
     } finally {
       this.#rearming = false;
     }
+  }
+
+  /** After the sign-in screen succeeds. The news choice is only ever turned on here. */
+  signedIn(account: Account, news: boolean) {
+    this.account = account;
+    this.route = "home";
+    if (news) void api.accountSetNews(true).then((a) => (this.account = a), (e) => this.notify(errorText(e), "error"));
+  }
+
+  signedOut() {
+    this.account = null;
+    this.route = "home";
+    this.settingsArea = "general";
   }
 
   openSettings(area: SettingsArea) {

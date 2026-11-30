@@ -158,6 +158,11 @@ pub fn hotkey_mode() -> super::HotkeyMode {
     super::HotkeyMode::Active
 }
 
+pub fn open_url(url: &str) {
+    // Not through `cmd`, which would cut the address at its first `&`.
+    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+}
+
 pub fn open_permission_settings(kind: &str) {
     let uri = if kind == "microphone" { "ms-settings:privacy-microphone" } else { "ms-settings:privacy" };
     let _ = std::process::Command::new("cmd").args(["/C", "start", "", uri]).spawn();

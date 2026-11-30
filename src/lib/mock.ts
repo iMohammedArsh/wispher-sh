@@ -1,7 +1,7 @@
 // Sample data for `vite dev` in a plain browser (no Tauri). Never bundled in
 // production: ipc.ts only imports this behind `import.meta.env.DEV`.
 // Totals are computed from the rows, so the screens show figures that add up.
-import type { DictionaryEntry, HistoryItem, ModelStatus, Note, Settings, SettingsView, Snippet, Stats, StyleInfo, Suggestion } from "./ipc";
+import type { Account, DictionaryEntry, HistoryItem, ModelStatus, Note, Settings, SettingsView, Snippet, Stats, StyleInfo, Suggestion } from "./ipc";
 
 const DAY = 86_400_000;
 const now = Date.now();
@@ -22,6 +22,7 @@ const settings: Settings = {
   language: "auto",
   languages: ["en", "ml"],
   model: "small",
+  speech: { engine: "local", remote_url: "", remote_model: "", fallback_local: true, remote_timeout_ms: 20000 },
   delivery: "paste_restore",
   remove_fillers: true,
   voice_commands: true,
@@ -167,7 +168,38 @@ let view: SettingsView = { settings, has_api_key: true, platform: "macos", hotke
 let access = !location.search.includes("empty");
 let mic: "granted" | "denied" | "undetermined" = location.search.includes("empty") ? "undetermined" : "granted";
 
+// main.html?signedout shows the sign-in screen; the code there is 123456.
+const person: Account = {
+  id: "u1",
+  email: "sam@example.com",
+  name: "Sam",
+  plan: "free",
+  prefs: { news: false },
+  devices: [
+    { id: "s1", platform: "macos", name: "Mac (Mac15,3)", app_version: "0.2.0", last_used_at: Math.floor(now / 1000), current: true },
+    { id: "s2", platform: "android", name: "Pixel 8", app_version: "0.0.3", last_used_at: Math.floor((now - 3 * DAY) / 1000), current: false },
+  ],
+};
+let account: Account | null = location.search.includes("signedout") ? null : person;
+
+function mockAccount(command: string, args: Record<string, unknown>): unknown {
+  switch (command) {
+    case "account_status": return { account, google: true };
+    case "account_email_verify":
+      if (args.code !== "123456") return Promise.reject("That code is wrong or has expired.");
+      return (account = { ...person, email: String(args.email) });
+    case "account_google": return (account = person);
+    case "account_set_name": return (account = { ...account!, name: String(args.name) });
+    case "account_set_news": return (account = { ...account!, prefs: { news: Boolean(args.news) } });
+    case "account_sign_out_device": return (account = { ...account!, devices: account!.devices.filter((d) => d.id !== args.id) });
+    case "account_sign_out":
+    case "account_delete": account = null; return;
+    default: return;
+  }
+}
+
 export function mockCall(command: string, args: Record<string, unknown> = {}): unknown {
+  if (command.startsWith("account_")) return mockAccount(command, args);
   switch (command) {
     case "get_settings": return structuredClone(view);
     case "save_settings": view = { ...view, settings: args.settings as Settings }; return;
@@ -214,6 +246,9 @@ export function mockCall(command: string, args: Record<string, unknown> = {}): u
     case "styles": return styles;
     case "recent_apps": return ["Slack", "Mail", "Cursor", "Notion", "Linear", "Messages", "Safari"];
     case "default_ai_model": return "gemini-3.1-flash-lite";
+    case "speech_status": return { has_token: false, fallback_note: null };
+    case "set_speech_token": return;
+    case "test_speech_server": return new Promise((done, fail) => setTimeout(() => (String(args.url).startsWith("https://") ? done({ millis: 412, endpoint: `${args.url}/v1/audio/transcriptions` }) : fail("Use https:// unless the server is on this computer or your own network.")), 600));
     case "ollama_models": return ["llama3.2:latest", "qwen2.5:7b"];
     case "autostart_enabled": return true;
     case "app_version": return "0.2.0";

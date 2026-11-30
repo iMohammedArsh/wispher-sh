@@ -109,6 +109,7 @@ impl Host for FakeHost {
     fn on_level(&self, _level: f32) {}
     fn on_partial(&self, _text: String) {}
     fn on_data_changed(&self) {}
+    fn on_account_changed(&self) {}
     fn log(&self, _level: u8, _message: String) {}
 }
 
@@ -149,13 +150,48 @@ fn temp_dir() -> String {
     dir.to_string_lossy().into_owned()
 }
 
-fn engine(host: &Arc<FakeHost>, heard: &'static str) -> Arc<HamsEngine> {
-    let engine = Arc::new(
-        HamsEngine::build(&temp_dir(), host.clone(), Arc::new(FakeVault::default()), Arc::new(FakeWhisper(heard)))
-            .unwrap(),
-    );
+fn device() -> DeviceDetails {
+    DeviceDetails { name: "Test Phone".into(), app_version: "1".into(), test_server: None }
+}
+
+/// Dictation needs an account: puts a cached one in the database before the engine opens it.
+fn sign_in(data_dir: &str) {
+    let _ = std::fs::create_dir_all(data_dir);
+    let store = Store::open(&std::path::Path::new(data_dir).join("hams.sqlite3")).unwrap();
+    store.set_json("account", &serde_json::json!({ "id": "u1", "email": "a@example.com", "plan": "free" })).unwrap();
+}
+
+fn engine_at(data_dir: &str, host: &Arc<FakeHost>, heard: &'static str) -> Arc<HamsEngine> {
+    let vault = Arc::new(FakeVault::default());
+    let engine = Arc::new(HamsEngine::build(data_dir, host.clone(), vault, Arc::new(FakeWhisper(heard)), device()).unwrap());
     *host.engine.lock() = Some(Arc::downgrade(&engine));
     engine
+}
+
+fn engine(host: &Arc<FakeHost>, heard: &'static str) -> Arc<HamsEngine> {
+    let dir = temp_dir();
+    sign_in(&dir);
+    engine_at(&dir, host, heard)
+}
+
+#[test]
+fn signed_out_the_keyboard_records_nothing() {
+    let host = FakeHost::new(FieldKind::Text);
+    let engine = engine_at(&temp_dir(), &host, "hello");
+    assert_eq!(engine.account_json(), "null");
+    engine.press(Pad::Dictate);
+    let error = host.wait_for(Phase::Error);
+    assert_eq!(error.message.as_deref(), Some(controller::SIGN_IN_FIRST));
+    assert!(!host.mic_open.load(Ordering::SeqCst));
+    assert!(host.text.lock().is_empty());
+}
+
+#[test]
+fn only_a_development_computer_can_replace_the_account_server() {
+    assert_eq!(account_server(Some("http://10.0.2.2:8788")), "http://10.0.2.2:8788");
+    for other in [None, Some("http://evil.example"), Some("https://evil.example"), Some("http://10.0.2.2.evil.example")] {
+        assert_eq!(account_server(other), "https://api.wusla.co", "{other:?}");
+    }
 }
 
 /// Hold the pad long enough to be a hold (not a tap), then let go.
@@ -313,6 +349,64 @@ fn api_keys_go_to_the_vault() {
     assert!(engine.set_api_key("not-a-provider".into(), "x".into()).is_err());
 }
 
+/// A tiny HTTP server that answers every request with `{"text": …}`.
+fn speech_server(text: &'static str) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            // Read the whole upload first; answering early cuts the client off mid-send.
+            let (mut seen, mut buf, mut expected) = (Vec::new(), [0u8; 65536], None);
+            loop {
+                let n = stream.read(&mut buf).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                seen.extend_from_slice(&buf[..n]);
+                let head = String::from_utf8_lossy(&seen).to_string();
+                if let Some(split) = head.find("\r\n\r\n") {
+                    let length = head[..split]
+                        .lines()
+                        .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap()))
+                        .unwrap_or(0);
+                    if seen.len() >= *expected.get_or_insert(split + 4 + length) {
+                        break;
+                    }
+                }
+            }
+            let body = format!(r#"{{"text":"{text}"}}"#);
+            let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
+        }
+    });
+    url
+}
+
+#[test]
+fn the_speech_engine_can_be_a_hosted_server_and_back() {
+    let host = FakeHost::new(FieldKind::Text);
+    let engine = engine(&host, "from the phone");
+    let state = |engine: &HamsEngine| -> serde_json::Value { serde_json::from_str(&engine.speech_server_json().unwrap()).unwrap() };
+    assert_eq!(state(&engine)["enabled"], false);
+
+    // An address on the open internet must be https.
+    assert!(engine.set_speech_server("http://stt.example.com".into(), "tok".into()).is_err());
+    assert_eq!(state(&engine)["enabled"], false);
+
+    let url = speech_server("from the server");
+    engine.set_speech_server(url.clone(), " tok ".into()).unwrap();
+    let view = state(&engine);
+    assert_eq!((view["enabled"].clone(), view["has_token"].clone()), (true.into(), true.into()));
+    assert!(engine.test_speech_server(url, String::new()).unwrap().starts_with("Connected"));
+    hold_and_speak(&engine, &host);
+    host.wait_for(Phase::Done);
+    assert!(host.text.lock().contains("From the server"), "{}", host.text.lock());
+
+    engine.set_speech_server(String::new(), String::new()).unwrap();
+    assert_eq!(state(&engine)["enabled"], false);
+}
+
 #[test]
 fn dictionary_fixes_apply_to_dictation() {
     let host = FakeHost::new(FieldKind::Text);
@@ -396,6 +490,7 @@ fn real_speech_mobile() {
     let (samples, rate) = read_wav(&wav);
     let data_dir = std::env::temp_dir().join("hams-mobile-real-speech");
     hams_core::paths::init(&data_dir);
+    sign_in(&data_dir.to_string_lossy());
     let host = FakeHost::new(FieldKind::Text);
     host.mic_allowed.store(true, Ordering::SeqCst);
     let engine = Arc::new(
@@ -404,6 +499,7 @@ fn real_speech_mobile() {
             host.clone(),
             Arc::new(FakeVault::default()),
             transcriber(),
+            device(),
         )
         .unwrap(),
     );

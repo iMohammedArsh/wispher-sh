@@ -1,9 +1,11 @@
 //! Hams: hold a key, speak, and polished text appears wherever you're typing.
 
+mod accounts;
 mod audio;
 #[cfg(test)]
 mod bindings;
 mod commands;
+mod google;
 mod import_v1;
 mod logging;
 mod overlay;
@@ -15,7 +17,7 @@ mod updater;
 
 // The engine lives in hams-core (shared with the mobile apps); re-exported so
 // desktop code keeps using `crate::controller`, `crate::settings` and so on.
-pub(crate) use hams_core::{controller, error, input, llm, paths, settings, store, stt, text};
+pub(crate) use hams_core::{account, controller, error, input, llm, paths, settings, store, stt, text};
 
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
@@ -64,7 +66,7 @@ fn transcriber() -> Arc<dyn Transcriber> {
 /// Launched by "Open at login": start quietly in the menu bar.
 const HIDDEN_ARG: &str = "--hidden";
 
-fn show_main(app: &AppHandle) {
+pub(crate) fn show_main(app: &AppHandle) {
     // The Dock icon is only shown while the window is open; otherwise Hams lives in the menu bar.
     #[cfg(target_os = "macos")]
     let _ = app.set_dock_visibility(true);
@@ -85,8 +87,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     overlay::create(&handle);
     let ui = Arc::new(ui::TauriUi::new(handle.clone()));
-    let stt = transcriber();
+    let speech = Arc::new(stt::Routed::new(transcriber(), Arc::clone(&settings), Arc::clone(&secrets)));
+    let stt: Arc<dyn Transcriber> = speech.clone();
     let recording = Arc::new(AtomicBool::new(false));
+    let account = accounts::start(&handle, Arc::clone(&store), Arc::clone(&secrets))?;
 
     let deps = Deps {
         recorder: audio::new_recorder(),
@@ -99,6 +103,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         ui: ui.clone(),
         store: Arc::clone(&store),
         settings: Arc::clone(&settings),
+        access: account.clone(),
         recording: Arc::clone(&recording),
         own_pid: std::process::id() as i64,
     };
@@ -134,10 +139,13 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         hotkey_tx,
         downloads: Default::default(),
         stt,
+        speech,
         secrets,
+        account: Arc::clone(&account),
     };
     state.warm_up(&current.model);
     app.manage(state);
+    app.manage(accounts::GoogleWait::default());
     app.manage(updater::Updates::default());
     updater::spawn_checks(handle.clone());
 
@@ -169,7 +177,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     .build(app)?;
 
     let launched_at_login = std::env::args().any(|a| a == HIDDEN_ARG);
-    if !launched_at_login || !current.onboarding_done {
+    if !launched_at_login || !current.onboarding_done || account.account().is_none() {
         show_main(&handle);
     } else {
         #[cfg(target_os = "macos")]
@@ -203,6 +211,17 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            accounts::account_status,
+            accounts::account_email_start,
+            accounts::account_email_verify,
+            accounts::account_google,
+            accounts::account_google_cancel,
+            accounts::account_refresh,
+            accounts::account_set_name,
+            accounts::account_set_news,
+            accounts::account_sign_out_device,
+            accounts::account_sign_out,
+            accounts::account_delete,
             commands::get_settings,
             commands::save_settings,
             commands::set_api_key,
@@ -248,6 +267,9 @@ pub fn run() {
             commands::recent_apps,
             commands::default_ai_model,
             commands::test_ai,
+            commands::set_speech_token,
+            commands::speech_status,
+            commands::test_speech_server,
             commands::ollama_models,
             commands::autostart_enabled,
             commands::set_autostart,

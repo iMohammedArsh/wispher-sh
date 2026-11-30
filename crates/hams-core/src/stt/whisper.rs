@@ -2,10 +2,11 @@
 //! between dictations, so there's no server process, port or WAV file involved.
 
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
 
-use super::{models, pick_language, strip_stock_phrases, sanitize, vocabulary_prompt, CancelFn, SttRequest, Transcriber};
+use super::{models, pick_language_with, strip_stock_phrases, sanitize, vocabulary_prompt, CancelFn, Pick, SttRequest, Transcriber};
 use crate::error::{AppError, AppResult};
 
 struct Loaded {
@@ -17,8 +18,24 @@ struct Loaded {
 
 #[derive(Default)]
 pub struct WhisperEngine {
-    loaded: Mutex<Option<Loaded>>,
+    /// Loaded models, least recently used first. A computer keeps a few: the one that
+    /// detects the language, the one that writes it and a language pack.
+    loaded: Mutex<Vec<Loaded>>,
+    /// The language of the last dictation detection was sure about, and when. An unsure
+    /// detection on a short clip prefers it over the main language.
+    recent: Mutex<Option<(String, Instant)>>,
+    /// Off for a server: one speaker's language must not decide another's.
+    forgetful: bool,
+    /// The Conformer pack last used, for the languages that have one.
+    #[cfg(feature = "conformer")]
+    conformer: Mutex<Option<super::conformer::Conformer>>,
 }
+
+/// How many models stay in memory. A phone has room for one.
+const KEEP_LOADED: usize = if cfg!(any(target_os = "android", target_os = "ios")) { 1 } else { 3 };
+
+/// How long the last dictation's language stays a good guess for the next one.
+const RECENT_LANGUAGE_TTL: Duration = Duration::from_secs(10 * 60);
 
 impl WhisperEngine {
     pub fn new() -> Self {
@@ -26,7 +43,12 @@ impl WhisperEngine {
         Self::default()
     }
 
-    fn ensure_loaded<'a>(&self, slot: &'a mut Option<Loaded>, model: &str) -> AppResult<&'a mut Loaded> {
+    /// An engine that carries nothing from one dictation to the next, for a server.
+    pub fn without_memory() -> Self {
+        Self { forgetful: true, ..Self::new() }
+    }
+
+    fn ensure_loaded<'a>(&self, slot: &'a mut Vec<Loaded>, model: &str) -> AppResult<&'a mut Loaded> {
         let path = models::path_for(model).ok_or_else(|| AppError::Model(format!("unknown model \"{model}\"")))?;
         if !path.is_file() {
             return Err(AppError::Model(format!(
@@ -34,8 +56,17 @@ impl WhisperEngine {
                 models::info(model).map(|m| m.label).unwrap_or(model)
             )));
         }
-        if slot.as_ref().map(|l| l.path != path).unwrap_or(true) {
-            *slot = None; // free the old model first
+        self.ensure_file(slot, path)
+    }
+
+    fn ensure_file<'a>(&self, slot: &'a mut Vec<Loaded>, path: PathBuf) -> AppResult<&'a mut Loaded> {
+        if let Some(index) = slot.iter().position(|l| l.path == path) {
+            let used = slot.remove(index);
+            slot.push(used);
+        } else {
+            while slot.len() >= KEEP_LOADED {
+                slot.remove(0); // free the old model first
+            }
             let started = std::time::Instant::now();
             let context = WhisperContext::new_with_params(&path.to_string_lossy(), WhisperContextParameters::default())
                 .map_err(|e| AppError::Model(format!("could not load {}: {e}", path.display())))?;
@@ -43,9 +74,9 @@ impl WhisperEngine {
                 .create_state()
                 .map_err(|e| AppError::Model(format!("could not prepare the model: {e}")))?;
             tracing::info!("Loaded Whisper model {} in {:?}", path.display(), started.elapsed());
-            *slot = Some(Loaded { path, state, _context: context });
+            slot.push(Loaded { path, state, _context: context });
         }
-        Ok(slot.as_mut().expect("just loaded"))
+        Ok(slot.last_mut().expect("just loaded"))
     }
 }
 
@@ -57,16 +88,21 @@ fn threads() -> usize {
 }
 
 /// Whisper's language scores for the first 30 s of `samples`, narrowed to the
-/// allowed languages by [`pick_language`]. "auto" if detection fails.
-fn detect_language(loaded: &mut Loaded, samples: &[f32], allowed: &[String]) -> String {
+/// allowed languages by [`pick_language_with`]. Without scores (detection failed)
+/// it's `recent`, or "auto".
+fn detect_language(loaded: &mut Loaded, samples: &[f32], allowed: &[String], recent: Option<&str>) -> Pick {
     match language_scores(loaded, samples) {
         Some(scores) => {
-            let chosen = pick_language(&scores, allowed);
+            let pick = pick_language_with(&scores, allowed, recent);
             let best = scores.iter().max_by(|a, b| a.1.total_cmp(&b.1));
-            tracing::debug!("Language: Whisper's best guess {best:?}, allowed {allowed:?}, using {chosen}");
-            chosen
+            tracing::debug!(
+                "Language: Whisper's best guess {best:?}, allowed {allowed:?}, recent {recent:?}, using {} (sure: {})",
+                pick.code,
+                pick.sure
+            );
+            pick
         }
-        None => "auto".into(),
+        None => Pick { code: recent.unwrap_or("auto").to_string(), sure: false },
     }
 }
 
@@ -98,6 +134,51 @@ fn english_only(model: &str) -> bool {
     models::info(model).is_some_and(|m| !m.multilingual)
 }
 
+/// Does the user want any language other than English? A fixed language decides it;
+/// with "auto" it's the list of languages they speak (an empty list means no preference).
+fn wants_other_than_english(request: &SttRequest) -> bool {
+    if !is_auto(&request.language) {
+        return request.language != "en";
+    }
+    request.languages.iter().any(|l| !is_auto(l) && l != "en")
+}
+
+/// The model to decode with. An English-only model can't write another language: it
+/// turns Malayalam speech into English words without any sign that something is wrong.
+/// So when the user wants another language, the smallest installed multilingual model
+/// takes over, and if there is none the dictation says what to download.
+fn usable_model(request: &SttRequest) -> AppResult<String> {
+    if !english_only(&request.model) || !wants_other_than_english(request) {
+        return Ok(request.model.clone());
+    }
+    let fallback = models::CATALOG
+        .iter()
+        .filter(|m| m.multilingual && models::is_installed(m.id))
+        .min_by_key(|m| m.size_mb);
+    match fallback {
+        Some(model) => {
+            tracing::warn!("{} only writes English; using {} for {:?}", request.model, model.id, request.languages);
+            Ok(model.id.to_string())
+        }
+        None => Err(AppError::Model(format!(
+            "the {} model only writes English, but you speak other languages. Download the Small speech model, which knows other languages.",
+            models::info(&request.model).map(|m| m.label).unwrap_or(&request.model)
+        ))),
+    }
+}
+
+/// The model that tells which language is spoken. Large v3 Turbo is poor at this for
+/// some languages (it takes Malayalam for almost anything but Malayalam: 0 of 12 real
+/// clips right with an English-first list, against 11 of 12 for Small), so Small does
+/// it when it's installed. It is also quicker.
+fn detector_for(model: &str, small_installed: bool) -> &str {
+    if model == "large-v3-turbo" && small_installed {
+        "small"
+    } else {
+        model
+    }
+}
+
 /// Segments Whisper thinks are probably not speech are dropped above this
 /// probability.
 const NO_SPEECH_LIMIT: f32 = 0.8;
@@ -117,9 +198,14 @@ const WINDOW_SECONDS: f32 = 30.0;
 /// is a handful of tokens a second (more in scripts that take several tokens a
 /// word), so this is generous; it only stops a repetition loop from running to
 /// Whisper's own 220-token limit on a short clip.
-fn max_tokens_for(samples: usize) -> i32 {
+fn max_tokens_for(samples: usize, language: &str) -> i32 {
     let seconds = (samples as f32 / 16_000.0).min(WINDOW_SECONDS);
-    ((seconds * 20.0) as i32 + 32).clamp(48, 220)
+    // Whisper spells these scripts a byte or two at a time.
+    let per_second = match language {
+        "ml" | "ta" | "te" | "kn" | "si" | "my" | "km" | "lo" => 45.0,
+        _ => 20.0,
+    };
+    ((seconds * per_second) as i32 + 32).clamp(48, 220)
 }
 
 /// Encoder frames to use for a clip shorter than a window, or 0 for Whisper's
@@ -144,6 +230,35 @@ const SHORT_AUDIO_CTX: bool = false;
 unsafe extern "C" fn abort_trampoline(data: *mut std::ffi::c_void) -> bool {
     let cancel = &*(data as *const CancelFn);
     cancel()
+}
+
+/// Whisper writes at most 220 tokens for each stretch it decodes. These scripts take
+/// about two tokens a letter, so that is under 10 s of speech and the rest of a longer
+/// stretch is silently lost. Their audio is decoded in pieces no longer than this.
+fn piece_limit(language: &str) -> Option<usize> {
+    matches!(language, "ml" | "ta" | "te" | "kn" | "si" | "my" | "km" | "lo").then_some(PIECE_SECONDS * 16_000)
+}
+
+/// Measured with the Malayalam pack on 12 FLEURS sentences: 37% of characters wrong
+/// undivided, 9% in pieces of 6 s (5, 7 and 8 s: 10 to 11%). A shorter encoder window
+/// would be faster and was much worse (45%).
+const PIECE_SECONDS: usize = 6;
+
+/// `samples` cut at pauses into pieces of at most `limit`, none shorter than a second
+/// (Whisper makes things up from scraps).
+fn pieces(samples: &[f32], limit: usize) -> Vec<&[f32]> {
+    const SHORTEST: usize = 16_000;
+    let mut out = Vec::new();
+    let mut rest = samples;
+    while rest.len() > limit {
+        let window = &rest[..limit.min(rest.len() - SHORTEST)];
+        let cut = crate::audio::dsp::quiet_split(window, 16_000, limit / 2);
+        let (piece, after) = rest.split_at(cut);
+        out.push(piece);
+        rest = after;
+    }
+    out.push(rest);
+    out
 }
 
 /// One pass of Whisper over `samples`, written in `language` (a code, or "auto").
@@ -171,7 +286,7 @@ fn decode(
     // five higher temperatures whenever it isn't confident, which on a phone CPU
     // turned quiet or accented audio into a minute of waiting.
     params.set_temperature_inc(0.0);
-    params.set_max_tokens(max_tokens_for(samples.len()));
+    params.set_max_tokens(max_tokens_for(samples.len(), language));
     params.set_audio_ctx(audio_ctx_for(samples.len(), SHORT_AUDIO_CTX));
     params.set_language(Some(language));
     let prompt = vocabulary_prompt(&request.vocabulary);
@@ -219,7 +334,80 @@ fn decode(
     Ok(sanitize(&text))
 }
 
+/// A Conformer takes long audio, but its memory grows with it.
+#[cfg(feature = "conformer")]
+const CONFORMER_SECONDS: usize = 30;
+
+#[cfg(feature = "conformer")]
 impl WhisperEngine {
+    /// The text from this language's Conformer pack, or `None` to leave it to Whisper:
+    /// there is no pack, or it can't be loaded.
+    fn run_conformer(&self, samples: &[f32], language: &str, cancel: Option<&CancelFn>) -> AppResult<Option<String>> {
+        let Some(dir) = models::conformer_pack(language) else { return Ok(None) };
+        let mut slot = self.conformer.lock();
+        if slot.as_ref().is_none_or(|loaded| loaded.dir() != dir) {
+            *slot = match super::conformer::Conformer::load(&dir) {
+                Ok(loaded) => Some(loaded),
+                Err(error) => {
+                    tracing::warn!("Using Whisper instead: {error}");
+                    return Ok(None);
+                }
+            };
+        }
+        let Some(conformer) = slot.as_mut() else { return Ok(None) };
+        let mut text = Vec::new();
+        for piece in pieces(samples, CONFORMER_SECONDS * 16_000) {
+            if cancel.is_some_and(|c| c()) {
+                return Err(AppError::Transcription("cancelled".into()));
+            }
+            text.push(conformer.transcribe(piece)?);
+        }
+        text.retain(|t| !t.is_empty());
+        Ok(Some(text.join(" ")))
+    }
+}
+
+impl WhisperEngine {
+    /// Detect among the allowed languages, preferring the last sure one when unsure.
+    fn detect(&self, loaded: &mut Loaded, samples: &[f32], allowed: &[String]) -> String {
+        let recent = self
+            .recent
+            .lock()
+            .as_ref()
+            .filter(|(_, at)| at.elapsed() < RECENT_LANGUAGE_TTL)
+            .map(|(code, _)| code.clone());
+        let pick = detect_language(loaded, samples, allowed, recent.as_deref());
+        if pick.sure && !self.forgetful {
+            *self.recent.lock() = Some((pick.code.clone(), Instant::now()));
+        }
+        pick.code
+    }
+
+    /// The language to write in: the fixed one, or what is heard among the languages
+    /// the user speaks.
+    fn language_for(&self, slot: &mut Vec<Loaded>, samples: &[f32], request: &SttRequest) -> AppResult<String> {
+        if english_only(&request.model) && !wants_other_than_english(request) {
+            return Ok("en".into());
+        }
+        if !is_auto(&request.language) {
+            return Ok(request.language.clone());
+        }
+        let mut spoken = request.languages.iter().filter(|l| !is_auto(l));
+        if let (Some(only), None) = (spoken.next(), spoken.next()) {
+            return Ok(only.clone());
+        }
+        let model = usable_model(request)?;
+        if english_only(&model) {
+            return Ok("en".into());
+        }
+        let detector = detector_for(&model, models::is_installed("small"));
+        let loaded = self.ensure_loaded(slot, detector)?;
+        let started = std::time::Instant::now();
+        let chosen = self.detect(loaded, samples, &request.languages);
+        tracing::debug!("Language detection with {detector} took {:?}", started.elapsed());
+        Ok(chosen)
+    }
+
     fn run(&self, samples: &[f32], request: &SttRequest, cancel: Option<&CancelFn>) -> AppResult<String> {
         let waiting = std::time::Instant::now();
         let mut slot = self.loaded.lock();
@@ -230,22 +418,29 @@ impl WhisperEngine {
         if cancel.is_some_and(|c| c()) {
             return Err(AppError::Transcription("cancelled".into()));
         }
-        let loaded = self.ensure_loaded(&mut slot, &request.model)?;
-        // With a list of allowed languages, detect here and narrow the guess to
-        // that list; otherwise let Whisper detect on its own.
-        let language = if english_only(&request.model) {
-            "en".into()
-        } else if !is_auto(&request.language) {
-            request.language.clone()
-        } else if request.languages.iter().any(|l| !is_auto(l)) {
-            let started = std::time::Instant::now();
-            let chosen = detect_language(loaded, samples, &request.languages);
-            tracing::debug!("Language detection took {:?}", started.elapsed());
-            chosen
-        } else {
-            "auto".into()
+        let language = self.language_for(&mut slot, samples, request)?;
+        // The server's log says which language each dictation was taken for (never its
+        // text): a wrong one is the first thing to check when the words come out wrong.
+        #[cfg(feature = "conformer")]
+        tracing::info!("writing in {language}");
+        #[cfg(feature = "conformer")]
+        if let Some(text) = self.run_conformer(samples, &language, cancel)? {
+            return Ok(text);
+        }
+        // A language pack knows its language far better than any general model.
+        let loaded = match models::language_pack(&language) {
+            Some(pack) => self.ensure_file(&mut slot, pack)?,
+            None => self.ensure_loaded(&mut slot, &usable_model(request)?)?,
         };
-        decode(loaded, samples, request, &language, cancel)
+        let Some(limit) = piece_limit(&language) else {
+            return decode(loaded, samples, request, &language, cancel);
+        };
+        let mut text = Vec::new();
+        for piece in pieces(samples, limit) {
+            text.push(decode(loaded, piece, request, &language, cancel)?);
+        }
+        text.retain(|t| !t.is_empty());
+        Ok(text.join(" "))
     }
 }
 
@@ -259,17 +454,8 @@ impl Transcriber for WhisperEngine {
     }
 
     fn resolve_language(&self, samples: &[f32], request: &SttRequest) -> String {
-        if english_only(&request.model) {
-            return "en".into();
-        }
-        if !is_auto(&request.language) {
-            return request.language.clone();
-        }
         let mut slot = self.loaded.lock();
-        match self.ensure_loaded(&mut slot, &request.model) {
-            Ok(loaded) => detect_language(loaded, samples, &request.languages),
-            Err(_) => "auto".into(),
-        }
+        self.language_for(&mut slot, samples, request).unwrap_or_else(|_| "auto".into())
     }
 
     fn warm_up(&self, model: &str) {
@@ -283,13 +469,18 @@ impl Transcriber for WhisperEngine {
     }
 
     fn release(&self) {
+        #[cfg(feature = "conformer")]
+        if let Some(mut conformer) = self.conformer.try_lock() {
+            *conformer = None;
+        }
         // Never wait for a transcription that's running (this is called from the
         // phone's main thread): the model is in use, so it isn't idle memory.
         let Some(mut slot) = self.loaded.try_lock() else {
             tracing::info!("Kept the Whisper model: a transcription is running");
             return;
         };
-        if slot.take().is_some() {
+        if !slot.is_empty() {
+            slot.clear();
             tracing::info!("Released the Whisper model");
         }
     }
@@ -300,14 +491,56 @@ mod tests {
     use super::*;
 
     #[test]
+    fn english_only_models_are_kept_only_when_english_is_all_that_is_wanted() {
+        let request = |model: &str, language: &str, languages: &[&str]| SttRequest {
+            model: model.into(),
+            language: language.into(),
+            languages: languages.iter().map(|l| l.to_string()).collect(),
+            ..SttRequest::default()
+        };
+        assert!(!wants_other_than_english(&request("base.en-q5_1", "en", &[])));
+        assert!(!wants_other_than_english(&request("base.en-q5_1", "en", &["en", "ml"]))); // pinned to English from the keyboard
+        assert!(!wants_other_than_english(&request("base.en-q5_1", "auto", &[])));
+        assert!(!wants_other_than_english(&request("base.en-q5_1", "auto", &["en"])));
+        assert!(wants_other_than_english(&request("base.en-q5_1", "ml", &[])));
+        assert!(wants_other_than_english(&request("base.en-q5_1", "auto", &["en", "ml"])));
+        // Nothing to change for English, or for a model that already knows every language.
+        assert_eq!(usable_model(&request("base.en-q5_1", "en", &[])).unwrap(), "base.en-q5_1");
+        assert_eq!(usable_model(&request("small", "auto", &["en", "ml"])).unwrap(), "small");
+    }
+
+    #[test]
+    fn small_listens_for_the_language_when_turbo_writes() {
+        assert_eq!(detector_for("large-v3-turbo", true), "small");
+        assert_eq!(detector_for("large-v3-turbo", false), "large-v3-turbo");
+        assert_eq!(detector_for("small-q5_1", true), "small-q5_1");
+    }
+
+    #[test]
+    fn long_malayalam_is_cut_at_pauses_into_pieces_that_lose_nothing() {
+        assert_eq!(piece_limit("en"), None);
+        let limit = piece_limit("ml").unwrap();
+        // A tone with a pause at 4.5 s, then a tail that only just overruns the limit.
+        let mut samples: Vec<f32> = (0..limit * 2 + 4_000).map(|i| (i as f32 * 0.2).sin() * 0.3).collect();
+        samples[72_000..76_000].fill(0.0);
+        let cut = pieces(&samples, limit);
+        assert!((72_000..=76_000).contains(&cut[0].len()), "cut in the pause, not at {}", cut[0].len());
+        assert!(cut.iter().all(|p| p.len() <= limit && p.len() >= 16_000), "{:?}", cut.iter().map(|p| p.len()).collect::<Vec<_>>());
+        assert_eq!(cut.iter().map(|p| p.len()).sum::<usize>(), samples.len());
+        assert_eq!(pieces(&samples[..1_000], limit).len(), 1);
+        assert_eq!(pieces(&samples[..limit + 100], limit).len(), 2);
+    }
+
+    #[test]
     fn token_cap_scales_with_the_clip_but_stays_generous() {
-        assert_eq!(max_tokens_for(0), 48);
-        assert_eq!(max_tokens_for(16_000 * 4), 112);
+        assert_eq!(max_tokens_for(0, "en"), 48);
+        assert_eq!(max_tokens_for(16_000 * 4, "en"), 112);
         // A window is at most 30 s, so a long recording gets Whisper's own limit.
-        assert_eq!(max_tokens_for(16_000 * 30), 220);
-        assert_eq!(max_tokens_for(16_000 * 600), 220);
+        assert_eq!(max_tokens_for(16_000 * 30, "en"), 220);
+        assert_eq!(max_tokens_for(16_000 * 600, "en"), 220);
         // ~7 tokens a second would already be fast English speech.
-        assert!(max_tokens_for(16_000 * 10) > 70);
+        assert!(max_tokens_for(16_000 * 10, "en") > 70);
+        assert!(max_tokens_for(16_000 * 4, "ml") > max_tokens_for(16_000 * 4, "en"));
     }
 
     #[test]
@@ -708,7 +941,7 @@ mod tests {
             let mut top: Vec<_> = scores.clone();
             top.sort_by(|a, b| b.1.total_cmp(&a.1));
             let top: Vec<String> = top.iter().take(4).map(|(c, p)| format!("{c} {:.2}", p)).collect();
-            let picks: Vec<String> = lists.iter().map(|(_, l)| pick_language(&scores, l)).collect();
+            let picks: Vec<String> = lists.iter().map(|(_, l)| crate::stt::pick_language(&scores, l)).collect();
             for (i, p) in picks.iter().enumerate() {
                 if *p == expected || (i == 0 && *p == expected) {
                     right[i] += 1;

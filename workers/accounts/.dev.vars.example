@@ -1,0 +1,7 @@
+# Copy to .dev.vars (never committed) for `npm run dev`.
+# ENV=dev prints sign-in codes in the terminal instead of emailing them.
+ENV=dev
+CODE_PEPPER=local-development-pepper-not-a-real-secret
+UNSUBSCRIBE_KEY=local-development-unsubscribe-key-not-real
+RESEND_API_KEY=
+GOOGLE_CLIENT_SECRET=

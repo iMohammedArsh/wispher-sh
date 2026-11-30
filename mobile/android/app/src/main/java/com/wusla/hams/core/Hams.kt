@@ -50,6 +50,10 @@ object Hams {
     /** Bumped whenever history, the dictionary or settings change. */
     val dataVersion: StateFlow<Int> = _dataVersion.asStateFlow()
 
+    private val _account = MutableStateFlow<Account?>(null)
+    /** Who is signed in. Dictation needs an account; null shows sign-in. */
+    val account: StateFlow<Account?> = _account.asStateFlow()
+
     private val _ready = MutableStateFlow(false)
     /** True once [init] has finished (engine started, or failed with [startError]). */
     val ready: StateFlow<Boolean> = _ready.asStateFlow()
@@ -80,7 +84,8 @@ object Hams {
         Mic.init(app)
         chooseEngineBuild()
         try {
-            engineOrNull = HamsEngine(app.filesDir.absolutePath, Router, KeystoreVault(app))
+            engineOrNull = HamsEngine(app.filesDir.absolutePath, Router, KeystoreVault(app), deviceDetails())
+            readAccount()
             startError = null
         } catch (t: Throwable) {
             // UnsatisfiedLinkError (missing .so) or a database error: keep the
@@ -88,6 +93,21 @@ object Hams {
             Log.e(TAG, "Engine failed to start", t)
             startError = t.message ?: t.javaClass.simpleName
         }
+    }
+
+    private fun readAccount() {
+        val engine = engineOrNull ?: return
+        _account.value = parseAccount(engine.accountJson())
+    }
+
+    /** What the account lists for this phone. */
+    private fun deviceDetails(): DeviceDetails {
+        val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: ""
+        // Debug builds only: `files/account-server` points them at a server on the computer.
+        val debuggable = app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val testServer = java.io.File(app.filesDir, "account-server")
+            .takeIf { debuggable && it.exists() }?.readText()?.trim()
+        return DeviceDetails(android.os.Build.MODEL, version, testServer)
     }
 
     @Volatile private var warmed = false
@@ -158,6 +178,8 @@ object Hams {
         }
 
         override fun onDataChanged() = notifyDataChanged()
+
+        override fun onAccountChanged() = readAccount()
 
         override fun log(level: UByte, message: String) {
             val priority = when (level.toInt()) {

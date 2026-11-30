@@ -1,0 +1,27 @@
+[package]
+name = "hams-server"
+version = "0.1.0"
+description = "The Hams speech engine as a server: audio clean-up for quiet voices, Whisper, and the invented-text guard behind the OpenAI transcription API. Clients stay thin, so the engine improves without app updates."
+authors = ["Mohammed Arsh"]
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "hams-server"
+path = "src/main.rs"
+
+[features]
+default = ["conformer"]
+# Better Malayalam spelling; pulls in ONNX Runtime.
+conformer = ["hams-core/conformer"]
+
+[dependencies]
+hams-core = { path = "../hams-core" }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "multipart", "json"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "signal"] }
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+
+[dev-dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "blocking"] }

@@ -23,8 +23,8 @@ android {
         applicationId = "com.wusla.hams"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.0.3"
+        versionCode = 6
+        versionName = "0.0.5"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -76,6 +76,10 @@ val buildMobileCore by tasks.registering(Exec::class) {
 tasks.named("preBuild") { dependsOn(buildMobileCore) }
 
 dependencies {
+    // "Sign in with Google" for the account.
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     val composeBom = platform("androidx.compose:compose-bom:2025.10.00")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")

@@ -9,7 +9,9 @@
 use specta::Types;
 use specta_typescript::Typescript;
 
-use crate::commands::{ModelProgress, RestyleResult, SettingsView, StyleInfo};
+use crate::account::Account;
+use crate::accounts::AccountStatus;
+use crate::commands::{ModelProgress, RestyleResult, SettingsView, SpeechProbe, SpeechStatus, StyleInfo};
 use crate::controller::Status;
 use crate::platform::Permissions;
 use crate::store::{DictionaryEntry, HistoryItem, Note, Snippet, Stats, Suggestion};
@@ -20,6 +22,8 @@ const HEADER: &str = "// Generated from the Rust types by `cargo test bindings` 
 
 fn generate() -> String {
     let types = Types::default()
+        .register::<AccountStatus>()
+        .register::<Account>()
         .register::<SettingsView>()
         .register::<Status>()
         .register::<HistoryItem>()
@@ -34,7 +38,9 @@ fn generate() -> String {
         .register::<Permissions>()
         .register::<RestyleResult>()
         .register::<UpdateInfo>()
-        .register::<UpdateProgress>();
+        .register::<UpdateProgress>()
+        .register::<SpeechStatus>()
+        .register::<SpeechProbe>();
     // Ids, counts and Unix-ms timestamps all stay far below 2^53.
     let types = specta_util::Remapper::new().dangerous_bigints_as_number().remap_types(types);
     Typescript::default().header(HEADER).export(&types, specta_serde::PhasesFormat).expect("export TypeScript bindings")

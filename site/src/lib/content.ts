@@ -121,7 +121,7 @@ export const LEDGER = [
   { what: "Your voice", where: "Never leaves this Mac", local: true },
   { what: "Speech model", where: "Downloaded once, 466 MB", local: false },
   { what: "Update check", where: "GitHub, every 6 hours", local: false },
-  { what: "Account", where: "There isn’t one", local: true },
+  { what: "Account", where: "Your email and devices. Nothing you say", local: false },
 ];
 
 /** One dictation, step by step, with how long each step takes. */
@@ -168,6 +168,12 @@ export const FAQ: { q: string; a: string[] }[] = [
     a: ["Nothing. AI polish is optional and uses your own key with Gemini, OpenAI, Anthropic, Groq or OpenRouter, or a free local model through Ollama."],
   },
   {
+    q: "Why do I need an account?",
+    a: [
+      "You sign in once with a code sent to your email, or with Google. The account holds your email, your name if you give one and which devices are signed in, so we can tell you about updates. It never holds your voice or anything you dictate, and once you’re signed in Hams works offline.",
+    ],
+  },
+  {
     q: "Which Macs does it run on?",
     a: ["Any Mac on macOS 12 Monterey or later, Apple Silicon or Intel. On first launch Hams downloads its speech model (466 MB for the recommended one). A Windows version is in progress."],
   },
@@ -177,6 +183,6 @@ export const FAQ: { q: string; a: string[] }[] = [
   },
   {
     q: "Does anything go online?",
-    a: ["Not your voice. Hams downloads the speech model once and checks GitHub for updates, which install only when you click. If you turn on AI polish, the written text goes to the provider you chose."],
+    a: ["Not your voice. Hams checks your account now and then, downloads the speech model once and checks GitHub for updates, which install only when you click. If you turn on AI polish, the written text goes to the provider you chose."],
   },
 ];

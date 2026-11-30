@@ -126,6 +126,45 @@ object Parse {
     }
 }
 
+/** The signed-in account, as the engine caches it. */
+data class Account(
+    val email: String,
+    val name: String,
+    val plan: String,
+    val news: Boolean,
+    val devices: List<SignedInDevice>,
+)
+
+/** [lastUsedAt] is Unix seconds; [current] is this phone. */
+data class SignedInDevice(
+    val id: String,
+    val platform: String,
+    val name: String,
+    val appVersion: String,
+    val lastUsedAt: Long,
+    val current: Boolean,
+)
+
+/** `accountJson()`: the account, or "null" when signed out. */
+fun parseAccount(json: String): Account? {
+    if (json == "null") return null
+    val o = JSONObject(json)
+    val devices = o.optJSONArray("devices")
+    return Account(
+        email = o.getString("email"),
+        name = o.optString("name"),
+        plan = o.optString("plan", "free"),
+        news = o.optJSONObject("prefs")?.optBoolean("news") == true,
+        devices = (0 until (devices?.length() ?: 0)).map { i ->
+            val d = devices!!.getJSONObject(i)
+            SignedInDevice(
+                d.getString("id"), d.optString("platform"), d.optString("name"), d.optString("app_version"),
+                d.optLong("last_used_at"), d.optBoolean("current"),
+            )
+        },
+    )
+}
+
 /**
  * The settings object, kept as JSON so fields this app doesn't show (desktop
  * shortcuts, style overrides) survive a save untouched.

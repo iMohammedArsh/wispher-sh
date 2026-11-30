@@ -13,6 +13,7 @@
   import Styles from "./routes/Styles.svelte";
   import Settings from "./routes/Settings.svelte";
   import Onboarding from "./routes/Onboarding.svelte";
+  import SignIn from "./routes/SignIn.svelte";
 
   type Item = { id: Route; label: string; icon: IconName };
   const groups: { label: string | null; items: Item[] }[] = [
@@ -51,6 +52,7 @@
     return () => clearInterval(timer);
   });
 
+  const showSignIn = $derived(app.accountKnown && app.account === null);
   const showOnboarding = $derived(app.settings !== null && !app.settings.onboarding_done);
   const phase = $derived(app.status.phase);
   const statusText = $derived(
@@ -64,6 +66,14 @@
   );
 </script>
 
+{#if !app.accountKnown}
+  <!-- A blank window for the moment it takes to know who is signed in. -->
+{:else if showSignIn}
+  <SignIn />
+  {#if app.toast}
+    <div class="toast-lane alone"><div class="toast {app.toast.kind}" role="status">{app.toast.text}</div></div>
+  {/if}
+{:else}
 <div class="shell" data-platform={app.platform}>
   <aside>
     <div class="drag" data-tauri-drag-region></div>
@@ -134,6 +144,7 @@
     <div class="toast-lane"><div class="toast {app.toast.kind}" role="status">{app.toast.text}</div></div>
   {/if}
 </div>
+{/if}
 
 <style>
   .shell { --sidebar: 212px; display: grid; grid-template-columns: var(--sidebar) 1fr; height: 100vh; }
@@ -172,6 +183,7 @@
     border-left: 1px solid var(--border);
   }
   .toast-lane { position: fixed; bottom: 20px; left: var(--sidebar); right: 0; display: flex; justify-content: center; pointer-events: none; }
+  .toast-lane.alone { left: 0; }
   .toast {
     pointer-events: auto;
     background: var(--primary); color: var(--primary-ink);

@@ -16,6 +16,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use serde::Serialize;
 
+use hams_core::account::{self, AccountError, AccountState, ThisDevice};
 use hams_core::audio::push::MicControl;
 use hams_core::audio::PushRecorder;
 use hams_core::controller::{self, Controller, Deps, Input, Recorder, Ui};
@@ -24,9 +25,9 @@ use hams_core::error::{AppError, AppResult};
 use hams_core::input::{Binding, HotkeyAction};
 use hams_core::llm::styles::Style;
 use hams_core::llm::{self, LlmClient, Polisher, Task};
-use hams_core::settings::{AiProvider, DeliveryMode, SecretCache, SecretStore, Settings, SettingsStore};
+use hams_core::settings::{AiProvider, DeliveryMode, SecretCache, SecretStore, Settings, SettingsStore, SpeechEngine};
 use hams_core::store::Store;
-use hams_core::stt::{languages, models, Transcriber};
+use hams_core::stt::{self, languages, models, Routed, Transcriber};
 use hams_core::text;
 
 mod field;
@@ -56,6 +57,12 @@ impl From<AppError> for HamsError {
 impl From<serde_json::Error> for HamsError {
     fn from(error: serde_json::Error) -> Self {
         HamsError::Failed { reason: format!("Bad data: {error}") }
+    }
+}
+
+impl From<AccountError> for HamsError {
+    fn from(error: AccountError) -> Self {
+        HamsError::Failed { reason: error.to_string() }
     }
 }
 
@@ -156,6 +163,23 @@ pub struct Dictation {
     pub style: String,
 }
 
+/// What this phone tells the account server about itself.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct DeviceDetails {
+    /// The model ("Pixel 8"), not a name the owner chose.
+    pub name: String,
+    pub app_version: String,
+    /// Debug builds only: an account server on the development computer.
+    pub test_server: Option<String>,
+}
+
+/// Only a server on this phone or the emulator's host computer can replace the real one.
+fn account_server(test_server: Option<&str>) -> String {
+    test_server
+        .filter(|url| url.starts_with("http://10.0.2.2:") || url.starts_with("http://127.0.0.1:"))
+        .map_or_else(account::api_url, str::to_string)
+}
+
 /// Which pad was pressed on the keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum Pad {
@@ -204,6 +228,8 @@ pub trait Host: Send + Sync {
     fn on_partial(&self, text: String);
     /// History, the dictionary or settings changed.
     fn on_data_changed(&self);
+    /// Someone signed in or out, or the account's details changed.
+    fn on_account_changed(&self);
     /// Engine log lines (level: 1 error … 5 trace).
     fn log(&self, level: u8, message: String);
 }
@@ -402,9 +428,12 @@ pub struct HamsEngine {
     settings: Arc<SettingsStore>,
     secrets: Arc<SecretCache>,
     stt: Arc<dyn Transcriber>,
+    /// The same engine as `stt`, kept to say why a dictation ran on the phone.
+    routed: Arc<Routed>,
     host: Arc<dyn Host>,
     recording: Arc<AtomicBool>,
     last: Arc<Mutex<Option<LastCommit>>>,
+    account: Arc<AccountState>,
 }
 
 #[uniffi::export]
@@ -412,11 +441,73 @@ impl HamsEngine {
     /// Open (or create) the database in `data_dir` and start the engine.
     /// Create one per process and keep it for the life of the app.
     #[uniffi::constructor]
-    pub fn new(data_dir: String, host: Arc<dyn Host>, vault: Arc<dyn SecretVault>) -> Result<Arc<Self>> {
+    pub fn new(data_dir: String, host: Arc<dyn Host>, vault: Arc<dyn SecretVault>, device: DeviceDetails) -> Result<Arc<Self>> {
         logging::init(Arc::clone(&host));
         hams_core::paths::init(&data_dir);
         tracing::info!("Hams engine {} starting in {data_dir}", env!("CARGO_PKG_VERSION"));
-        Self::build(&data_dir, host, vault, transcriber()).map(Arc::new)
+        Self::build(&data_dir, host, vault, transcriber(), device).map(Arc::new)
+    }
+
+    // ---- account -----------------------------------------------------------------------
+
+    /// The signed-in account as JSON, or "null". Dictation needs one.
+    pub fn account_json(&self) -> String {
+        serde_json::to_string(&self.account.account()).unwrap_or_else(|_| "null".into())
+    }
+
+    /// The OAuth client id Android's Google sign-in asks a token for; empty when not set up.
+    pub fn google_client_id(&self) -> String {
+        account::GOOGLE_WEB_CLIENT_ID.to_string()
+    }
+
+    /// Blocking: emails a six-digit code.
+    pub fn account_email_start(&self, email: String) -> Result<()> {
+        Ok(self.runtime.block_on(self.account.email_start(email.trim()))?)
+    }
+
+    /// Blocking.
+    pub fn account_email_verify(&self, email: String, code: String) -> Result<()> {
+        self.runtime.block_on(self.account.email_verify(email.trim(), code.trim()))?;
+        Ok(())
+    }
+
+    /// Blocking: the ID token from Android's Google sign-in and the nonce it was asked with.
+    pub fn account_google(&self, id_token: String, nonce: String) -> Result<()> {
+        self.runtime.block_on(self.account.google_id_token(&id_token, &nonce))?;
+        Ok(())
+    }
+
+    /// Blocking. Offline keeps the cached account.
+    pub fn account_refresh(&self) -> Result<()> {
+        Ok(self.runtime.block_on(self.account.refresh())?)
+    }
+
+    /// Blocking.
+    pub fn account_set_name(&self, name: String) -> Result<()> {
+        self.runtime.block_on(self.account.set_name(&name))?;
+        Ok(())
+    }
+
+    /// Blocking: product news by email, on or off.
+    pub fn account_set_news(&self, news: bool) -> Result<()> {
+        self.runtime.block_on(self.account.set_news(news))?;
+        Ok(())
+    }
+
+    /// Blocking: signs another device out.
+    pub fn account_sign_out_device(&self, id: String) -> Result<()> {
+        self.runtime.block_on(self.account.sign_out_device(&id))?;
+        Ok(())
+    }
+
+    /// Blocking. History, words and settings stay on the phone.
+    pub fn account_sign_out(&self) {
+        self.runtime.block_on(self.account.sign_out());
+    }
+
+    /// Blocking.
+    pub fn account_delete(&self) -> Result<()> {
+        Ok(self.runtime.block_on(self.account.delete())?)
     }
 
     // ---- the keyboard ----------------------------------------------------------------
@@ -640,6 +731,48 @@ impl HamsEngine {
     /// The phone model that suits the user's languages.
     pub fn recommended_model(&self) -> String {
         languages::recommend(&self.settings.get().languages).into()
+    }
+
+    /// Use a hosted speech engine (an address like `https://…`, and its token), or
+    /// the phone's own model when `url` is empty. The address and token stay saved
+    /// either way. The server does the audio
+    /// clean-up and decoding, so improving it needs no app update.
+    pub fn set_speech_server(&self, url: String, token: String) -> Result<()> {
+        let mut current = self.settings.get();
+        let url = url.trim().to_string();
+        current.speech.engine = if url.is_empty() { SpeechEngine::Local } else { SpeechEngine::Remote };
+        if !url.is_empty() {
+            current.speech.remote_url = url;
+        }
+        self.settings.save(current)?;
+        // An empty token leaves the saved one alone, so switching back to the phone
+        // and again to the server doesn't ask for it twice.
+        if !token.trim().is_empty() {
+            self.secrets.set_account(stt::remote::TOKEN_ACCOUNT, token.trim())?;
+        }
+        Ok(())
+    }
+
+    /// JSON `{enabled, url, has_token, fallback_note}` for the speech engine screen.
+    /// `fallback_note` says why the last dictation ran on the phone instead.
+    pub fn speech_server_json(&self) -> Result<String> {
+        let speech = self.settings.get().speech;
+        json(&serde_json::json!({
+            "enabled": speech.engine == SpeechEngine::Remote,
+            "url": speech.remote_url,
+            "has_token": self.secrets.has_account(stt::remote::TOKEN_ACCOUNT),
+            "fallback_note": self.routed.note(),
+        }))
+    }
+
+    /// Send one second of silence to the server and say how it went ("Connected,
+    /// 230 ms"); an error explains what's wrong. Slow: call it off the main thread.
+    /// An empty `token` uses the saved one.
+    pub fn test_speech_server(&self, url: String, token: String) -> Result<String> {
+        let token = Some(token.trim().to_string()).filter(|t| !t.is_empty()).or_else(|| self.secrets.get_account(stt::remote::TOKEN_ACCOUNT));
+        let timeout = std::time::Duration::from_millis(self.settings.get().speech.remote_timeout_ms);
+        let probe = stt::remote::probe(stt::remote::RemoteConfig { url, token, model: "whisper-1".into(), timeout }).map_err(AppError::from)?;
+        Ok(format!("Connected, {} ms", probe.millis))
     }
 
     /// Save (or with an empty key, remove) the API key for `provider` ("gemini", "anthropic", …).
@@ -876,6 +1009,7 @@ impl HamsEngine {
         host: Arc<dyn Host>,
         vault: Arc<dyn SecretVault>,
         stt: Arc<dyn Transcriber>,
+        device: DeviceDetails,
     ) -> Result<Self> {
         let _ = std::fs::create_dir_all(data_dir);
         let store = Arc::new(Store::open(&std::path::Path::new(data_dir).join("hams.sqlite3"))?);
@@ -897,6 +1031,21 @@ impl HamsEngine {
         let secrets = Arc::new(SecretCache::new(Arc::new(VaultSecrets(vault))));
         let recording = Arc::new(AtomicBool::new(false));
         let last = Arc::new(Mutex::new(None));
+        let this_device = ThisDevice {
+            platform: if cfg!(target_os = "ios") { "ios" } else { "android" }.into(),
+            name: device.name,
+            app_version: device.app_version,
+        };
+        let server = account_server(device.test_server.as_deref());
+        let account = AccountState::load(Arc::clone(&store), Arc::clone(&secrets), this_device, server)?;
+        {
+            let host = Arc::clone(&host);
+            account.on_change(move || host.on_account_changed());
+        }
+        runtime.spawn(Arc::clone(&account).keep_fresh());
+        // On the phone, or on the hosted server when one is set up (Speech engine).
+        let routed = Arc::new(Routed::new(stt, Arc::clone(&settings), Arc::clone(&secrets)));
+        let stt: Arc<dyn Transcriber> = routed.clone();
         let deps = Deps {
             recorder: Arc::clone(&recorder) as Arc<dyn Recorder>,
             stt: Arc::clone(&stt),
@@ -908,6 +1057,7 @@ impl HamsEngine {
             ui: Arc::new(HostUi(Arc::clone(&host))),
             store: Arc::clone(&store),
             settings: Arc::clone(&settings),
+            access: account.clone(),
             recording: Arc::clone(&recording),
             // Dictating into Hams's own screens (onboarding's "Try it") should
             // insert like anywhere else, so nothing counts as "self".
@@ -917,7 +1067,7 @@ impl HamsEngine {
             let _guard = runtime.enter();
             Controller::spawn(deps)
         };
-        Ok(Self { runtime, controller, recorder, store, settings, secrets, stt, host, recording, last })
+        Ok(Self { runtime, controller, recorder, store, settings, secrets, stt, routed, host, recording, last, account })
     }
 }
 

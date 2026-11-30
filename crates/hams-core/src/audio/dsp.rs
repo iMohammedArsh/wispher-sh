@@ -38,11 +38,11 @@ pub fn prepare(raw: &[f32], rate: u32) -> Captured {
     }
 
     let Some((start, end)) = speech_bounds(&samples) else {
-        return Captured { samples: Vec::new(), duration_ms, has_speech: false, quiet: false };
+        return Captured { samples: Vec::new(), duration_ms, has_speech: false, quiet: false, raw: None };
     };
     let mut speech = samples[start..end].to_vec();
     normalize(&mut speech);
-    Captured { samples: pad_to_minimum(speech), duration_ms, has_speech: true, quiet: false }
+    Captured { samples: pad_to_minimum(speech), duration_ms, has_speech: true, quiet: false, raw: None }
 }
 
 /// whisper.cpp wants at least one second of audio.
@@ -74,7 +74,7 @@ fn prepare_quiet(samples: &[f32], vad: &Vad, duration_ms: u64) -> Captured {
     }
     let mut speech = cleaned[vad.start..vad.end].to_vec();
     normalize_with(&mut speech, max_gain);
-    Captured { samples: pad_to_minimum(speech), duration_ms, has_speech: true, quiet: true }
+    Captured { samples: pad_to_minimum(speech), duration_ms, has_speech: true, quiet: true, raw: None }
 }
 
 /// High-quality FFT resampling. Falls back to a copy if rates match or input is tiny.

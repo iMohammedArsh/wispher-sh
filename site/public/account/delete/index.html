@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Delete your Hams account and the data held about it." />
+    <meta name="theme-color" content="#090a0c" />
+    <title>Delete your Hams account</title>
+    <link rel="canonical" href="https://hams.wusla.co/account/delete/" />
+    <link rel="icon" href="/img/icon.png" />
+    <link rel="stylesheet" href="/privacy/policy.css" />
+    <link rel="stylesheet" href="/account/delete/delete.css" />
+  </head>
+  <body>
+    <header class="nav">
+      <a class="brand" href="/" aria-label="Hams home"><span class="brand-mark" aria-hidden="true"></span>Hams</a>
+      <a class="nav-link" href="/privacy/">Privacy</a>
+    </header>
+    <main class="policy">
+      <p class="eyebrow">HAMS · ACCOUNT</p>
+      <h1>Delete your account</h1>
+      <p class="lede">This removes your Hams account: your email address, name, signed-in devices and email choice. It cannot be undone.</p>
+
+      <section>
+        <p>Dictations, history, words and settings were never part of the account. They stay on your devices until you delete them there or uninstall Hams. You can also delete the account inside Hams, under Account.</p>
+        <noscript><p>This form needs JavaScript. You can delete the account inside Hams instead, or email us.</p></noscript>
+
+        <form id="email-step" hidden>
+          <label for="email">Your account’s email</label>
+          <input id="email" type="email" autocomplete="email" required maxlength="254" />
+          <button type="submit">Email me a code</button>
+        </form>
+
+        <form id="code-step" hidden>
+          <p>We emailed a 6-digit code to <strong id="sent-to"></strong>. It can take a minute; check spam too.</p>
+          <label for="code">Code</label>
+          <input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required />
+          <button type="submit" class="danger">Delete my account for good</button>
+          <button type="button" id="back" class="quiet">Use another email</button>
+        </form>
+
+        <p id="done" hidden><strong>Your account is deleted.</strong> Every device is signed out the next time it contacts us.</p>
+        <p id="error" role="alert"></p>
+      </section>
+
+      <section><p>Can’t get the email? Write to <a href="mailto:wuslateam@gmail.com">wuslateam@gmail.com</a> from the account’s address.</p></section>
+    </main>
+    <footer><span>© 2026 Wusla</span><a href="/">Hams</a><a href="/privacy/">Android privacy</a><a href="/privacy/mac/">Mac privacy</a></footer>
+    <script src="/account/delete/delete.js"></script>
+  </body>
+</html>

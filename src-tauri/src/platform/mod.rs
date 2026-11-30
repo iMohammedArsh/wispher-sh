@@ -160,6 +160,11 @@ pub fn request_microphone() {
     native::request_microphone()
 }
 
+/// Open a web page in the user's browser.
+pub fn open_url(url: &str) {
+    native::open_url(url)
+}
+
 /// Open the OS settings page for a permission ("accessibility" or "microphone").
 pub fn open_permission_settings(kind: &str) {
     native::open_permission_settings(kind)

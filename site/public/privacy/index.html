@@ -17,16 +17,29 @@
     <main class="policy">
       <p class="eyebrow">WUSLA · LEGAL</p>
       <h1>Privacy Policy</h1>
-      <p class="effective">Effective: 10 November 2026</p>
-      <p class="lede">This policy explains how Wusla (“we”, “us”) handles information when you use Hams, our Android voice typing keyboard and app. In short: your voice is turned into text on your phone, what Hams writes stays on your phone, and nothing is sent anywhere unless you turn on AI polish with your own provider. For the Mac app, see the <a href="/privacy/mac/">Hams for Mac privacy policy</a>.</p>
+      <p class="effective">Effective: 30 November 2026</p>
+      <p class="lede">This policy explains how Wusla (“we”, “us”) handles information when you use Hams, our Android voice typing keyboard and app. In short: you sign in with your email, your voice is turned into text on your phone, and what you say and what Hams writes stay on your phone unless you turn on AI polish or a speech server of your choice. For the Mac app, see the <a href="/privacy/mac/">Hams for Mac privacy policy</a>.</p>
 
       <section><h2>1. Information Hams accesses</h2>
-        <p><strong>Microphone audio.</strong> Hams uses the microphone only while you hold the record button (or after you lock it for hands-free dictation) and closes it as soon as you stop or cancel. It never listens in the background. Audio is kept in memory only while it is transcribed and is never saved to a file or sent off your phone.</p>
+        <p><strong>Microphone audio.</strong> Hams uses the microphone only while you hold the record button (or after you lock it for hands-free dictation) and closes it as soon as you stop or cancel. It never listens in the background. Audio is kept in memory only while it is transcribed and is never saved to a file. It leaves your phone only if you set up a speech server (see below).</p>
         <p><strong>Text in the active field.</strong> As an Android keyboard, Hams reads a few characters before the cursor to space and capitalise the words it inserts, and your selected text when you use a voice command to edit it. Hams refuses to dictate into password fields. If you turn on the optional “Learn from fixes in the app” setting (off by default), Hams re-reads the field it just typed into for about a minute to notice words you corrected; that field text is not stored.</p>
         <p><strong>The app you are typing in.</strong> Hams notes the app’s package name with each dictation, so it can pick a writing style for that app and show it in your history.</p>
       </section>
 
-      <section><h2>2. What Hams stores on your phone</h2>
+      <section><h2>2. Your account</h2>
+        <p>You sign in to use Hams, with a 6-digit code sent to your email or with Google. There is no password. Our account server holds only:</p>
+        <ul>
+          <li>your <strong>email address</strong>, and your name if you add one or Google gives it to us (with Google’s ID for your account);</li>
+          <li>your <strong>plan</strong> (every account is free today) and whether you asked for product news;</li>
+          <li>for each signed-in device: the platform, the device’s model name, the Hams version, a random ID made by that install, and when it signed in and was last used.</li>
+        </ul>
+        <p><strong>Nothing you say or type is part of your account.</strong> Audio, dictations, history, your dictionary, snippets, settings and API keys are never sent to it.</p>
+        <p>We use this to sign you in, show you your devices, know how Hams is being used (which platforms and versions), and email you: sign-in codes, security notices, and important changes such as to these terms or to pricing. Product news is sent only if you ask for it, and every such email has an unsubscribe link.</p>
+        <p>Hams contacts the account server when you sign in or change your account, and about twice a day while it runs and you are online. Once you are signed in, dictation works offline. Your sign-in token is kept encrypted with the Android Keystore; the server keeps only a hash of it. To stop abuse, the server counts sign-in attempts per email address and IP address, as keyed hashes that are deleted within about a day.</p>
+        <p>Cloudflare runs the account server and its database, and Resend delivers our email; both process this information for us. If you choose Google sign-in, Google learns that you signed in to Hams and gives us your email, name and account ID.</p>
+      </section>
+
+      <section><h2>3. What Hams stores on your phone</h2>
         <p>Hams keeps the following in its private app storage on your device:</p>
         <ul>
           <li><strong>Dictation history:</strong> what you said (the raw transcript), what Hams wrote, the app, the time and the length. It powers search, copy, rewrite and your word counts.</li>
@@ -34,40 +47,46 @@
           <li><strong>Settings</strong>, including your chosen speech model, languages and styles.</li>
           <li><strong>API keys</strong> you enter for AI polish, encrypted with a key held in the Android Keystore.</li>
           <li><strong>The speech model</strong> you download.</li>
+          <li><strong>Your sign-in:</strong> a copy of your account details, and the sign-in token, encrypted with the Android Keystore.</li>
         </ul>
-        <p>None of this is uploaded to us. Hams turns off Android backup for all of it, so it is not copied to Google Drive or to a new phone.</p>
+        <p>Your history, words, settings and keys are not uploaded to us. Hams turns off Android backup for all of it, so it is not copied to Google Drive or to a new phone.</p>
       </section>
 
-      <section><h2>3. On-device speech recognition</h2>
+      <section><h2>4. On-device speech recognition</h2>
         <p>Hams transcribes your speech on your phone with an open-source Whisper model. The first time, you download the model (about 60–190 MB) from Hugging Face. That download sends no information about you beyond a normal web request; after it, dictation works offline.</p>
       </section>
 
-      <section><h2>4. Optional AI polish</h2>
+      <section><h2>5. Optional speech server</h2>
+        <p>Off by default: speech is turned into text on your phone. If you add a speech server in You → Speech engine, the recording of each dictation is sent to the address you entered (HTTPS, or plain HTTP only on your own network), and whoever runs that server handles it. If Wusla has given you access to its own server (stt.wusla.co), recordings travel through Cloudflare to that server, or are transcribed by Cloudflare Workers AI while it is offline. They are used only to write the text and are not saved.</p>
+      </section>
+
+      <section><h2>6. Optional AI polish</h2>
         <p>AI polish is off unless you turn it on. If you do, you choose a provider and enter your own API key or server address: Google Gemini, Anthropic, OpenAI, Groq, OpenRouter, Ollama, or another OpenAI-compatible service. For each dictation it polishes, Hams sends <strong>text only, never audio</strong>, directly from your phone to that provider: the transcript, the style instructions, and the words in your dictionary so they are spelled correctly. For voice editing commands it also sends the text you selected.</p>
         <p>We do not run a server in between and do not receive this text. The provider you choose handles it under its own privacy policy and terms. Hams uses HTTPS for the built-in providers; for Ollama or a custom service, the connection is the address you enter. Don’t turn on AI polish for information you do not want processed by that provider.</p>
       </section>
 
-      <section><h2>5. Retention and deletion</h2>
-        <p>Hams has no accounts and we hold no copy of your data. Your history stays on your phone until you delete it: delete single dictations, clear history (pinned items are kept), or remove everything in Android settings → Apps → Hams → Storage → <em>Clear storage</em>. Uninstalling Hams deletes all of it, including your API keys.</p>
+      <section><h2>7. Retention and deletion</h2>
+        <p><strong>Your account</strong> is kept until you delete it: in Hams under Account → <em>Delete account</em>, or on the web at <a href="/account/delete/">hams.wusla.co/account/delete</a>. Deleting removes the account, its devices and your email choice from our database at once; our provider’s database backups expire within 30 days. A signed-out device’s record is removed after 30 days, and a device unused for 180 days is signed out and removed. Sign-in codes expire after 10 minutes. Signing out or uninstalling Hams does not delete your account.</p>
+        <p><strong>On your phone:</strong> we hold no copy of this data. Your history stays on your phone until you delete it: delete single dictations, clear history (pinned items are kept), or remove everything in Android settings → Apps → Hams → Storage → <em>Clear storage</em>. Uninstalling Hams deletes all of it, including your API keys.</p>
       </section>
 
-      <section><h2>6. Sharing</h2>
-        <p>We do not sell or share your information. Text leaves your phone only when you turn on AI polish, and then only to the provider you chose. Hams contains no advertising, analytics or crash-reporting SDKs.</p>
+      <section><h2>8. Sharing</h2>
+        <p>We do not sell or share your information. Your account details are processed for us by Cloudflare and Resend, as described above. What you dictate leaves your phone only when you turn on AI polish (text, to the provider you chose) or set up a speech server (audio, to that server). Hams contains no advertising, analytics or crash-reporting SDKs.</p>
       </section>
 
-      <section><h2>7. Security</h2>
-        <p>Your data is protected by Android’s app sandbox, API keys are encrypted with the Android Keystore, and requests to the built-in AI providers use HTTPS. No method of storage or transmission is completely secure, but we use reasonable measures appropriate to each feature.</p>
+      <section><h2>9. Security</h2>
+        <p>Your data is protected by Android’s app sandbox, API keys and your sign-in token are encrypted with the Android Keystore, requests to our account server use HTTPS, and requests to the built-in AI providers use HTTPS. No method of storage or transmission is completely secure, but we use reasonable measures appropriate to each feature.</p>
       </section>
 
-      <section><h2>8. Children</h2>
+      <section><h2>10. Children</h2>
         <p>Hams is not directed to children under the age where parental consent is required in their jurisdiction. If you believe a child has provided personal information through Hams, contact us so we can review the issue.</p>
       </section>
 
-      <section><h2>9. Changes to this policy</h2>
+      <section><h2>11. Changes to this policy</h2>
         <p>We may update this policy as Hams evolves. We will publish the new version on this page and update the effective date.</p>
       </section>
 
-      <section><h2>10. Contact</h2>
+      <section><h2>12. Contact</h2>
         <p>For privacy questions or requests, email <a href="mailto:wuslateam@gmail.com">wuslateam@gmail.com</a>.</p>
       </section>
     </main>

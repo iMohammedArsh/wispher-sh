@@ -89,6 +89,39 @@ impl Default for AiSettings {
     }
 }
 
+/// Where speech is turned into text.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub enum SpeechEngine {
+    /// On this computer, with the model chosen in Settings. Works offline; audio never leaves.
+    #[default]
+    Local,
+    /// On a server the user runs (or a service they pay for). Opt-in: audio is sent to it.
+    Remote,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct SpeechSettings {
+    pub engine: SpeechEngine,
+    /// The server's address. The token is in the keychain (`stt::remote::TOKEN_ACCOUNT`), not here.
+    pub remote_url: String,
+    /// The `model` field sent to the server. Empty means "whisper-1".
+    pub remote_model: String,
+    /// When the server can't be reached, transcribe on this computer instead (if the
+    /// chosen model is downloaded). A refused token or a bad address is never hidden this way.
+    pub fallback_local: bool,
+    pub remote_timeout_ms: u64,
+}
+
+impl Default for SpeechSettings {
+    fn default() -> Self {
+        Self { engine: SpeechEngine::Local, remote_url: String::new(), remote_model: String::new(), fallback_local: true, remote_timeout_ms: 20_000 }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -108,6 +141,7 @@ pub struct Settings {
     pub languages: Vec<String>,
     /// Model id from the catalog in `stt::models`.
     pub model: String,
+    pub speech: SpeechSettings,
     pub delivery: DeliveryMode,
     pub remove_fillers: bool,
     pub voice_commands: bool,
@@ -139,6 +173,7 @@ impl Default for Settings {
             language: "auto".into(),
             languages: Vec::new(),
             model: "small".into(),
+            speech: SpeechSettings::default(),
             delivery: DeliveryMode::PasteRestore,
             remove_fillers: true,
             voice_commands: true,
@@ -181,6 +216,14 @@ impl Settings {
         }
         if self.languages.len() > 12 || self.languages.iter().any(|l| l.trim().is_empty() || l == "auto" || l.len() > 8) {
             return Err(AppError::Settings("Pick up to 12 languages from the list.".into()));
+        }
+        // An empty address is allowed: choosing "Hosted server" has to save before the
+        // address can be typed. A dictation with no address fails with "Enter the server's address."
+        if self.speech.engine == SpeechEngine::Remote && !self.speech.remote_url.trim().is_empty() {
+            crate::stt::remote::endpoint(&self.speech.remote_url).map_err(|e| AppError::Settings(format!("Speech server: {e}")))?;
+        }
+        if self.speech.remote_timeout_ms < 2_000 || self.speech.remote_timeout_ms > 120_000 {
+            return Err(AppError::Settings("The speech server timeout must be between 2 and 120 seconds.".into()));
         }
         if self.ai.timeout_ms < 1_000 || self.ai.timeout_ms > 60_000 {
             return Err(AppError::Settings("AI timeout must be between 1 and 60 seconds.".into()));
@@ -316,5 +359,20 @@ impl SecretCache {
 
     pub fn forget(&self, provider: AiProvider) {
         self.cache.lock().remove(provider.keychain_account());
+    }
+
+    /// Same as [`get`](Self::get) for a secret that isn't an AI provider's (the speech server token).
+    pub fn get_account(&self, account: &'static str) -> Option<String> {
+        self.cache.lock().entry(account).or_insert_with(|| self.store.get(account)).clone()
+    }
+
+    pub fn has_account(&self, account: &'static str) -> bool {
+        self.store.has(account)
+    }
+
+    pub fn set_account(&self, account: &'static str, value: &str) -> AppResult<()> {
+        self.store.set(account, value)?;
+        self.cache.lock().remove(account);
+        Ok(())
     }
 }

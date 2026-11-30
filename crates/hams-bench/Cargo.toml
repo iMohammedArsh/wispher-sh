@@ -1,0 +1,22 @@
+[package]
+name = "hams-bench"
+version = "0.1.0"
+description = "Speech-to-text benchmark harness: corpus manifests, WER/CER with confidence intervals, model comparison and regression gates."
+authors = ["Mohammed Arsh"]
+edition = "2021"
+publish = false
+
+[features]
+default = ["whisper"]
+# Benchmark the in-process whisper.cpp engine. Off: only the metrics, corpus and
+# external-command engines are built (no C++ toolchain needed).
+whisper = ["hams-core/local-stt", "hams-core/conformer"]
+
+[[bin]]
+name = "hams-bench"
+path = "src/main.rs"
+
+[dependencies]
+hams-core = { path = "../hams-core", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

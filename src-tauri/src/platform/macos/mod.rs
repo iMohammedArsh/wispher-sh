@@ -106,6 +106,10 @@ pub fn request_accessibility() -> bool {
     unsafe { AXIsProcessTrustedWithOptions(options.as_concrete_TypeRef() as *const c_void) }
 }
 
+pub fn open_url(url: &str) {
+    let _ = std::process::Command::new("open").arg(url).spawn();
+}
+
 pub fn open_permission_settings(kind: &str) {
     let anchor = match kind {
         "microphone" => "Privacy_Microphone",

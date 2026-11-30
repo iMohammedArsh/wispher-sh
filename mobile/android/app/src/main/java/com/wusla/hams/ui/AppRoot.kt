@@ -75,6 +75,7 @@ import com.wusla.hams.ui.components.ScreenTitle
 import com.wusla.hams.ui.screens.HomeScreen
 import com.wusla.hams.ui.screens.OnboardingScreen
 import com.wusla.hams.ui.screens.SettingsScreen
+import com.wusla.hams.ui.screens.SignInScreen
 import com.wusla.hams.ui.screens.WordsScreen
 import com.wusla.hams.ui.theme.HamsType
 import com.wusla.hams.ui.theme.Tokens
@@ -89,6 +90,7 @@ fun AppRoot(section: String?, onSectionHandled: () -> Unit, requestMic: ((Boolea
     val model = remember { AppModel(context.applicationContext, scope) }
     val dataVersion by Hams.dataVersion.collectAsState()
     val ready by Hams.ready.collectAsState()
+    val account by Hams.account.collectAsState()
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     var settingsArea by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -133,6 +135,7 @@ fun AppRoot(section: String?, onSectionHandled: () -> Unit, requestMic: ((Boolea
             !ready || (Hams.engineOrNull != null && settings == null) -> Starting()
             Hams.engineOrNull == null -> EngineError(engineError)
             settings == null -> Unit
+            account == null -> SignInScreen()
             !settings.onboardingDone -> OnboardingScreen(model, requestMic) {
                 model.save { edit { put("onboarding_done", true) } }
             }

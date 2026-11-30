@@ -31,7 +31,7 @@
     </div>
     <pre class="install" bind:this={line} aria-label={INSTALL_COMMAND}><code>{shown}<span class="caret"></span></code></pre>
     <p>
-      The Terminal line installs Hams into Applications and opens it, with no warning from macOS. Free, no account, for any Mac on macOS 12 or later.
+      The Terminal line installs Hams into Applications and opens it, with no warning from macOS. Free, with a sign-in by email, for any Mac on macOS 12 or later.
       <a class="link" href={REPO}>Read the code</a>.
     </p>
   </div>

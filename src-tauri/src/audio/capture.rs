@@ -154,6 +154,13 @@ fn open_stream(device_name: Option<&str>, sink: &Sink) -> AppResult<cpal::Stream
         supported.sample_format()
     );
 
+    if rate <= 16_000 {
+        tracing::warn!(
+            "The microphone runs at only {rate} Hz. That is how a Bluetooth headset behaves in call mode; \
+             speech recognition is noticeably worse than with the built-in mic"
+        );
+    }
+
     macro_rules! build {
         ($t:ty, $convert:expr) => {{
             let sink = Arc::clone(sink);

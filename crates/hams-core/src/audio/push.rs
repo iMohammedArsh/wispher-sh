@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 
-use super::{dsp, Captured};
+use super::{dsp, Captured, RawAudio};
 use crate::controller::{Recorder, PREVIEW_WINDOW_SECONDS};
 use crate::error::AppResult;
 
@@ -114,7 +114,10 @@ impl Recorder for PushRecorder {
 
     fn stop(&self) -> AppResult<Captured> {
         let raw = self.stop_raw(true);
-        Ok(dsp::prepare(&raw, self.rate.load(Ordering::Relaxed)))
+        let rate = self.rate.load(Ordering::Relaxed);
+        let mut captured = dsp::prepare(&raw, rate);
+        captured.raw = Some(Arc::new(RawAudio { samples: raw, rate }));
+        Ok(captured)
     }
 
     fn cancel(&self) {
@@ -138,7 +141,9 @@ impl Recorder for PushRecorder {
     fn drain(&self, min_seconds: u32) -> Option<Captured> {
         let rate = self.rate.load(Ordering::Relaxed);
         let chunk = dsp::take_chunk(&mut self.samples.lock(), rate, min_seconds)?;
-        Some(dsp::prepare(&chunk, rate))
+        let mut captured = dsp::prepare(&chunk, rate);
+        captured.raw = Some(Arc::new(RawAudio { samples: chunk, rate }));
+        Some(captured)
     }
 }
 

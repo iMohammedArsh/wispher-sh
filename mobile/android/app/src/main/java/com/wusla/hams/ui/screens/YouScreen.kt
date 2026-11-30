@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.wusla.hams.R
 import com.wusla.hams.core.AI_PROVIDERS
+import com.wusla.hams.core.Hams
 import com.wusla.hams.core.Stats
 import com.wusla.hams.ui.AppModel
 import com.wusla.hams.ui.components.Panel
@@ -51,6 +54,14 @@ fun YouIndex(model: AppModel, setArea: (String) -> Unit) {
 
     Text("You", style = HamsType.display.copy(fontSize = HamsType.title.fontSize * 1.15f), color = c.text, modifier = Modifier.padding(top = 12.dp, bottom = 16.dp))
 
+    val account by Hams.account.collectAsState()
+    account?.let {
+        Panel(padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
+            ValueRow("Account", "", { setArea("account") }, it.email, icon = R.drawable.ic_person)
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+
     model.stats?.let { StatsCard(it) }
 
     SectionTitle("Make it yours")
@@ -64,6 +75,7 @@ fun YouIndex(model: AppModel, setArea: (String) -> Unit) {
     Panel(padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
         ValueRow("Languages", languages, { setArea("languages") }, icon = R.drawable.ic_globe)
         ValueRow("Speech pack", modelLabel, { setArea("model") }, "Runs on this phone", icon = R.drawable.ic_mic)
+        ValueRow("Speech engine", "", { setArea("engine") }, "This phone, or your own server", icon = R.drawable.ic_globe)
         ValueRow("Clean-up", "", { setArea("speech") }, "Fillers, voice commands, hands-free", icon = R.drawable.ic_wand)
     }
 
@@ -74,7 +86,7 @@ fun YouIndex(model: AppModel, setArea: (String) -> Unit) {
             "Keyboard, mic and speech pack", icon = R.drawable.ic_shield,
         )
         ValueRow("Keyboard", "", { openKeyboardSettings(context) }, "Turn Hams on or off in Android settings", icon = R.drawable.ic_keyboard)
-        ValueRow("Privacy", "", { setArea("privacy") }, "Everything stays on this phone", icon = R.drawable.ic_shield)
+        ValueRow("Privacy", "", { setArea("privacy") }, "What stays on this phone", icon = R.drawable.ic_shield)
     }
 
     Text(

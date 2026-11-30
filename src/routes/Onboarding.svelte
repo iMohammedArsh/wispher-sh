@@ -2,6 +2,7 @@
   import { api, errorText, on, type HistoryItem, type ModelStatus } from "../lib/ipc";
   import { app } from "../lib/state.svelte";
   import { shortcutLabel } from "../lib/format";
+  import { LANGUAGES, languageName, spokenSettings } from "../lib/languages";
   import HeardWritten from "../components/HeardWritten.svelte";
 
   let step = $state(0);
@@ -15,7 +16,9 @@
 
   const s = $derived(app.settings);
   const permissions = $derived(app.permissions);
-  const steps = $derived(permissions?.applicable === false ? ["Welcome", "Model", "Try it"] : ["Welcome", "Permissions", "Model", "Try it"]);
+  const steps = $derived(
+    permissions?.applicable === false ? ["Welcome", "Languages", "Model", "Try it"] : ["Welcome", "Languages", "Permissions", "Model", "Try it"],
+  );
   const current = $derived(steps[step]);
   const chosen = $derived(models.find((m) => m.id === s?.model));
 
@@ -59,6 +62,17 @@
     }
   }
 
+  /** Languages ticked on the Languages step, main language first. */
+  let spoken = $state<string[] | null>(null);
+  const picked = $derived(spoken ?? (s ? (s.language === "auto" ? s.languages : [s.language]) : []));
+  function toggleSpoken(id: string) {
+    spoken = picked.includes(id) ? picked.filter((l) => l !== id) : [...picked, id];
+  }
+  async function saveSpoken() {
+    if (spoken && spoken.length > 0) await app.save(spokenSettings(spoken));
+    step++;
+  }
+
   const micOk = $derived(permissions?.microphone === "granted" || permissions?.microphone === "unknown");
   const shortcutOk = $derived(permissions?.hotkeys === "active");
 
@@ -84,6 +98,26 @@
       </div>
       <p class="small muted">Speech is recognised on this computer, so it works offline and stays private. Optional AI polish adapts the writing to Slack, email, code and more.</p>
       <div class="actions"><button class="primary" onclick={() => step++}>Get started</button></div>
+    {:else if current === "Languages"}
+      <h1>Which languages do you speak?</h1>
+      <p class="muted">Tick every one you dictate in, not only English. Hams only recognises what you tick: speech in another language comes out in one of these. Ticking also stops Malayalam being mistaken for Hindi or Tamil.</p>
+      <div class="chips" role="group" aria-label="Languages you speak">
+        {#each LANGUAGES as [id, label] (id)}
+          {@const on = picked.includes(id)}
+          <button class="chip" class:on aria-pressed={on} onclick={() => toggleSpoken(id)}>{label}</button>
+        {/each}
+      </div>
+      {#if picked.length > 1}
+        <p class="small muted">When Hams can't tell, it uses {languageName(picked[0])}. You can change this in Settings → Speech.</p>
+      {:else if picked.length === 1}
+        <p class="small muted">Everything will be written in {languageName(picked[0])}.</p>
+      {:else}
+        <p class="small muted">With nothing ticked, Hams guesses from every language, which gets similar-sounding ones wrong.</p>
+      {/if}
+      <div class="actions">
+        <button class="ghost" onclick={() => step--}>Back</button>
+        <button class="primary" onclick={saveSpoken}>Continue</button>
+      </div>
     {:else if current === "Permissions"}
       <h1>Two quick permissions</h1>
       <div class="perm">
@@ -238,4 +272,7 @@
   .pick input { accent-color: var(--primary); margin: 0; }
   .download { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .block { display: block; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { height: 28px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 400; color: var(--muted); border-color: var(--border); }
+  .chip.on { background: var(--active); border-color: var(--active); color: var(--text); font-weight: 500; }
 </style>

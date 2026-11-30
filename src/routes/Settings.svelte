@@ -1,8 +1,10 @@
 <script lang="ts">
   // Settings: one view per area, picked from the list on the left. Every control saves itself.
-  import { api, errorText, on, type AiProvider, type DeliveryMode, type ModelProgress, type ModelStatus, type RestyleResult } from "../lib/ipc";
+  import { api, errorText, on, type AiProvider, type DeliveryMode, type ModelProgress, type ModelStatus, type RestyleResult, type SpeechProbe, type SpeechStatus } from "../lib/ipc";
   import { app, type SettingsArea } from "../lib/state.svelte";
   import { shortcutLabel } from "../lib/format";
+  import { LANGUAGES, languageName } from "../lib/languages";
+  import AccountSettings from "./AccountSettings.svelte";
   import ConfirmButton from "../components/ConfirmButton.svelte";
   import HeardWritten from "../components/HeardWritten.svelte";
   import Icon from "../components/Icon.svelte";
@@ -13,6 +15,11 @@
   const permissions = $derived(app.permissions);
   let shortcuts = $state({ dictate: "", command: "", paste: "" });
   let apiKey = $state("");
+  let speechToken = $state("");
+  let speechUrl = $state("");
+  let speechStatus = $state<SpeechStatus>({ has_token: false, fallback_note: null });
+  let probe = $state<{ ok: true; result: SpeechProbe } | { ok: false; text: string } | null>(null);
+  let probing = $state(false);
   let defaultModel = $state("");
   let trial = $state<{ ok: true; result: RestyleResult } | { ok: false; text: string } | null>(null);
   let trying = $state(false);
@@ -36,6 +43,14 @@
   });
 
   $effect(() => {
+    if (s) speechUrl = s.speech.remote_url;
+  });
+
+  $effect(() => {
+    api.speechStatus().then((v) => (speechStatus = v)).catch(() => {});
+  });
+
+  $effect(() => {
     if (s) shortcuts = { dictate: s.dictate_shortcut, command: s.command_shortcut, paste: s.paste_last_shortcut };
   });
 
@@ -47,9 +62,10 @@
   const areas = $derived(
     (
       [
+        { id: "account", label: "Account", sub: "Who is signed in, on which devices, and what we email you." },
         { id: "general", label: "General", sub: "How Hams starts and where it lives." },
         { id: "shortcuts", label: "Shortcuts", sub: "The keys you hold to talk." },
-        { id: "speech", label: "Speech", sub: "Recognised on this computer, so it works offline and your voice never leaves it." },
+        { id: "speech", label: "Speech", sub: "Where your voice is turned into text. On this computer by default: it works offline and your voice never leaves it." },
         { id: "output", label: "Output", sub: "What happens to the text once it's written." },
         { id: "ai", label: "AI polish", sub: "Optional. Fixes grammar, follows each app's style, edits selected text and summarises notes. Only text is sent, never audio." },
         { id: "learning", label: "Learning", sub: "Hams learns your words from corrections. It only suggests; you approve each one in Dictionary." },
@@ -58,7 +74,7 @@
       ] satisfies { id: SettingsArea; label: string; sub: string }[]
     ),
   );
-  const area = $derived(areas.find((a) => a.id === app.settingsArea) ?? areas[0]);
+  const area = $derived(areas.find((a) => a.id === app.settingsArea) ?? areas.find((a) => a.id === "general")!);
 
   // Health: one row per thing Hams needs, each with its fix.
   const modelReady = $derived(models.length === 0 || models.some((m) => m.id === s?.model && m.installed));
@@ -67,6 +83,11 @@
   const shortcutRunning = $derived(permissions?.hotkeys === "active" || permissions === null);
   const needsAttention = $derived(!accessOk || micState === "denied" || !shortcutRunning || !modelReady);
   let testingAi = $state(false);
+  // An English-only model can't write another language, so say so where it's chosen.
+  const englishOnlyMismatch = $derived.by(() => {
+    if (!s || models.find((m) => m.id === s.model)?.multilingual !== false) return false;
+    return s.language === "auto" ? s.languages.some((l) => l !== "en") : s.language !== "en";
+  });
 
   // Ollama: ask what's installed, so a wrong or missing model shows up here and not as a failed dictation.
   let ollama = $state<{ models: string[] } | { error: string } | null>(null);
@@ -117,12 +138,7 @@
     { id: "ollama", label: "Ollama (on this computer)", key: false },
     { id: "custom", label: "Custom OpenAI-compatible", key: true },
   ];
-  const languages = [
-    ["auto", "Detect automatically"], ["en", "English"], ["ml", "Malayalam"], ["ms", "Malay"], ["id", "Indonesian"], ["hi", "Hindi"],
-    ["ta", "Tamil"], ["ur", "Urdu"], ["ar", "Arabic"], ["es", "Spanish"], ["fr", "French"], ["de", "German"], ["pt", "Portuguese"],
-    ["ja", "Japanese"], ["zh", "Chinese"],
-  ];
-  const languageName = (id: string) => languages.find(([code]) => code === id)?.[1] ?? id;
+  const languages: [string, string][] = [["auto", "Detect automatically"], ...LANGUAGES];
   /** Tick or untick a language detection may choose; the first one stays the main language. */
   function toggleLanguage(id: string) {
     const current = s?.languages ?? [];
@@ -184,6 +200,34 @@
     await app.reloadSettings();
   }
 
+  const remote = $derived(s?.speech.engine === "remote");
+
+  async function saveSpeechAddress() {
+    if (!s) return;
+    probe = null;
+    // Saved as typed: validation (https, no password) happens in Rust and the reason is shown.
+    await app.save({ speech: { ...s.speech, remote_url: speechUrl.trim() } });
+  }
+
+  async function saveSpeechToken() {
+    await app.run(() => api.setSpeechToken(speechToken), speechToken ? "Token saved to your keychain" : "Token removed");
+    speechToken = "";
+    speechStatus = await api.speechStatus();
+  }
+
+  async function testSpeechServer() {
+    if (!s) return;
+    probing = true;
+    probe = null;
+    try {
+      probe = { ok: true, result: await api.testSpeechServer(speechUrl.trim(), s.speech.remote_model, speechToken || null) };
+    } catch (error) {
+      probe = { ok: false, text: errorText(error) };
+    } finally {
+      probing = false;
+    }
+  }
+
   async function tryPolish() {
     trying = true;
     trial = null;
@@ -237,7 +281,10 @@
         </div>
       </header>
 
-      {#if area.id === "general"}
+      {#if area.id === "account"}
+        <AccountSettings />
+
+      {:else if area.id === "general"}
         <div class="panel">
           {@render toggle("Open Hams at login", "Starts quietly in the menu bar, ready for your shortcut.", openAtLogin, toggleAutostart)}
           <div class="switch-row">
@@ -292,8 +339,67 @@
         </div>
 
       {:else if area.id === "speech"}
+        <section aria-labelledby="engine-title">
+          <div class="section-head"><h2 id="engine-title">Engine</h2><span class="aside">Where speech becomes text</span></div>
+          <div class="choices" role="radiogroup" aria-label="Speech engine">
+            <label class="choice" class:selected={!remote}>
+              <input type="radio" name="engine" checked={!remote} onchange={() => app.save({ speech: { ...s.speech, engine: "local" } })} />
+              <strong>This computer</strong>
+            </label>
+            <label class="choice" class:selected={remote}>
+              <input type="radio" name="engine" checked={remote} onchange={() => app.save({ speech: { ...s.speech, engine: "remote" } })} />
+              <strong>Hosted server</strong>
+            </label>
+          </div>
+          {#if !remote}
+            <p class="small muted">Audio never leaves this computer. Works offline.</p>
+          {:else}
+            <div class="panel stack">
+              <p class="small"><strong>Your recordings are sent to the server below.</strong> Use a server you run or trust. Hams sends only the audio of a dictation, over HTTPS, with the token you set.</p>
+              <label class="field">
+                <span>Server address <span class="hint">Any server with the OpenAI transcription API: whisper.cpp, faster-whisper-server, Groq…</span></span>
+                <input type="text" bind:value={speechUrl} placeholder="https://stt.example.com" autocomplete="off" spellcheck="false" onchange={saveSpeechAddress} />
+              </label>
+              <div class="field">
+                <span>Token <span class="hint">{speechStatus.has_token ? "Saved in your keychain" : "Kept in your keychain, never in a file"}</span></span>
+                <div class="joined">
+                  <input type="password" bind:value={speechToken} placeholder={speechStatus.has_token ? "••••••••••••" : "Paste the server's token (if it has one)"} aria-label="Server token" autocomplete="off" />
+                  <button onclick={saveSpeechToken} disabled={!speechToken && !speechStatus.has_token}>{speechToken ? "Save token" : speechStatus.has_token ? "Remove token" : "Save token"}</button>
+                </div>
+              </div>
+              <label class="field">
+                <span>Model name <span class="hint">Only some servers need it. Empty sends “whisper-1”.</span></span>
+                <input type="text" value={s.speech.remote_model} placeholder="whisper-1" onchange={(e) => app.save({ speech: { ...s.speech, remote_model: e.currentTarget.value } })} />
+              </label>
+              {@render toggle("Use this computer if the server is down", "Falls back to the model below, only when the server can't be reached. A wrong token or address is always shown, never hidden.", s.speech.fallback_local, (v) => app.save({ speech: { ...s.speech, fallback_local: v } }))}
+              <div class="row">
+                <button onclick={testSpeechServer} disabled={probing || !speechUrl.trim()}>{probing ? "Testing…" : "Test connection"}</button>
+                <span class="muted small">Sends one second of silence. None of your speech.</span>
+              </div>
+              <div aria-live="polite">
+                {#if probe?.ok}
+                  <p class="small"><span class="pill ok">Connected</span> answered in {probe.result.millis} ms</p>
+                {:else if probe}
+                  <p class="small error">{probe.text}</p>
+                {/if}
+                {#if speechStatus.fallback_note}
+                  <p class="small error">The last dictation ran on this computer instead: {speechStatus.fallback_note}</p>
+                {/if}
+              </div>
+              <p class="small muted">Live preview is off with a hosted engine (it would upload your voice every second).</p>
+            </div>
+          {/if}
+        </section>
         <section aria-labelledby="models-title">
-          <div class="section-head"><h2 id="models-title">Model</h2><span class="aside">Bigger is more accurate and slower</span></div>
+          <div class="section-head"><h2 id="models-title">{remote ? "Model on this computer" : "Model"}</h2><span class="aside">Bigger is more accurate and slower</span></div>
+          {#if remote}
+            <p class="small"><strong>These don't affect the server.</strong> Your server uses its own model. The one picked here only runs if the server can't be reached.</p>
+          {/if}
+          {#if englishOnlyMismatch}
+            <div class="notice" role="status">
+              <span class="grow">This model only writes English, but you speak other languages. Hams uses an installed multilingual model instead; download Small if there isn't one.</span>
+            </div>
+          {/if}
           <table class="panel models">
             <thead><tr><th>Name</th><th class="num">Size</th><th></th></tr></thead>
             <tbody>
@@ -344,13 +450,13 @@
               <span class="aside">Detection only picks from these</span>
             </div>
             <div class="chips" role="group" aria-labelledby="spoken-title">
-              {#each languages.slice(1) as [id, label] (id)}
+              {#each LANGUAGES as [id, label] (id)}
                 {@const on = s.languages.includes(id)}
                 <button class="chip" class:on aria-pressed={on} onclick={() => toggleLanguage(id)}>{label}</button>
               {/each}
             </div>
             {#if s.languages.length === 0}
-              <p class="small muted">Any language can be picked, so English with a strong accent may come out in another language. Tick the ones you speak.</p>
+              <p class="small muted">With nothing ticked, Whisper guesses from all 99 languages. It often mixes up ones that sound alike (Malayalam with Tamil or Hindi, accented English with Malay). Tick the languages you speak.</p>
             {:else}
               <p class="small muted">
                 A strong accent can't switch you to a language that isn't ticked. Speech in an unticked language comes out in one of these.
@@ -368,7 +474,7 @@
           </section>
         {/if}
         <div class="panel">
-          {@render toggle("Live preview", "Shows your words in the overlay while you speak. Uses more battery.", s.live_preview, (v) => app.save({ live_preview: v }))}
+          {@render toggle("Live preview", remote ? "Not available with a hosted engine." : "Shows your words in the overlay while you speak. Uses more battery.", s.live_preview && !remote, (v) => app.save({ live_preview: v }), remote)}
         </div>
 
       {:else if area.id === "output"}

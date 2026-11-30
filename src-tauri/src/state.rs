@@ -28,7 +28,10 @@ pub struct AppState {
     /// Model downloads in progress, by model id, with the flag that cancels each.
     pub downloads: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub stt: Arc<dyn Transcriber>,
+    /// The same engine as `stt`, kept to ask why the last dictation ran where it did.
+    pub speech: Arc<crate::stt::Routed>,
     pub secrets: Arc<SecretCache>,
+    pub account: Arc<crate::account::AccountState>,
 }
 
 impl AppState {
