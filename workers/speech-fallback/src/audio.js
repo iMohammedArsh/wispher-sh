@@ -7,6 +7,9 @@ import { Buffer } from "node:buffer";
 const TARGET = 0.08; // about -22 dBFS: where normal speech sits
 const MAX_GAIN = 31.6; // +30 dB
 const PEAK = 0.95;
+// The level is judged from this many 20 ms frames, spread over the recording. Reading every
+// sample cost most of the Worker's CPU time, even for recordings that needed no lift.
+const LEVEL_FRAMES = 100;
 
 /** Finds the PCM data of a 16-bit WAV, or null when it is anything else. */
 export function pcm16(buffer) {
@@ -35,7 +38,8 @@ export function pcm16(buffer) {
 function speechLevel(view, offset, count, rate) {
   const frame = Math.max(1, Math.round(rate * 0.02));
   const levels = [];
-  for (let start = 0; start + frame <= count; start += frame) {
+  const stride = frame * Math.max(1, Math.floor(count / frame / LEVEL_FRAMES));
+  for (let start = 0; start + frame <= count; start += stride) {
     let sum = 0;
     for (let i = start; i < start + frame; i++) {
       const s = view.getInt16(offset + i * 2, true) / 32768;
@@ -54,11 +58,14 @@ export function boost(buffer) {
   if (!found) return { buffer, gainDb: 0 };
   const view = new DataView(buffer);
   const count = found.length / 2;
+  const level = speechLevel(view, found.offset, count, found.rate || 16000);
+  if (level === 0) return { buffer, gainDb: 0 };
+  const wanted = Math.min(TARGET / level, MAX_GAIN);
+  if (wanted <= 1.2) return { buffer, gainDb: 0 };
+  // Only now read every sample: the loudest one limits the lift.
   let peak = 0;
   for (let i = 0; i < count; i++) peak = Math.max(peak, Math.abs(view.getInt16(found.offset + i * 2, true)) / 32768);
-  const level = speechLevel(view, found.offset, count, found.rate || 16000);
-  if (peak === 0 || level === 0) return { buffer, gainDb: 0 };
-  const gain = Math.min(TARGET / level, MAX_GAIN, PEAK / peak);
+  const gain = Math.min(wanted, PEAK / peak);
   if (gain <= 1.2) return { buffer, gainDb: 0 };
   const out = buffer.slice(0);
   const target = new DataView(out);

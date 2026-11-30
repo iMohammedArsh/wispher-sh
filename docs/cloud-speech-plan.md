@@ -73,6 +73,13 @@ Sources, checked 2026-11-30:
   for a 25 s cloud request through the Mac; on the Cloudflare backup 6 ms for a 3.5 s clip,
   33 to 36 ms for 25 s and 60 ms for 25 s of quiet speech. The free plan's limit is 10 ms.
   All requests succeeded, but long ones on the backup may be refused under real use.
+  The account is on the Workers Free plan. Measured next on temporary Workers (then deleted):
+  sending binary instead of base64 made no clear difference; the volume step was the cost.
+  Judging the level from a sample of the recording took a 25 s clip from 28 to 8 ms median
+  (quiet speech 49 to 37 ms), for that step plus unpacking and encoding.
+  Deployed the same day (version 9184d56a). Live on the backup: 25 s clips 19 to 33 ms, quiet
+  72 ms, short clips 5 to 15 ms; through the Mac 6 ms. All succeeded. Left as it is: a refused
+  request looks like an unavailable server, so the apps use the device model if downloaded.
 
 ## What was built
 

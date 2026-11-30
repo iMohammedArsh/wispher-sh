@@ -38,3 +38,10 @@ test("the encoder keeps every byte", () => {
   const bytes = Uint8Array.from({ length: 100_000 }, (_, i) => (i * 7) % 256);
   assert.deepEqual(Uint8Array.from(atob(toBase64(bytes.buffer)), (c) => c.charCodeAt(0)), bytes);
 });
+test("a long recording is judged from a sample of it, and a click anywhere still limits the lift", () => {
+  const quiet = tone(600, 16000 * 30);
+  const expected = boost(wav(tone(600))).gainDb;
+  assert.ok(Math.abs(boost(wav(quiet)).gainDb - expected) < 1);
+  quiet[123_457] = 16000; // between the sampled frames or not, the peak scan reads everything
+  assert.ok(boost(wav(quiet)).gainDb <= 20 * Math.log10((0.95 * 32768) / 16000) + 0.1);
+});
