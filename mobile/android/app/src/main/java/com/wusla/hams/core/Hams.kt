@@ -103,11 +103,10 @@ object Hams {
     /** What the account lists for this phone. */
     private fun deviceDetails(): DeviceDetails {
         val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: ""
-        // Debug builds only: `files/account-server` points them at a server on the computer.
+        // Debug builds only: `files/account-server` and `files/cloud-server` point them at the computer.
         val debuggable = app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
-        val testServer = java.io.File(app.filesDir, "account-server")
-            .takeIf { debuggable && it.exists() }?.readText()?.trim()
-        return DeviceDetails(android.os.Build.MODEL, version, testServer)
+        fun override(name: String) = java.io.File(app.filesDir, name).takeIf { debuggable && it.exists() }?.readText()?.trim()
+        return DeviceDetails(android.os.Build.MODEL, version, override("account-server"), override("cloud-server"))
     }
 
     @Volatile private var warmed = false

@@ -21,7 +21,7 @@
       <p class="effective">Effective: 30 November 2026</p>
       <p class="lede">This policy explains how Wusla (“we”, “us”) handles information when you use Hams for Mac, our voice typing app for macOS. For the Android keyboard, see the <a href="/privacy/">Hams for Android privacy policy</a>.</p>
 
-      <section><h2>1. Your voice stays on your Mac</h2><p>Hams turns speech into text with Whisper, a speech model that runs inside the app on your Mac. Your audio isn’t saved to a file, and it leaves your Mac only if you set up a speech server (see below). It is held in memory only while Hams transcribes it, then discarded.</p><p>Hams listens only while you hold or toggle the dictation shortcut, or while you record a voice note. The microphone is closed the rest of the time.</p></section>
+      <section><h2>1. Your voice stays on your Mac unless you choose otherwise</h2><p>By default Hams turns speech into text with Whisper, a speech model that runs inside the app on your Mac. Your audio isn’t saved to a file, and it leaves your Mac only if you choose Hams cloud or set up a speech server (see below). It is held in memory only while Hams transcribes it, then discarded.</p><p>Hams listens only while you hold or toggle the dictation shortcut, or while you record a voice note. The microphone is closed the rest of the time.</p></section>
 
       <section><h2>2. Your account</h2>
         <p>You sign in to use Hams, with a 6-digit code sent to your email or with Google. There is no password. Our account server holds only:</p>
@@ -42,11 +42,12 @@
 
       <section><h2>5. Optional AI polish</h2><p>AI polish is off unless you turn it on. When it’s on, the written text of a dictation (never the audio), the text you ask Hams to rewrite, and voice-note transcripts for their summaries are sent over HTTPS to the provider you choose: Google Gemini, OpenAI, Anthropic, Groq, OpenRouter, or a custom service you configure. Requests use your own API key and go straight from your Mac to that provider; Wusla never receives them. The provider’s own privacy policy applies to what you send it. If you use Ollama, polish runs on your own computer and nothing is sent anywhere.</p></section>
 
-      <section><h2>6. Optional speech server</h2>
-        <p>Off by default: speech is turned into text on your Mac. If you add a speech server in Settings → Speech, the recording of each dictation is sent to the address you entered (HTTPS, or plain HTTP only on your own network), and whoever runs that server handles it. If Wusla has given you access to its own server (stt.wusla.co), recordings travel through Cloudflare to that server, or are transcribed by Cloudflare Workers AI while it is offline. They are used only to write the text and are not saved.</p>
+      <section><h2>6. Optional Hams cloud and speech servers</h2>
+        <p><strong>Hams cloud</strong> is off unless you choose it, in setup or in Settings → Speech. With it, the recording of each dictation (and of voice notes) is sent over HTTPS to our speech service (stt.wusla.co), together with the languages you chose, the words in your dictionary (so they are spelled correctly) and your sign-in token (so we know the request is from your account). Cloudflare receives it and either passes the recording to our speech server or, when that is unavailable, transcribes it with Cloudflare Workers AI. The recording, the words and the text are used only to write your dictation and are not saved. To apply a daily limit we store how many seconds of audio your account used that day; this is deleted within about a day after the day ends.</p>
+        <p><strong>Your own speech server.</strong> Off by default. If you add a speech server in Settings → Speech, the recording of each dictation, your chosen languages and your dictionary words are sent to the address you entered (HTTPS, or plain HTTP only on your own network), and whoever runs that server handles them. If Wusla has given you access to its own server (stt.wusla.co), recordings travel through Cloudflare to that server, or are transcribed by Cloudflare Workers AI while it is offline. They are used only to write the text and are not saved.</p>
       </section>
 
-      <section><h2>7. Other network requests</h2><p>Hams talks to its account server as described above. It downloads its speech model once from Hugging Face. It checks GitHub for a new version shortly after launch and every few hours, and installs one only when you click. Like any web request, these reach those services with your IP address. Hams contains no analytics, tracking or advertising code.</p></section>
+      <section><h2>7. Other network requests</h2><p>Hams talks to its account server as described above. It downloads its speech model once from Hugging Face, if you use one. It checks GitHub for a new version shortly after launch and every few hours, and installs one only when you click. Like any web request, these reach those services with your IP address. Hams contains no analytics, tracking or advertising code.</p></section>
 
       <section><h2>8. Retention and deletion</h2>
         <p><strong>Your account</strong> is kept until you delete it: in Hams under Account → <em>Delete account</em>, or on the web at <a href="/account/delete/">hams.wusla.co/account/delete</a>. Deleting removes the account, its devices and your email choice from our database at once; our provider’s database backups expire within 30 days. A signed-out device’s record is removed after 30 days, and a device unused for 180 days is signed out and removed. Sign-in codes expire after 10 minutes. Signing out or uninstalling Hams does not delete your account.</p>
@@ -54,7 +55,7 @@
       </section>
 
       <section><h2>9. Sharing</h2>
-        <p>We don’t sell information. Your account details are processed for us by Cloudflare and Resend. What you dictate leaves your Mac only to the AI provider or speech server you set up. Hams contains no advertising.</p>
+        <p>We don’t sell information. Your account details are processed for us by Cloudflare and Resend. What you dictate leaves your Mac only to Hams cloud if you choose it, or to the AI provider or speech server you set up. Hams contains no advertising.</p>
       </section>
 
       <section><h2>10. This website</h2><p>hams.wusla.co is served through Cloudflare, which processes visitors’ IP addresses to deliver the page and protect it from abuse. The page sets no cookies of its own. The account deletion page sends your email address and sign-in code to our account server. It loads its typefaces from Google Fonts and Fontshare, which receive your IP address when they send the fonts.</p></section>

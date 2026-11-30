@@ -6,17 +6,18 @@
 // (Mac off or asleep) the Worker checks the same token and transcribes with Cloudflare's
 // Whisper instead, so the apps keep one address and need no change.
 //
+// A request that carries a Hams sign-in instead of the server token is Hams cloud speech
+// (cloud.js): checked, limited per day, and sent on with the Worker's own token.
+//
 // What the backup lacks: the Hams engine's noise gate and voice-band trim. It only lifts
 // quiet audio (audio.js). Recordings go to Cloudflare while the backup is in use.
 import { boost, toBase64 } from "./audio.js";
+import { cleanUp, cloud, json } from "./cloud.js";
 
 const MODEL = "@cf/openai/whisper-large-v3-turbo";
 const MAX_UPLOAD = 25 * 1024 * 1024;
 const MAX_BACKUP_AUDIO = 8 * 1024 * 1024; // about four minutes of 16 kHz speech
 const DOWN = new Set([502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 527, 530]);
-
-const json = (body, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
 /** Compares without stopping at the first difference. */
 function sameToken(given, expected) {
@@ -33,10 +34,10 @@ function bearer(request) {
   return header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
 }
 
-/** Sends the request to the Mac. null when the Mac can't be reached. */
-async function origin(request, body) {
+/** Sends a request to the Mac. null when the Mac can't be reached. */
+async function mac(url, init) {
   try {
-    const response = await fetch(request.url, { method: request.method, headers: request.headers, body, redirect: "manual" });
+    const response = await fetch(url, { ...init, redirect: "manual" });
     return DOWN.has(response.status) ? null : response;
   } catch {
     return null;
@@ -58,8 +59,12 @@ async function backup(request, body, env) {
   }
   const file = form.get("file");
   if (!file || typeof file === "string") return json({ error: { message: "No audio in the upload." } }, 400);
+  return workersAi(form, await file.arrayBuffer(), env);
+}
 
-  const { buffer, gainDb } = boost(await file.arrayBuffer());
+/** Cloudflare's Whisper. */
+async function workersAi(form, audio, env) {
+  const { buffer, gainDb } = boost(audio);
   const input = { audio: toBase64(buffer) };
   const language = String(form.get("language") || "").trim();
   if (language && language !== "auto") input.language = language;
@@ -78,20 +83,36 @@ async function backup(request, body, env) {
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
+    const probe = request.method === "GET" && path === "/v1/hams";
+    const transcription = request.method === "POST" && /\/audio\/transcriptions$/.test(path);
+    const token = bearer(request);
+    // No token, or the server's own: the Mac decides, as it always has.
+    const direct = !token || sameToken(token, env.HAMS_TOKEN);
 
-    if (request.method === "GET" && path === "/v1/hams") {
-      const live = await origin(request, undefined);
-      // Not a definite "no": clients remember a 200 or 404 for good, and the Mac will be back.
-      return live ?? json({ hams_server: false, fallback: "cloudflare" }, 503);
+    if (!probe && !transcription) {
+      if (direct) return fetch(request);
+      // A sign-in must not reach the Mac by any path.
+      const headers = new Headers(request.headers);
+      headers.delete("authorization");
+      return fetch(new Request(request, { headers }));
     }
 
-    if (request.method === "POST" && /\/audio\/transcriptions$/.test(path)) {
+    let body;
+    if (transcription) {
       if (Number(request.headers.get("content-length") || 0) > MAX_UPLOAD) return json({ error: { message: "Upload too large." } }, 413);
-      const body = await request.arrayBuffer();
+      body = await request.arrayBuffer();
       if (body.byteLength > MAX_UPLOAD) return json({ error: { message: "Upload too large." } }, 413);
-      return (await origin(request, body)) ?? backup(request, body, env);
     }
+    if (!direct) return cloud(request, body, env, token, { mac, workersAi });
 
-    return fetch(request);
+    const live = await mac(request.url, { method: request.method, headers: request.headers, body });
+    if (live) return live;
+    // Not a definite "no": clients remember a 200 or 404 for good, and the Mac will be back.
+    if (probe) return json({ hams_server: false, fallback: "cloudflare" }, 503);
+    return backup(request, body, env);
+  },
+
+  async scheduled(_controller, env) {
+    await cleanUp(env);
   },
 };

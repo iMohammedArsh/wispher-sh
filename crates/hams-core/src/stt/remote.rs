@@ -42,6 +42,10 @@ pub struct Probe {
 pub struct RemoteError {
     pub message: String,
     pub unreachable: bool,
+    /// The HTTP status, when the server answered at all.
+    pub status: Option<u16>,
+    /// The server's own words (`error.message` in its answer).
+    pub detail: Option<String>,
 }
 
 impl From<RemoteError> for AppError {
@@ -51,7 +55,7 @@ impl From<RemoteError> for AppError {
 }
 
 fn refused(message: impl Into<String>) -> RemoteError {
-    RemoteError { message: message.into(), unreachable: false }
+    RemoteError { message: message.into(), unreachable: false, status: None, detail: None }
 }
 
 /// The full transcription URL for what the user typed, or why it isn't acceptable.
@@ -236,7 +240,7 @@ impl RemoteEngine {
             } else {
                 format!("The speech server connection failed: {e}")
             };
-            RemoteError { message, unreachable }
+            RemoteError { message, unreachable, status: None, detail: None }
         })?;
         let status = response.status();
         let body = response.text().unwrap_or_default();
@@ -247,7 +251,10 @@ impl RemoteEngine {
                 404 => format!("The speech server has no transcription endpoint at {url}. Check the address."),
                 code => format!("The speech server answered {code}: {}", snippet(&body)),
             };
-            return Err(RemoteError { message, unreachable });
+            let detail = serde_json::from_str::<serde_json::Value>(&body)
+                .ok()
+                .and_then(|j| j.pointer("/error/message").and_then(|m| m.as_str()).map(str::to_string));
+            return Err(RemoteError { message, unreachable, status: Some(status.as_u16()), detail });
         }
         let json: serde_json::Value = serde_json::from_str(&body)
             .map_err(|_| refused(format!("The speech server didn't answer with JSON: {}", snippet(&body))))?;

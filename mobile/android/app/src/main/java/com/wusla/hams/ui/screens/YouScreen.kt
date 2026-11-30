@@ -74,8 +74,8 @@ fun YouIndex(model: AppModel, setArea: (String) -> Unit) {
     SectionTitle("Speech")
     Panel(padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
         ValueRow("Languages", languages, { setArea("languages") }, icon = R.drawable.ic_globe)
-        ValueRow("Speech pack", modelLabel, { setArea("model") }, "Runs on this phone", icon = R.drawable.ic_mic)
-        ValueRow("Speech engine", "", { setArea("engine") }, "This phone, or your own server", icon = R.drawable.ic_globe)
+        ValueRow("Speech pack", modelLabel, { setArea("model") }, "For dictating on this phone", icon = R.drawable.ic_mic)
+        ValueRow("Speech engine", "", { setArea("engine") }, "This phone, Hams cloud, or your server", icon = R.drawable.ic_globe)
         ValueRow("Clean-up", "", { setArea("speech") }, "Fillers, voice commands, hands-free", icon = R.drawable.ic_wand)
     }
 

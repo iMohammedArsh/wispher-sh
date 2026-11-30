@@ -151,7 +151,7 @@ fn temp_dir() -> String {
 }
 
 fn device() -> DeviceDetails {
-    DeviceDetails { name: "Test Phone".into(), app_version: "1".into(), test_server: None }
+    DeviceDetails { name: "Test Phone".into(), app_version: "1".into(), test_server: None, test_cloud: None }
 }
 
 /// Dictation needs an account: puts a cached one in the database before the engine opens it.
@@ -539,4 +539,30 @@ fn read_wav(path: &str) -> (Vec<i16>, u32) {
         pos += 8 + size;
     }
     panic!("no data chunk in {path}");
+}
+
+#[test]
+fn hams_cloud_and_a_typed_server_need_no_download() {
+    let host = FakeHost::new(FieldKind::Text);
+    let engine = engine(&host, "");
+    let server = |engine: &HamsEngine| -> serde_json::Value { serde_json::from_str(&engine.speech_server_json().unwrap()).unwrap() };
+    // On the phone, it is the download that counts.
+    assert_eq!(engine.speech_ready(), engine.model_ready());
+
+    engine.set_cloud_speech(true).unwrap();
+    assert!(engine.speech_ready());
+    assert_eq!(server(&engine)["cloud"], true);
+    assert_eq!(server(&engine)["enabled"], false);
+
+    engine.set_speech_server("https://stt.example.com".into(), "a-token".into()).unwrap();
+    assert!(engine.speech_ready());
+    assert_eq!(server(&engine)["cloud"], false);
+
+    // Saving other settings must not lose the choice.
+    engine.set_cloud_speech(true).unwrap();
+    engine.set_languages(vec!["en".into()]).unwrap();
+    assert_eq!(server(&engine)["cloud"], true);
+
+    engine.set_cloud_speech(false).unwrap();
+    assert_eq!(engine.speech_ready(), engine.model_ready());
 }

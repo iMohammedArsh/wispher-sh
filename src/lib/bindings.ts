@@ -324,7 +324,12 @@ export type SpeechEngine =
 /**  On this computer, with the model chosen in Settings. Works offline; audio never leaves. */
 "local" | 
 /**  On a server the user runs (or a service they pay for). Opt-in: audio is sent to it. */
-"remote";
+"remote" | 
+/**
+ *  On Hams' own server, with the account's sign-in as the key (`stt::routed::CLOUD_URL`).
+ *  Opt-in: audio is sent to it. Nothing to download or type.
+ */
+"cloud";
 
 export type SpeechProbe = {
 	millis: number,

@@ -18,10 +18,10 @@
       <p class="eyebrow">WUSLA · LEGAL</p>
       <h1>Privacy Policy</h1>
       <p class="effective">Effective: 30 November 2026</p>
-      <p class="lede">This policy explains how Wusla (“we”, “us”) handles information when you use Hams, our Android voice typing keyboard and app. In short: you sign in with your email, your voice is turned into text on your phone, and what you say and what Hams writes stay on your phone unless you turn on AI polish or a speech server of your choice. For the Mac app, see the <a href="/privacy/mac/">Hams for Mac privacy policy</a>.</p>
+      <p class="lede">This policy explains how Wusla (“we”, “us”) handles information when you use Hams, our Android voice typing keyboard and app. In short: you sign in with your email, your voice is turned into text on your phone, and what you say and what Hams writes stay on your phone unless you choose Hams cloud, turn on AI polish or set up a speech server. For the Mac app, see the <a href="/privacy/mac/">Hams for Mac privacy policy</a>.</p>
 
       <section><h2>1. Information Hams accesses</h2>
-        <p><strong>Microphone audio.</strong> Hams uses the microphone only while you hold the record button (or after you lock it for hands-free dictation) and closes it as soon as you stop or cancel. It never listens in the background. Audio is kept in memory only while it is transcribed and is never saved to a file. It leaves your phone only if you set up a speech server (see below).</p>
+        <p><strong>Microphone audio.</strong> Hams uses the microphone only while you hold the record button (or after you lock it for hands-free dictation) and closes it as soon as you stop or cancel. It never listens in the background. Audio is kept in memory only while it is transcribed and is never saved to a file. It leaves your phone only if you choose Hams cloud or set up a speech server (see below).</p>
         <p><strong>Text in the active field.</strong> As an Android keyboard, Hams reads a few characters before the cursor to space and capitalise the words it inserts, and your selected text when you use a voice command to edit it. Hams refuses to dictate into password fields. If you turn on the optional “Learn from fixes in the app” setting (off by default), Hams re-reads the field it just typed into for about a minute to notice words you corrected; that field text is not stored.</p>
         <p><strong>The app you are typing in.</strong> Hams notes the app’s package name with each dictation, so it can pick a writing style for that app and show it in your history.</p>
       </section>
@@ -53,11 +53,12 @@
       </section>
 
       <section><h2>4. On-device speech recognition</h2>
-        <p>Hams transcribes your speech on your phone with an open-source Whisper model. The first time, you download the model (about 60–190 MB) from Hugging Face. That download sends no information about you beyond a normal web request; after it, dictation works offline.</p>
+        <p>Unless you choose otherwise, Hams transcribes your speech on your phone with an open-source Whisper model. For this you download the model once (about 60–190 MB) from Hugging Face. That download sends no information about you beyond a normal web request; after it, dictation works offline.</p>
       </section>
 
-      <section><h2>5. Optional speech server</h2>
-        <p>Off by default: speech is turned into text on your phone. If you add a speech server in You → Speech engine, the recording of each dictation is sent to the address you entered (HTTPS, or plain HTTP only on your own network), and whoever runs that server handles it. If Wusla has given you access to its own server (stt.wusla.co), recordings travel through Cloudflare to that server, or are transcribed by Cloudflare Workers AI while it is offline. They are used only to write the text and are not saved.</p>
+      <section><h2>5. Optional Hams cloud and speech servers</h2>
+        <p><strong>Hams cloud</strong> is off unless you choose it, in setup or in You → Speech engine. With it, the recording of each dictation is sent over HTTPS to our speech service (stt.wusla.co), together with the languages you chose, the words in your dictionary (so they are spelled correctly) and your sign-in token (so we know the request is from your account). Cloudflare receives it and either passes the recording to our speech server or, when that is unavailable, transcribes it with Cloudflare Workers AI. The recording, the words and the text are used only to write your dictation and are not saved. To apply a daily limit we store how many seconds of audio your account used that day; this is deleted within about a day after the day ends.</p>
+        <p><strong>Your own speech server.</strong> Off by default. If you add a speech server in You → Speech engine, the recording of each dictation, your chosen languages and your dictionary words are sent to the address you entered (HTTPS, or plain HTTP only on your own network), and whoever runs that server handles them. If Wusla has given you access to its own server (stt.wusla.co), recordings travel through Cloudflare to that server, or are transcribed by Cloudflare Workers AI while it is offline. They are used only to write the text and are not saved.</p>
       </section>
 
       <section><h2>6. Optional AI polish</h2>
@@ -71,7 +72,7 @@
       </section>
 
       <section><h2>8. Sharing</h2>
-        <p>We do not sell or share your information. Your account details are processed for us by Cloudflare and Resend, as described above. What you dictate leaves your phone only when you turn on AI polish (text, to the provider you chose) or set up a speech server (audio, to that server). Hams contains no advertising, analytics or crash-reporting SDKs.</p>
+        <p>We do not sell or share your information. Your account details are processed for us by Cloudflare and Resend, as described above. What you dictate leaves your phone only when you choose Hams cloud (audio, to our speech service), turn on AI polish (text, to the provider you chose) or set up a speech server (audio, to that server). Hams contains no advertising, analytics or crash-reporting SDKs.</p>
       </section>
 
       <section><h2>9. Security</h2>

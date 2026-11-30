@@ -351,6 +351,7 @@ fn diagnostic_text(
         format!("Speech model: {} (downloaded: {})", settings.model, yes(model_installed)),
         match settings.speech.engine {
             crate::settings::SpeechEngine::Local => "Speech engine: this computer".to_string(),
+            crate::settings::SpeechEngine::Cloud => "Speech engine: Hams cloud".to_string(),
             crate::settings::SpeechEngine::Remote => {
                 format!("Speech engine: hosted server (falls back to this computer: {})", yes(settings.speech.fallback_local))
             }

@@ -37,7 +37,7 @@ class SetupLogicTest {
 
     @Test
     fun setupIsOnlyCompleteOnceHamsIsTheKeyboardInUse() {
-        val almost = Setup(keyboardEnabled = true, keyboardSelected = false, micAllowed = true, modelReady = true)
+        val almost = Setup(keyboardEnabled = true, keyboardSelected = false, micAllowed = true, speechReady = true)
         assertEquals(false, almost.complete)
         assertEquals(1, almost.missing)
         val done = almost.copy(keyboardSelected = true)

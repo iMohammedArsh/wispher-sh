@@ -12,7 +12,7 @@
     <h2 id="privacy-title" class="head" use:lines><span class="line"><span>Your voice stays on your Mac</span></span></h2>
     <p class="statement" use:stagger={{ from: 2 }}>
       <strong>Hams</strong> <span lang="ar">(همس)</span> is Arabic for a whisper. Whisper, the open speech model, runs inside the app on your
-      Mac’s own chip. Nothing is recorded to keep, and once you’re signed in it works on a plane.
+      Mac’s own chip. Nothing is recorded to keep, and once you’re signed in it works on a plane. Rather not download the model? Choose Hams cloud, and your recordings are written on our server instead.
     </p>
   </div>
   <figure class="ledger" data-ui use:stagger={{ gap: 70, from: 3 }} aria-label="What Hams sends over the network">

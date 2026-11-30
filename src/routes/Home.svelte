@@ -1,6 +1,7 @@
 <script lang="ts">
   // Home answers one question: did my last dictation come out right?
   // The biggest block is that dictation as Heard / Written, with its fixes one click away.
+  import { speechReady } from "../lib/speech";
   import { api, type HistoryItem, type ModelStatus, type Stats } from "../lib/ipc";
   import { app } from "../lib/state.svelte";
   import { clockTime, duration, groupedNumber, lastDays, niceCeiling, shortcutLabel, shortWhen } from "../lib/format";
@@ -36,7 +37,7 @@
   const busy = $derived(["transcribing", "polishing", "delivering"].includes(phase));
   const elapsed = $derived(recording && app.status.started_at ? duration(now - app.status.started_at) : "");
 
-  const modelReady = $derived(models.length === 0 || models.some((m) => m.id === settings?.model && m.installed));
+  const modelReady = $derived(speechReady(settings, models));
   const permissions = $derived(app.permissions);
   const accessOk = $derived(!permissions?.applicable || permissions.accessibility);
   const micDenied = $derived(permissions?.applicable === true && permissions.microphone === "denied");
@@ -61,7 +62,7 @@
   const steps = $derived([
     { done: accessOk, label: "Allow Accessibility", detail: "So Hams can hear its shortcut and paste for you.", action: "Grant access", run: recheckPermissions },
     { done: micOk, label: "Allow the microphone", detail: micDenied ? "It's off for Hams. Turn it on in System Settings." : "Hams only listens while you hold the shortcut.", action: micDenied ? "Open System Settings" : "Allow", run: allowMicrophone },
-    { done: modelReady, label: "Download the speech model", detail: "Speech is recognised on this computer.", action: "Open Speech settings", run: () => app.openSettings("speech") },
+    { done: modelReady, label: "Set up speech", detail: "Download a model, or choose Hams cloud.", action: "Open Speech settings", run: () => app.openSettings("speech") },
     { done: false, label: "Make your first dictation", detail: settings ? `Hold ${key(settings.dictate_shortcut)} in any app, speak, and let go.` : "", action: "", run: () => {} },
   ]);
   const stepsDone = $derived(steps.filter((s) => s.done).length);
@@ -114,7 +115,7 @@
   {#if last && !modelReady}
     <div class="notice">
       <span class="grow">The speech model isn't downloaded, so dictation can't start.</span>
-      <button onclick={() => app.openSettings("speech")}>Download model</button>
+      <button onclick={() => app.openSettings("speech")}>Set up speech</button>
     </div>
   {/if}
 

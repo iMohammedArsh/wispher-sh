@@ -127,7 +127,8 @@ fun KeyboardScreen(service: HamsKeyboardService) {
             language = it.language
             languages = it.languages
             val suggested = engine.recommendedModel()
-            packTip = suggested.startsWith("small") && !it.model.startsWith("small") &&
+            val onPhone = it.json.optJSONObject("speech")?.optString("engine").let { e -> e != "cloud" && e != "remote" }
+            packTip = onPhone && suggested.startsWith("small") && !it.model.startsWith("small") &&
                 !tipPrefs.getBoolean("pack_tip_dismissed", false)
         }
         if (catalog.isEmpty()) io { Parse.languages(languagesJson()) }.onSuccess { list -> catalog = list.associateBy { it.code } }
@@ -495,7 +496,7 @@ private fun MicPad(
         !signedIn -> "Tap to sign in to Hams." to "signin"
         editor.kind == FieldKind.PASSWORD -> "Hams is off in password fields." to "-"
         !editor.micAllowed -> "Tap to allow the microphone in Hams." to "permission"
-        !editor.modelReady -> "Tap to download the speech model." to "model"
+        !editor.speechReady -> "Tap to set up speech in Hams." to "model"
         else -> null
     }
 

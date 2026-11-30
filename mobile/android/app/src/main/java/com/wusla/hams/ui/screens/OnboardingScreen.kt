@@ -92,7 +92,7 @@ fun OnboardingScreen(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, o
         current < Step.Keyboard && !setup.keyboardEnabled -> Step.Keyboard
         current < Step.Select && !setup.keyboardSelected -> Step.Select
         current < Step.Mic && !setup.micAllowed -> Step.Mic
-        current < Step.Model && !setup.modelReady -> Step.Model
+        current < Step.Model && !setup.speechReady -> Step.Model
         else -> Step.Try
     }
 
@@ -102,7 +102,7 @@ fun OnboardingScreen(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, o
             Step.Keyboard -> setup.keyboardEnabled
             Step.Select -> setup.keyboardSelected
             Step.Mic -> setup.micAllowed
-            Step.Model -> setup.modelReady
+            Step.Model -> setup.speechReady
             else -> false
         }
         if (done) step = nextAfter(step)
@@ -135,7 +135,7 @@ fun OnboardingScreen(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, o
                 Step.Welcome -> Page(
                     visual = { Orb(OrbMood.Idle, 0f, diameter = 260.dp) },
                     title = "Talk, and it's written.",
-                    body = "Hold the orb and speak like you normally would. Hams takes out the ums, fixes the punctuation and types it for you. Your voice never leaves this phone.",
+                    body = "Hold the orb and speak like you normally would. Hams takes out the ums, fixes the punctuation and types it for you. It can all run on this phone, so your voice never has to leave it.",
                 ) { PrimaryButton("Get started", { step = nextAfter(Step.Welcome) }, Modifier.fillMaxWidth()) }
 
                 Step.Language -> LanguagePage(model) { step = nextAfter(Step.Language) }
@@ -200,7 +200,7 @@ private fun SkipDialog(onSkip: () -> Unit, onStay: () -> Unit) {
             Text("Skip setup?", style = HamsType.heading, color = c.text)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Hams won't type anything until its keyboard is on and chosen, the microphone is allowed and a speech pack is downloaded. Home keeps a checklist, so you can finish later.",
+                "Hams won't type anything until its keyboard is on and chosen, the microphone is allowed and speech is set up. Home keeps a checklist, so you can finish later.",
                 style = HamsType.body, color = c.muted,
             )
             Spacer(Modifier.height(20.dp))
@@ -301,9 +301,10 @@ private fun ModelPage(model: AppModel) {
                 Orb(if (progress != null) OrbMood.Working else OrbMood.Idle, 0f, diameter = 220.dp)
             }
         },
-        title = "Get your speech pack",
-        body = (info?.let { "${it.label}, ${it.sizeMb} MB, downloaded once. " } ?: "Downloaded once. ") +
-            "After that, everything runs on this phone, even offline.",
+        title = "Choose how to start",
+        body = "Offline: " + (info?.let { "${it.sizeMb} MB, downloaded once. " } ?: "one download. ") +
+            "Your voice never leaves this phone.\n\nHams cloud: nothing to download. Each recording is sent to Hams' server " +
+            "to be written and isn't saved there. Needs internet.",
     ) {
         if (progress != null) {
             Text("Downloading… ${(progress * 100).toInt()}%", style = HamsType.section, color = c.text)
@@ -317,7 +318,9 @@ private fun ModelPage(model: AppModel) {
                 Text("Hams carries on from where it stopped.", style = HamsType.small, color = c.muted, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(12.dp))
             }
-            PrimaryButton(if (failure != null) "Try again" else "Download", { model.download(chosen) }, Modifier.fillMaxWidth())
+            PrimaryButton(if (failure != null) "Try again" else "Download for offline", { model.download(chosen) }, Modifier.fillMaxWidth())
+            Spacer(Modifier.height(4.dp))
+            QuietButton("Use Hams cloud, no download", { model.useCloud(true) }, Modifier.fillMaxWidth())
         }
     }
 }
@@ -327,7 +330,7 @@ private fun TryPage(model: AppModel, onDone: () -> Unit) {
     val c = Tokens.colors
     val status by Hams.status.collectAsState()
     val level by Hams.level.collectAsState()
-    val ready = model.setup.micAllowed && model.setup.modelReady
+    val ready = model.setup.micAllowed && model.setup.speechReady
     // A dictation counts once it's newer than this page (or than the last "Try again"),
     // whichever way it was made: the orb here, or the keyboard in the field below.
     var since by remember { mutableLongStateOf(System.currentTimeMillis()) }

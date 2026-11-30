@@ -192,7 +192,7 @@ private fun Hero(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, openS
     val level by Hams.level.collectAsState()
     val partial by Hams.partial.collectAsState()
     val tried by TryField.text.collectAsState()
-    val ready = setup.micAllowed && setup.modelReady
+    val ready = setup.micAllowed && setup.speechReady
     val mood = orbMood(status.phase, ready)
 
     Panel(padding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp)) {
@@ -208,7 +208,7 @@ private fun Hero(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, openS
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.heightIn(min = 64.dp)) {
                     val (title, line) = when {
                         !setup.micAllowed -> "Let Hams hear you" to "Tap the orb to allow the microphone."
-                        !setup.modelReady -> "One download left" to "Tap the orb to get the speech model."
+                        !setup.speechReady -> "One step left" to "Tap the orb to set up speech."
                         phase == Phase.RECORDING -> (if (locked) "Listening · tap to finish" else "Listening…") to "Let go when you're done."
                         phase == Phase.TRANSCRIBING || phase == Phase.POLISHING || phase == Phase.DELIVERING -> "Writing it down…" to " "
                         else -> "Hold to talk" to "Try it right here. Say anything, then let go."

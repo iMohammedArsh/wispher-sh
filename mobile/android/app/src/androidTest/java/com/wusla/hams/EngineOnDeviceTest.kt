@@ -37,21 +37,30 @@ class EngineOnDeviceTest {
         val text = StringBuilder()
         val statuses = CopyOnWriteArrayList<DictationStatus>()
 
+        /** Which recording the microphone thread belongs to; a stop or a new start ends it. */
+        @Volatile private var recording = 0
+
         override fun micStart(): Boolean {
-            // Like AudioRecord: 50 ms buffers arriving in real time.
+            val mine = ++recording
+            val audio = pcm
+            // Like AudioRecord: 50 ms buffers arriving in real time, until the engine stops it.
             Thread {
                 var offset = 0
                 val chunk = 16_000 / 20 * 2
-                while (offset < pcm.size) {
-                    val end = minOf(offset + chunk, pcm.size)
-                    engine?.pushAudioPcm16(pcm.copyOfRange(offset, end), 16_000u)
+                val started = System.currentTimeMillis()
+                var sent = 0
+                while (offset < audio.size && recording == mine) {
+                    val end = minOf(offset + chunk, audio.size)
+                    engine?.pushAudioPcm16(audio.copyOfRange(offset, end), 16_000u)
                     offset = end
-                    Thread.sleep(paceMs)
+                    // Paced against the clock, so late wake-ups don't add up.
+                    val wait = started + ++sent * paceMs - System.currentTimeMillis()
+                    if (wait > 0) Thread.sleep(wait)
                 }
             }.start()
             return true
         }
-        override fun micStop() {}
+        override fun micStop() { recording++ }
         override fun field() = FieldInfo(1uL, "com.example.notes", "Notes", FieldKind.TEXT)
         override fun textBeforeCursor(maxUtf16: UInt) = text.takeLast(maxUtf16.toInt()).toString()
         override fun selectedText() = ""
@@ -103,7 +112,7 @@ class EngineOnDeviceTest {
      * an account in it, as signing in would, and opens the engine again.
      */
     private fun signedInEngine(dir: File, host: Host): HamsEngine {
-        val device = DeviceDetails("Test device", "test", null)
+        val device = DeviceDetails("Test device", "test", null, null)
         HamsEngine(dir.absolutePath, host, NoVault, device).close()
         val flags = SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS
         SQLiteDatabase.openDatabase(File(dir, "hams.sqlite3").path, null, flags).use {
@@ -118,6 +127,55 @@ class EngineOnDeviceTest {
     private object NoVault : SecretVault {
         override fun get(account: String): String? = null
         override fun set(account: String, value: String) = false
+    }
+
+    /** Keeps secrets in memory, so a real sign-in can be used. */
+    private class MemoryVault : SecretVault {
+        private val saved = java.util.concurrent.ConcurrentHashMap<String, String>()
+        override fun get(account: String): String? = saved[account]
+        override fun set(account: String, value: String): Boolean {
+            if (value.isEmpty()) saved.remove(account) else saved[account] = value
+            return true
+        }
+    }
+
+    /**
+     * Hams cloud with no speech pack at all: a real sign-in, then a dictation written by the
+     * speech server. Needs both Workers and a Hams server on the computer, so it only runs
+     * when asked (docs/cloud-speech-plan.md, "Test it locally"):
+     * `-Pandroid.testInstrumentationRunnerArguments.hamsCloudTest=1`
+     */
+    @Test
+    fun hamsCloudDictatesWithoutASpeechPack() {
+        org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("hamsCloudTest") == "1")
+        val dir = File(context.cacheDir, "engine-cloud-${System.nanoTime()}").apply { mkdirs() }
+        val host = FakeField()
+        val device = DeviceDetails("Test device", "test", "http://10.0.2.2:8788", "http://10.0.2.2:8789")
+        val engine = HamsEngine(dir.absolutePath, host, MemoryVault(), device)
+        host.engine = engine
+        host.pcm = pcmOf(testContext.assets.open("dictation.wav").use { it.readBytes() })
+
+        engine.accountEmailStart("reviewer@example.com")
+        engine.accountEmailVerify("reviewer@example.com", "424242")
+        engine.setCloudSpeech(true)
+        assertTrue("no speech pack on this device", !engine.modelReady())
+        assertTrue("ready without one", engine.speechReady())
+
+        engine.press(Pad.DICTATE)
+        Thread.sleep(host.pcm.size / 32L + 700)
+        val released = System.currentTimeMillis()
+        engine.release(Pad.DICTATE)
+        val deadline = System.currentTimeMillis() + 60_000
+        while (host.statuses.none { it.phase == Phase.DONE || it.phase == Phase.ERROR }) {
+            assertTrue("timed out; statuses ${host.statuses}", System.currentTimeMillis() < deadline)
+            Thread.sleep(20)
+        }
+        val error = host.statuses.firstOrNull { it.phase == Phase.ERROR }
+        assertTrue("error: ${error?.message}", error == null)
+        val written = host.text.toString()
+        android.util.Log.i("HamsTest", "Cloud: ${System.currentTimeMillis() - released} ms after release: $written")
+        assertTrue("got: $written", written.lowercase().contains("dictation test"))
+        engine.close()
     }
 
     @Test
@@ -185,7 +243,13 @@ class EngineOnDeviceTest {
         assertTrue("model downloaded", engine.modelReady())
         // A short dictation first, so the model is loaded and warm for both rounds.
         engine.press(Pad.DICTATE); Thread.sleep(1_000); engine.release(Pad.DICTATE)
-        Thread.sleep(8_000)
+        // Wait for it to finish, however slow the device: otherwise the long dictation's
+        // press lands while it is still working, and its result is read as the long one's.
+        val warm = System.currentTimeMillis() + 180_000
+        while (host.statuses.none { it.phase == Phase.DONE || it.phase == Phase.ERROR }) {
+            assertTrue("warm-up timed out; statuses ${host.statuses}", System.currentTimeMillis() < warm)
+            Thread.sleep(50)
+        }
 
         for (preview in listOf(false, true)) {
             val settings = org.json.JSONObject(engine.settingsJson())

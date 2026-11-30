@@ -24,7 +24,7 @@ test("while the Mac answers, its answer is passed through and the backup is not 
 });
 test("a refusal from the Mac is passed through, not hidden by the backup", async () => {
   mac(401);
-  assert.equal((await worker.fetch(post("wrong"), env())).status, 401);
+  assert.equal((await worker.fetch(post("secret"), env())).status, 401);
 });
 test("with the Mac down, the right token gets the backup transcript", async () => {
   mac(530);
@@ -43,9 +43,11 @@ test("with the Mac down, a missing or wrong token is refused and nothing is tran
   let used = false;
   const e = env(async () => { used = true; return { text: "x" }; });
   assert.equal((await worker.fetch(post(null), e)).status, 401);
-  assert.equal((await worker.fetch(post("nope"), e)).status, 401);
+  // Anything else is treated as a sign-in, and this one is nobody's.
+  const accounts = { fetch: async () => new Response("{}", { status: 401 }) };
+  assert.equal((await worker.fetch(post("nope"), { ...e, ACCOUNTS: accounts })).status, 401);
+  assert.equal((await worker.fetch(post("secret"), { ...e, ACCOUNTS: accounts, HAMS_TOKEN: undefined })).status, 401, "no token configured means nobody gets in");
   assert.equal(used, false);
-  assert.equal((await worker.fetch(post("secret"), { ...e, HAMS_TOKEN: undefined })).status, 401, "no token configured means nobody gets in");
 });
 test("auto language sends no language", async () => {
   mac(530);

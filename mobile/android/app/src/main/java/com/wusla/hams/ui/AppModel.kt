@@ -32,14 +32,18 @@ data class Setup(
     val keyboardEnabled: Boolean = false,
     val keyboardSelected: Boolean = false,
     val micAllowed: Boolean = false,
-    val modelReady: Boolean = false,
+    /** Hams cloud, a typed server, or a downloaded speech pack: dictation has something to run on. */
+    val speechReady: Boolean = false,
 ) {
     /** Everything Hams needs, including being the keyboard that is in use. */
-    val complete get() = keyboardEnabled && keyboardSelected && micAllowed && modelReady
+    val complete get() = keyboardEnabled && keyboardSelected && micAllowed && speechReady
 
     /** How many of the four things are still to do. */
-    val missing get() = listOf(keyboardEnabled, keyboardSelected, micAllowed, modelReady).count { !it }
+    val missing get() = listOf(keyboardEnabled, keyboardSelected, micAllowed, speechReady).count { !it }
 }
+
+/** Where speech is turned into text. */
+enum class SpeechPlace { Phone, Cloud, Server }
 
 /** A download that waits for the user: on a metered network, or without room for it. */
 data class PendingDownload(val id: String, val label: String, val sizeMb: Int, val thenUse: Boolean, val check: DownloadCheck)
@@ -49,6 +53,8 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
     var settings by mutableStateOf<SettingsDoc?>(null)
         private set
     var setup by mutableStateOf(Setup())
+        private set
+    var speechPlace by mutableStateOf(SpeechPlace.Phone)
         private set
     var recent by mutableStateOf<List<HistoryItem>>(emptyList())
         private set
@@ -81,7 +87,14 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
     fun reload() {
         if (Hams.engineOrNull == null) return
         scope.launch {
-            io { SettingsDoc.parse(settingsJson()) }.onSuccess { settings = it }
+            io { SettingsDoc.parse(settingsJson()) }.onSuccess {
+                settings = it
+                speechPlace = when (it.json.optJSONObject("speech")?.optString("engine")) {
+                    "cloud" -> SpeechPlace.Cloud
+                    "remote" -> SpeechPlace.Server
+                    else -> SpeechPlace.Phone
+                }
+            }
             io { Parse.history(historyRecentJson(30)) }.onSuccess { recent = it }
             io { Parse.dictionary(dictionaryJson()) }.onSuccess { dictionary = it }
             io { Parse.suggestions(suggestionsJson()) }.onSuccess { suggestions = it }
@@ -104,7 +117,7 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
             keyboardEnabled = enabled,
             keyboardSelected = selected,
             micAllowed = Mic.hasPermission(context),
-            modelReady = Hams.engineOrNull?.modelReady() == true,
+            speechReady = Hams.engineOrNull?.speechReady() == true,
         )
     }
 
@@ -118,6 +131,9 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
                 .onFailure { message = it.message; reload() }
         }
     }
+
+    /** Hams cloud on (nothing to download) or off (this phone). */
+    fun useCloud(on: Boolean) = run { setCloudSpeech(on) }
 
     fun lang(code: String): Lang? = languages.firstOrNull { it.code == code }
 

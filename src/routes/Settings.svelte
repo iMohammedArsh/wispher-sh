@@ -1,5 +1,6 @@
 <script lang="ts">
   // Settings: one view per area, picked from the list on the left. Every control saves itself.
+  import { speechReady } from "../lib/speech";
   import { api, errorText, on, type AiProvider, type DeliveryMode, type ModelProgress, type ModelStatus, type RestyleResult, type SpeechProbe, type SpeechStatus } from "../lib/ipc";
   import { app, type SettingsArea } from "../lib/state.svelte";
   import { shortcutLabel } from "../lib/format";
@@ -65,7 +66,7 @@
         { id: "account", label: "Account", sub: "Who is signed in, on which devices, and what we email you." },
         { id: "general", label: "General", sub: "How Hams starts and where it lives." },
         { id: "shortcuts", label: "Shortcuts", sub: "The keys you hold to talk." },
-        { id: "speech", label: "Speech", sub: "Where your voice is turned into text. On this computer by default: it works offline and your voice never leaves it." },
+        { id: "speech", label: "Speech", sub: "Where your voice is turned into text. On this computer, it works offline and your voice never leaves it." },
         { id: "output", label: "Output", sub: "What happens to the text once it's written." },
         { id: "ai", label: "AI polish", sub: "Optional. Fixes grammar, follows each app's style, edits selected text and summarises notes. Only text is sent, never audio." },
         { id: "learning", label: "Learning", sub: "Hams learns your words from corrections. It only suggests; you approve each one in Dictionary." },
@@ -77,7 +78,7 @@
   const area = $derived(areas.find((a) => a.id === app.settingsArea) ?? areas.find((a) => a.id === "general")!);
 
   // Health: one row per thing Hams needs, each with its fix.
-  const modelReady = $derived(models.length === 0 || models.some((m) => m.id === s?.model && m.installed));
+  const modelReady = $derived(speechReady(s, models));
   const accessOk = $derived(!permissions?.applicable || permissions.accessibility);
   const micState = $derived(permissions?.microphone ?? "unknown");
   const shortcutRunning = $derived(permissions?.hotkeys === "active" || permissions === null);
@@ -201,6 +202,7 @@
   }
 
   const remote = $derived(s?.speech.engine === "remote");
+  const cloud = $derived(s?.speech.engine === "cloud");
 
   async function saveSpeechAddress() {
     if (!s) return;
@@ -342,16 +344,28 @@
         <section aria-labelledby="engine-title">
           <div class="section-head"><h2 id="engine-title">Engine</h2><span class="aside">Where speech becomes text</span></div>
           <div class="choices" role="radiogroup" aria-label="Speech engine">
-            <label class="choice" class:selected={!remote}>
-              <input type="radio" name="engine" checked={!remote} onchange={() => app.save({ speech: { ...s.speech, engine: "local" } })} />
+            <label class="choice" class:selected={!remote && !cloud}>
+              <input type="radio" name="engine" checked={!remote && !cloud} onchange={() => app.save({ speech: { ...s.speech, engine: "local" } })} />
               <strong>This computer</strong>
+            </label>
+            <label class="choice" class:selected={cloud}>
+              <input type="radio" name="engine" checked={cloud} onchange={() => app.save({ speech: { ...s.speech, engine: "cloud" } })} />
+              <strong>Hams cloud</strong>
             </label>
             <label class="choice" class:selected={remote}>
               <input type="radio" name="engine" checked={remote} onchange={() => app.save({ speech: { ...s.speech, engine: "remote" } })} />
-              <strong>Hosted server</strong>
+              <strong>Your server</strong>
             </label>
           </div>
-          {#if !remote}
+          {#if cloud}
+            <div class="panel stack">
+              <p class="small"><strong>Your recordings are sent to Hams' server</strong>, over HTTPS, written there and not saved. Nothing to download or type. Needs internet, and has a daily limit.</p>
+              <p class="small muted">If the model below is downloaded, it takes over when the cloud can't. Live preview is off with Hams cloud.</p>
+              {#if speechStatus.fallback_note}
+                <p class="small error">The last dictation ran on this computer instead: {speechStatus.fallback_note}</p>
+              {/if}
+            </div>
+          {:else if !remote}
             <p class="small muted">Audio never leaves this computer. Works offline.</p>
           {:else}
             <div class="panel stack">
@@ -391,9 +405,11 @@
           {/if}
         </section>
         <section aria-labelledby="models-title">
-          <div class="section-head"><h2 id="models-title">{remote ? "Model on this computer" : "Model"}</h2><span class="aside">Bigger is more accurate and slower</span></div>
+          <div class="section-head"><h2 id="models-title">{remote || cloud ? "Model on this computer" : "Model"}</h2><span class="aside">Bigger is more accurate and slower</span></div>
           {#if remote}
             <p class="small"><strong>These don't affect the server.</strong> Your server uses its own model. The one picked here only runs if the server can't be reached.</p>
+          {:else if cloud}
+            <p class="small"><strong>Optional with Hams cloud.</strong> The model picked here only runs if the cloud can't.</p>
           {/if}
           {#if englishOnlyMismatch}
             <div class="notice" role="status">
@@ -660,7 +676,7 @@
             {:else}<button class="small" onclick={() => api.openPermissionSettings("microphone")}>{micState === "denied" ? "Turn on in System Settings" : "Open microphone settings"}</button>{/if}
           </li>
           <li class="spread">
-            <span><strong class="label">Speech model</strong><span class="small muted block">{s.model}</span></span>
+            <span><strong class="label">Speech</strong><span class="small muted block">{cloud ? "Hams cloud" : remote ? "Your server" : s.model}</span></span>
             {#if modelReady}<span class="pill ok">Ready</span>{:else}<button class="small" onclick={() => (app.settingsArea = "speech")}>Download</button>{/if}
           </li>
           <li class="spread">

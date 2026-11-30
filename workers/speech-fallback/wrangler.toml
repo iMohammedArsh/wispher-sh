@@ -11,3 +11,27 @@ binding = "AI"
 [[routes]]
 pattern = "stt.wusla.co/*"
 zone_name = "wusla.co"
+
+[vars]
+# "off" turns Hams cloud speech (sign-in instead of token) off for everyone. Redeploy.
+CLOUD_SPEECH = "on"
+# Audio per account per day.
+USER_SECONDS_PER_DAY = "600"
+# Audio per day, everyone together, on the Cloudflare backup. Its free allowance is about 214 minutes.
+BACKUP_SECONDS_PER_DAY = "12000"
+
+# Asks the account server whether a sign-in is real. No audio or text goes there.
+[[services]]
+binding = "ACCOUNTS"
+service = "hams-accounts"
+
+# Seconds used per account per day, nothing else.
+[[d1_databases]]
+binding = "USAGE"
+database_name = "hams-speech"
+# The database in Cloudflare (location: apac).
+database_id = "f9abce92-927a-46f6-8e49-33b5c4a0f5bd"
+migrations_dir = "migrations"
+
+[triggers]
+crons = ["7 0 * * *"]

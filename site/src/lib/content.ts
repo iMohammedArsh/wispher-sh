@@ -118,7 +118,7 @@ export const SWITCHES: Switch[] = [
 
 /** Everything Hams sends over the network, and when. */
 export const LEDGER = [
-  { what: "Your voice", where: "Never leaves this Mac", local: true },
+  { what: "Your voice", where: "Stays on this Mac, unless you choose Hams cloud", local: true },
   { what: "Speech model", where: "Downloaded once, 466 MB", local: false },
   { what: "Update check", where: "GitHub, every 6 hours", local: false },
   { what: "Account", where: "Your email and devices. Nothing you say", local: false },
@@ -127,7 +127,7 @@ export const LEDGER = [
 /** One dictation, step by step, with how long each step takes. */
 export const STEPS: { time: string; says: string; body: string; pill: PillState; window: "empty" | "heard" | "diff" | "written" }[] = [
   { time: "As long as you talk", says: "Hold the shortcut and talk", body: "A small pill at the bottom of the screen shows Hams is listening. It never takes the focus from your app.", pill: { kind: "recording", time: "0:04" }, window: "empty" },
-  { time: "Half a second", says: "Whisper writes it down", body: "The speech model runs inside Hams, on your Mac’s own chip. Nothing is uploaded.", pill: { kind: "working", label: "Hearing" }, window: "heard" },
+  { time: "Half a second", says: "Whisper writes it down", body: "The speech model runs inside Hams, on your Mac’s own chip. Unless you choose Hams cloud, nothing is uploaded.", pill: { kind: "working", label: "Hearing" }, window: "heard" },
   { time: "About a second", says: "The ums go", body: "Fillers and “scratch that” are taken out, and AI polish runs if you turned it on.", pill: { kind: "working", label: "Polishing" }, window: "diff" },
   { time: "Instantly", says: "It lands at your cursor", body: "Hams pastes into the app you were in, then puts your clipboard back as it was.", pill: { kind: "done", label: "Pasted into Notes" }, window: "written" },
 ];
@@ -175,7 +175,7 @@ export const FAQ: { q: string; a: string[] }[] = [
   },
   {
     q: "Which Macs does it run on?",
-    a: ["Any Mac on macOS 12 Monterey or later, Apple Silicon or Intel. On first launch Hams downloads its speech model (466 MB for the recommended one). A Windows version is in progress."],
+    a: ["Any Mac on macOS 12 Monterey or later, Apple Silicon or Intel. On first launch Hams downloads its speech model (466 MB for the recommended one), or you can choose Hams cloud and skip the download. A Windows version is in progress."],
   },
   {
     q: "What permissions does it ask for?",
@@ -183,6 +183,6 @@ export const FAQ: { q: string; a: string[] }[] = [
   },
   {
     q: "Does anything go online?",
-    a: ["Not your voice. Hams checks your account now and then, downloads the speech model once and checks GitHub for updates, which install only when you click. If you turn on AI polish, the written text goes to the provider you chose."],
+    a: ["Not your voice, unless you choose Hams cloud or your own speech server. Hams checks your account now and then, downloads the speech model once and checks GitHub for updates, which install only when you click. If you turn on AI polish, the written text goes to the provider you chose."],
   },
 ];

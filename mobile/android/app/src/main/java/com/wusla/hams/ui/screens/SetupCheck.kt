@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.wusla.hams.ui.AppModel
+import com.wusla.hams.ui.SpeechPlace
 import com.wusla.hams.ui.components.Panel
 import com.wusla.hams.ui.components.Pill
 import com.wusla.hams.ui.components.Rule
@@ -62,7 +63,15 @@ fun SetupChecklist(
                 if (!granted && !micPromptCanBeShownAgain(context)) openAppSettings(context)
             }
         },
-        Check("Speech pack downloaded", pack?.let { "${it.label}, ${it.sizeMb} MB." } ?: "Hams needs one to hear you.", setup.modelReady) { openArea("model") },
+        Check(
+            when (model.speechPlace) {
+                SpeechPlace.Cloud -> "Speech: Hams cloud"
+                SpeechPlace.Server -> "Speech: your server"
+                SpeechPlace.Phone -> "Speech pack downloaded"
+            },
+            (pack?.let { "${it.label}, ${it.sizeMb} MB" } ?: "A speech pack") + ", or Hams cloud with no download.",
+            setup.speechReady,
+        ) { openArea("model") },
     )
     Panel(modifier, padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
         checks.forEachIndexed { index, check ->

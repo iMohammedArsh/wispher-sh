@@ -171,6 +171,8 @@ pub struct DeviceDetails {
     pub app_version: String,
     /// Debug builds only: an account server on the development computer.
     pub test_server: Option<String>,
+    /// Debug builds only: Hams cloud speech on the development computer.
+    pub test_cloud: Option<String>,
 }
 
 /// Only a server on this phone or the emulator's host computer can replace the real one.
@@ -753,12 +755,35 @@ impl HamsEngine {
         Ok(())
     }
 
-    /// JSON `{enabled, url, has_token, fallback_note}` for the speech engine screen.
-    /// `fallback_note` says why the last dictation ran on the phone instead.
+    /// Turn Hams cloud speech on (audio goes to Hams' server, nothing to download) or
+    /// off (the phone's own model). A typed server's address and token stay saved.
+    pub fn set_cloud_speech(&self, on: bool) -> Result<()> {
+        let mut current = self.settings.get();
+        current.speech.engine = if on { SpeechEngine::Cloud } else { SpeechEngine::Local };
+        self.settings.save(current)?;
+        self.host.on_data_changed();
+        Ok(())
+    }
+
+    /// Whether dictation has something to run on: Hams cloud, a server that has an
+    /// address, or the downloaded model.
+    pub fn speech_ready(&self) -> bool {
+        let speech = self.settings.get().speech;
+        match speech.engine {
+            SpeechEngine::Cloud => true,
+            SpeechEngine::Remote if !speech.remote_url.trim().is_empty() => true,
+            _ => self.model_ready(),
+        }
+    }
+
+    /// JSON `{enabled, cloud, url, has_token, fallback_note}` for the speech engine screen.
+    /// `enabled` means the user's own server; `fallback_note` says why the last dictation
+    /// ran on the phone instead.
     pub fn speech_server_json(&self) -> Result<String> {
         let speech = self.settings.get().speech;
         json(&serde_json::json!({
             "enabled": speech.engine == SpeechEngine::Remote,
+            "cloud": speech.engine == SpeechEngine::Cloud,
             "url": speech.remote_url,
             "has_token": self.secrets.has_account(stt::remote::TOKEN_ACCOUNT),
             "fallback_note": self.routed.note(),
@@ -982,7 +1007,7 @@ impl HamsEngine {
         Ok(())
     }
 
-    /// Whether the selected model is downloaded (the keyboard can't work without it).
+    /// Whether the selected model is downloaded. Dictating may not need it: `speech_ready`.
     pub fn model_ready(&self) -> bool {
         models::is_installed(&self.settings.get().model)
     }
@@ -1043,8 +1068,12 @@ impl HamsEngine {
             account.on_change(move || host.on_account_changed());
         }
         runtime.spawn(Arc::clone(&account).keep_fresh());
-        // On the phone, or on the hosted server when one is set up (Speech engine).
-        let routed = Arc::new(Routed::new(stt, Arc::clone(&settings), Arc::clone(&secrets)));
+        // On the phone, on Hams cloud, or on the user's own server (Speech engine).
+        let mut routed = Routed::new(stt, Arc::clone(&settings), Arc::clone(&secrets));
+        if let Some(url) = device.test_cloud.filter(|url| stt::is_test_address(url)) {
+            routed = routed.with_cloud_url(url);
+        }
+        let routed = Arc::new(routed);
         let stt: Arc<dyn Transcriber> = routed.clone();
         let deps = Deps {
             recorder: Arc::clone(&recorder) as Arc<dyn Recorder>,

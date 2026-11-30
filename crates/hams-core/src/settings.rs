@@ -99,6 +99,9 @@ pub enum SpeechEngine {
     Local,
     /// On a server the user runs (or a service they pay for). Opt-in: audio is sent to it.
     Remote,
+    /// On Hams' own server, with the account's sign-in as the key (`stt::routed::CLOUD_URL`).
+    /// Opt-in: audio is sent to it. Nothing to download or type.
+    Cloud,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

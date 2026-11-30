@@ -8,4 +8,7 @@ export interface Env {
   GOOGLE_WEB_CLIENT_ID: string;
   GOOGLE_DESKTOP_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
+  /** The app stores' reviewer login (secrets; off unless both are set). */
+  REVIEW_EMAIL?: string;
+  REVIEW_CODE?: string;
 }

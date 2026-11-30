@@ -2,5 +2,5 @@
   "name": "hams-stt-fallback",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test src/*.test.js", "deploy": "wrangler deploy" }
+  "scripts": { "test": "node --test src/*.test.js", "deploy": "npx wrangler d1 migrations apply hams-speech --remote && npx wrangler deploy" }
 }

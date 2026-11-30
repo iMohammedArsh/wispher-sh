@@ -21,6 +21,12 @@ export async function getMe(env: Env, request: Request): Promise<Response> {
   return current(env, session);
 }
 
+/** For Hams' speech server: is this sign-in real? It only reads, and gets no audio or text. */
+export async function getSession(env: Env, request: Request): Promise<Response> {
+  const { user } = await requireSession(env, request);
+  return json({ user_id: user.id, plan: user.plan });
+}
+
 export async function patchMe(env: Env, request: Request): Promise<Response> {
   const session = await requireSession(env, request);
   const body = await readJson(request);

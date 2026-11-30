@@ -104,6 +104,7 @@ The npm `tauri` script prepends Homebrew rustup to `PATH`. Do the same in a shel
 - Sign-in is a 6-digit email code or Google (desktop: PKCE with a one-shot 127.0.0.1 listener, `src-tauri/src/google.rs`; Android: Credential Manager ID token with a nonce, `core/GoogleSignIn.kt`). Google is hidden while `GOOGLE_DESKTOP_CLIENT_ID` / `GOOGLE_WEB_CLIENT_ID` in `account.rs` are empty. `credentials` 1.5.0 and `googleid` 1.1.1 are pinned: newer ones need a newer Kotlin.
 - UI: `routes/SignIn.svelte`, `routes/AccountSettings.svelte`; Android `ui/screens/SignInScreen.kt`, `AccountScreen.kt`, and the keyboard pad's "Tap to sign in". Hams has no letter keys, so the Android sign-in screen offers a keyboard switch when Hams is the current one. Browser preview: `main.html?signedout`, code 123456.
 - Instrumented Android tests cache an account in their own test database (`signedInEngine`), there is no test hook in the build.
+- Hams cloud speech (opt-in; `SpeechEngine::Cloud`, `stt/routed.rs`, `workers/speech-fallback/src/cloud.js`): the user's session token is the key to Hams' speech server. Rules: the app sends it only to `CLOUD_URL` (debug builds: `HAMS_CLOUD_URL` / `files/cloud-server`, local addresses only); the Worker never forwards it; the server token is never in an app. Only usage seconds are stored. The device model is the backup if downloaded. Default stays on-device. Steps and local test: `docs/cloud-speech-plan.md`.
 
 ## Status and known gaps
 

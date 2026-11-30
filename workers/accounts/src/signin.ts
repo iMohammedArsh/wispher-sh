@@ -12,12 +12,22 @@ const WRONG_CODE = "That code is wrong or has expired.";
 
 const codeHash = (env: Env, email: string, code: string) => hmac(env.CODE_PEPPER, `code|${email}|${code}`);
 
+/**
+ * App store reviewers can't read a mailbox of ours, so one address signs in with a fixed
+ * code and is never sent email. It is an ordinary account with nothing special in it.
+ */
+const isReviewer = (env: Env, email: string) =>
+  !!env.REVIEW_EMAIL && /^\d{6}$/.test(env.REVIEW_CODE ?? "") && email === env.REVIEW_EMAIL.trim().toLowerCase();
+/** The fixed code never expires, so guesses at it are capped across all addresses. */
+export const REVIEW_TRIES = 20;
+
 /** The same answer whether or not the address has an account. */
 export async function emailStart(env: Env, request: Request): Promise<Response> {
   const body = await readJson(request);
   const email = cleanEmail(body.email);
   await limit(env, "start-ip", clientIp(request), 20, HOUR);
   await limit(env, "start-email", email, 5, HOUR);
+  if (isReviewer(env, email)) return json({ ok: true });
   const code = randomCode();
   await env.DB.prepare(
     `INSERT INTO email_codes (email, code_hash, expires_at, attempts) VALUES (?1, ?2, ?3, 0)
@@ -35,6 +45,13 @@ export async function emailVerify(env: Env, request: Request, ctx: ExecutionCont
   const code = cleanText(body.code, 12).replace(/\s/g, "");
   const device = readDevice(body.device);
   await limit(env, "verify-ip", clientIp(request), 40, HOUR);
+
+  if (isReviewer(env, email)) {
+    await limit(env, "review-code", email, REVIEW_TRIES, HOUR);
+    if (!sameText(env.REVIEW_CODE!, code)) throw new HttpError(400, WRONG_CODE);
+    const { user, created } = await findOrCreateUser(env, email);
+    return signedIn(env, ctx, user, created, device);
+  }
 
   // The attempt is counted before the comparison, so parallel guesses can't skip the cap.
   const row = await env.DB.prepare(
@@ -89,7 +106,7 @@ export async function google(env: Env, request: Request, ctx: ExecutionContext):
 
 async function signedIn(env: Env, ctx: ExecutionContext, user: User, created: boolean, device: Device): Promise<Response> {
   const { token, newDevice } = await createSession(env, user.id, device);
-  if (!created && newDevice && device.platform !== "web") {
+  if (!created && newDevice && device.platform !== "web" && !isReviewer(env, user.email)) {
     ctx.waitUntil(send(env, newDeviceMail(user.email, device.device_name, device.platform)));
   }
   const session = await requireSession(env, new Request("https://session", { headers: { authorization: `Bearer ${token}` } }));

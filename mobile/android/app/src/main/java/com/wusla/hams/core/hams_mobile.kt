@@ -921,6 +921,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_set_api_key(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_set_cloud_speech(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_set_language(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_set_languages(
@@ -934,6 +936,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hams_mobile_checksum_method_hamsengine_snippet_upsert(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_snippets_json(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_speech_ready(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_speech_server_json(
     ): Int
@@ -1116,6 +1120,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_set_api_key(`ptr`: Long,`provider`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_set_cloud_speech(`ptr`: Long,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_set_language(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_set_languages(`ptr`: Long,`codes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1130,6 +1136,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_snippets_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_hams_mobile_fn_method_hamsengine_speech_ready(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_speech_server_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_stats_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1419,7 +1427,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_last_dictation() and 0xFFFF) != 49921) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_model_ready() and 0xFFFF) != 22554) {
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_model_ready() and 0xFFFF) != 18521) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_models_json() and 0xFFFF) != 59521) {
@@ -1458,6 +1466,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_set_api_key() and 0xFFFF) != 49454) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_set_cloud_speech() and 0xFFFF) != 11231) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_set_language() and 0xFFFF) != 18645) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1479,7 +1490,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_snippets_json() and 0xFFFF) != 42711) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_speech_server_json() and 0xFFFF) != 60359) {
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_speech_ready() and 0xFFFF) != 20864) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_speech_server_json() and 0xFFFF) != 45033) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_stats_json() and 0xFFFF) != 27561) {
@@ -2546,7 +2560,7 @@ public interface HamsEngineInterface {
     fun `lastDictation`(): Dictation?
     
     /**
-     * Whether the selected model is downloaded (the keyboard can't work without it).
+     * Whether the selected model is downloaded. Dictating may not need it: `speech_ready`.
      */
     fun `modelReady`(): kotlin.Boolean
     
@@ -2617,6 +2631,12 @@ public interface HamsEngineInterface {
     fun `setApiKey`(`provider`: kotlin.String, `key`: kotlin.String)
     
     /**
+     * Turn Hams cloud speech on (audio goes to Hams' server, nothing to download) or
+     * off (the phone's own model). A typed server's address and token stay saved.
+     */
+    fun `setCloudSpeech`(`on`: kotlin.Boolean)
+    
+    /**
      * Blocking (disk). Dictate in one language, or "auto" to detect among
      * the user's languages. The keyboard's language chip uses this.
      */
@@ -2653,8 +2673,15 @@ public interface HamsEngineInterface {
     fun `snippetsJson`(): kotlin.String
     
     /**
-     * JSON `{enabled, url, has_token, fallback_note}` for the speech engine screen.
-     * `fallback_note` says why the last dictation ran on the phone instead.
+     * Whether dictation has something to run on: Hams cloud, a server that has an
+     * address, or the downloaded model.
+     */
+    fun `speechReady`(): kotlin.Boolean
+    
+    /**
+     * JSON `{enabled, cloud, url, has_token, fallback_note}` for the speech engine screen.
+     * `enabled` means the user's own server; `fallback_note` says why the last dictation
+     * ran on the phone instead.
      */
     fun `speechServerJson`(): kotlin.String
     
@@ -3307,7 +3334,7 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 
     
     /**
-     * Whether the selected model is downloaded (the keyboard can't work without it).
+     * Whether the selected model is downloaded. Dictating may not need it: `speech_ready`.
      */override fun `modelReady`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithHandle {
@@ -3530,6 +3557,24 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 
     
     /**
+     * Turn Hams cloud speech on (audio goes to Hams' server, nothing to download) or
+     * off (the phone's own model). A typed server's address and token stay saved.
+     */
+    @Throws(HamsException::class)override fun `setCloudSpeech`(`on`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_set_cloud_speech(
+        it,
+        
+        FfiConverterBoolean.lower(`on`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Blocking (disk). Dictate in one language, or "auto" to detect among
      * the user's languages. The keyboard's language chip uses this.
      */
@@ -3652,8 +3697,26 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 
     
     /**
-     * JSON `{enabled, url, has_token, fallback_note}` for the speech engine screen.
-     * `fallback_note` says why the last dictation ran on the phone instead.
+     * Whether dictation has something to run on: Hams cloud, a server that has an
+     * address, or the downloaded model.
+     */override fun `speechReady`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_speech_ready(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * JSON `{enabled, cloud, url, has_token, fallback_note}` for the speech engine screen.
+     * `enabled` means the user's own server; `fallback_note` says why the last dictation
+     * ran on the phone instead.
      */
     @Throws(HamsException::class)override fun `speechServerJson`(): kotlin.String {
             return FfiConverterString.lift(
@@ -5044,6 +5107,11 @@ data class DeviceDetails (
      * Debug builds only: an account server on the development computer.
      */
     var `testServer`: kotlin.String?
+    , 
+    /**
+     * Debug builds only: Hams cloud speech on the development computer.
+     */
+    var `testCloud`: kotlin.String?
     
 ){
     
@@ -5063,19 +5131,22 @@ public object FfiConverterTypeDeviceDetails: FfiConverterRustBuffer<DeviceDetail
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
     override fun allocationSize(value: DeviceDetails) = (
             FfiConverterString.allocationSize(value.`name`) +
             FfiConverterString.allocationSize(value.`appVersion`) +
-            FfiConverterOptionalString.allocationSize(value.`testServer`)
+            FfiConverterOptionalString.allocationSize(value.`testServer`) +
+            FfiConverterOptionalString.allocationSize(value.`testCloud`)
     )
 
     override fun write(value: DeviceDetails, buf: ByteBuffer) {
             FfiConverterString.write(value.`name`, buf)
             FfiConverterString.write(value.`appVersion`, buf)
             FfiConverterOptionalString.write(value.`testServer`, buf)
+            FfiConverterOptionalString.write(value.`testCloud`, buf)
     }
 }
 

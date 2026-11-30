@@ -1,0 +1,136 @@
+// Hams cloud speech: a signed-in user's recording, without the server token.
+//
+// The app sends its Hams sign-in. The Worker asks the account server whether it is real,
+// counts the seconds against a daily limit, then sends the recording on with its *own*
+// server token. The sign-in never travels past this Worker, and the account server never
+// sees any audio or text. Nothing is saved or logged except the seconds used per day.
+import { pcm16 } from "./audio.js";
+
+export const MAX_CLOUD_AUDIO = 8 * 1024 * 1024; // about four minutes of 16 kHz speech
+const RATE = 16000;
+const BYTES_PER_SECOND = RATE * 2;
+const REMEMBER_MS = 5 * 60 * 1000;
+const REMEMBER_MAX = 2000;
+const FIELDS = ["model", "response_format", "temperature", "hams_raw", "languages", "language", "prompt"];
+
+export const json = (body, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+export const fail = (status, message) => json({ error: { message } }, status);
+
+/** Sign-ins checked lately, by hash, so a long dictation doesn't ask once per piece. */
+const known = new Map();
+
+async function sha256(text) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** The account id for this sign-in, or null when it isn't one. Throws if that can't be told. */
+async function userFor(env, token) {
+  const key = await sha256(token);
+  const hit = known.get(key);
+  if (hit && hit.until > Date.now()) return hit.user;
+  known.delete(key);
+  const answer = await env.ACCOUNTS.fetch("https://api.wusla.co/v1/session", { headers: { authorization: `Bearer ${token}` } });
+  if (answer.status === 401) return null;
+  if (!answer.ok) throw new Error(`account server answered ${answer.status}`);
+  const { user_id: user } = await answer.json();
+  if (!user) throw new Error("account server sent no user");
+  if (known.size >= REMEMBER_MAX) known.delete(known.keys().next().value);
+  known.set(key, { user, until: Date.now() + REMEMBER_MS });
+  return user;
+}
+
+export const today = () => new Date().toISOString().slice(0, 10);
+
+/** Adds the seconds to today's count, unless that would pass `max`. */
+export async function charge(env, subject, seconds, max) {
+  if (seconds > max) return false;
+  const row = await env.USAGE.prepare(
+    `INSERT INTO usage (subject, day, seconds) VALUES (?1, ?2, ?3)
+     ON CONFLICT(subject, day) DO UPDATE SET seconds = seconds + ?3 WHERE seconds + ?3 <= ?4
+     RETURNING seconds`,
+  )
+    .bind(subject, today(), seconds, max)
+    .first();
+  return row !== null && row !== undefined;
+}
+
+/** Reads the upload and rebuilds it with only the parts a transcription needs. */
+async function readUpload(request, body) {
+  let form;
+  try {
+    form = await new Request(request.url, { method: "POST", headers: { "content-type": request.headers.get("content-type") || "" }, body }).formData();
+  } catch {
+    return { error: fail(400, "Couldn't read the upload.") };
+  }
+  const file = form.get("file");
+  if (!file || typeof file === "string") return { error: fail(400, "No audio in the upload.") };
+  if (file.size > MAX_CLOUD_AUDIO) return { error: fail(413, "That recording is too long for Hams cloud. Keep it under four minutes.") };
+  const audio = await file.arrayBuffer();
+  // The limit counts bytes, so only the one format with a fixed number of bytes a second.
+  if (pcm16(audio)?.rate !== RATE) return { error: fail(415, "Hams cloud takes 16 kHz mono WAV audio.") };
+  const clean = new FormData();
+  clean.set("file", new Blob([audio], { type: "audio/wav" }), "audio.wav");
+  for (const name of FIELDS) {
+    const value = form.get(name);
+    if (typeof value === "string") clean.set(name, value.slice(0, 2000));
+  }
+  return { form: clean, audio, seconds: Math.max(1, Math.ceil((audio.byteLength - 44) / BYTES_PER_SECOND)) };
+}
+
+/**
+ * Handles a request that carries a sign-in. `mac` sends a request to the Hams server (null
+ * when it can't be reached); `workersAi` transcribes with Cloudflare.
+ */
+export async function cloud(request, body, env, token, { mac, workersAi }) {
+  let user;
+  try {
+    user = await userFor(env, token);
+  } catch (error) {
+    console.error("sign-in check failed:", error?.message || "unknown");
+    return fail(503, "Hams cloud can't check your sign-in right now.");
+  }
+  if (!user) return fail(401, "The server refused the token.");
+  if (env.CLOUD_SPEECH !== "on" || !env.HAMS_TOKEN) return fail(503, "Hams cloud speech is switched off for now.");
+
+  const authorization = { authorization: `Bearer ${env.HAMS_TOKEN}` };
+  // A server that refuses the Worker's own token is our fault, not the user's: use the backup.
+  const send = async (init) => {
+    const response = await mac(request.url, { ...init, headers: authorization });
+    if (response && (response.status === 401 || response.status === 403)) {
+      console.error("the Hams server refused the Worker's token");
+      return null;
+    }
+    return response;
+  };
+
+  if (request.method === "GET") {
+    return (await send({ method: "GET" })) ?? json({ hams_server: false, fallback: "cloudflare" }, 503);
+  }
+
+  const upload = await readUpload(request, body);
+  if (upload.error) return upload.error;
+  try {
+    if (!(await charge(env, user, upload.seconds, Number(env.USER_SECONDS_PER_DAY)))) {
+      return fail(429, "You've used today's Hams cloud minutes. They come back at midnight UTC.");
+    }
+    const live = await send({ method: "POST", body: upload.form });
+    if (live) return live;
+    if (!(await charge(env, "*backup", upload.seconds, Number(env.BACKUP_SECONDS_PER_DAY)))) {
+      return fail(503, "Today's free Hams cloud allowance is used up.");
+    }
+  } catch (error) {
+    console.error("cloud request failed:", error?.message || "unknown");
+    return fail(503, "Hams cloud isn't available right now.");
+  }
+  return workersAi(upload.form, upload.audio, env);
+}
+
+/** Daily: only today's counts matter. */
+export async function cleanUp(env) {
+  await env.USAGE.prepare("DELETE FROM usage WHERE day < ?1").bind(today()).run();
+}
+
+/** For tests. */
+export const forgetSignIns = () => known.clear();

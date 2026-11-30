@@ -30,6 +30,7 @@ import com.wusla.hams.core.AI_PROVIDERS
 import com.wusla.hams.core.Parse
 import com.wusla.hams.core.io
 import com.wusla.hams.ui.AppModel
+import com.wusla.hams.ui.SpeechPlace
 import com.wusla.hams.ui.components.BackBar
 import com.wusla.hams.ui.components.Chip
 import com.wusla.hams.ui.components.ConfirmLink
@@ -72,7 +73,7 @@ fun SettingsScreen(model: AppModel, area: String?, requestMic: ((Boolean) -> Uni
                     "model" -> ModelArea(model)
                     "speech" -> CleanUpArea(model)
                     "ai" -> AiArea(model)
-                    "engine" -> EngineArea()
+                    "engine" -> EngineArea(model)
                     "styles" -> StylesArea(model)
                     "privacy" -> PrivacyArea(model)
                     "setup" -> {
@@ -90,6 +91,17 @@ private fun ModelArea(model: AppModel) {
     val c = Tokens.colors
     val s = model.settings ?: return
     ScreenTitle("Speech packs", "Whisper runs on this phone, so your voice never leaves it. Bigger packs are more accurate, especially for languages other than English.")
+    if (model.speechPlace == SpeechPlace.Cloud) {
+        Panel(modifier = Modifier.padding(bottom = 12.dp)) {
+            Muted("You're on Hams cloud, so no pack is needed. A downloaded one takes over when the cloud can't be reached.")
+        }
+    } else if (!model.setup.speechReady) {
+        Panel(modifier = Modifier.padding(bottom = 12.dp)) {
+            Muted("Rather not download? Hams cloud writes your recordings on Hams' server instead.")
+            Spacer(Modifier.height(8.dp))
+            QuietButton("Use Hams cloud", { model.useCloud(true) })
+        }
+    }
     model.models.forEach { m ->
         val selected = m.id == s.model
         val progress = model.downloads[m.id]
@@ -154,14 +166,17 @@ private fun CleanUpArea(model: AppModel) {
     }
 }
 
-/** Where the speech is turned into text: this phone, or a Hams server that does the work. */
+/** Where the speech is turned into text: this phone, Hams cloud, or a server of your own. */
 @Composable
-private fun EngineArea() {
+private fun EngineArea(model: AppModel) {
     val c = Tokens.colors
     val scope = rememberCoroutineScope()
     var url by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
     var enabled by remember { mutableStateOf(false) }
+    var cloud by remember { mutableStateOf(false) }
+    // The address and token fields show once "My server" is picked.
+    var showServer by remember { mutableStateOf(false) }
     var hasToken by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<String?>(null) }
@@ -172,6 +187,8 @@ private fun EngineArea() {
             io { speechServerJson() }.onSuccess {
                 val j = JSONObject(it)
                 enabled = j.getBoolean("enabled")
+                cloud = j.getBoolean("cloud")
+                showServer = enabled
                 url = j.optString("url")
                 hasToken = j.optBoolean("has_token")
                 note = if (j.isNull("fallback_note")) null else j.getString("fallback_note")
@@ -180,18 +197,39 @@ private fun EngineArea() {
     }
     LaunchedEffect(Unit) { load() }
 
-    ScreenTitle("Speech engine", "On this phone, your voice never leaves it. With a server, each recording is sent to it over HTTPS and the server does the work, so the engine can improve without updating the app.")
+    /** The choice changed: reload this screen and the setup state. */
+    fun changed() {
+        result = null
+        load()
+        model.reload()
+    }
+
+    ScreenTitle("Speech engine", "Where your voice is turned into text.")
     Panel {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Chip("This phone", {
-                scope.launch { io { setSpeechServer("", "") }.onSuccess { result = null; load() } }
-            }, selected = !enabled)
+                scope.launch { io { setCloudSpeech(false) }.onSuccess { changed() } }
+            }, selected = !enabled && !cloud && !showServer)
+            Chip("Hams cloud", {
+                scope.launch { io { setCloudSpeech(true) }.onSuccess { changed() } }
+            }, selected = cloud && !showServer)
             Chip("My server", {
+                showServer = true
                 if (url.isNotBlank()) scope.launch {
-                    io { setSpeechServer(url, token) }.fold({ result = null; token = ""; load() }, { result = it.message })
-                } else result = "Enter the server's address below, then press Use this server."
-            }, selected = enabled)
+                    io { setSpeechServer(url, token) }.fold({ token = ""; changed() }, { result = it.message })
+                }
+            }, selected = showServer)
         }
+        Spacer(Modifier.height(12.dp))
+        Muted(
+            when {
+                showServer -> "Each recording is sent to your server over HTTPS and the server does the work."
+                cloud -> "Nothing to download. Each recording is sent to Hams' server over HTTPS, written there and not saved. Needs internet, and has a daily limit. A downloaded speech pack takes over when the cloud can't."
+                model.setup.speechReady -> "Your voice never leaves this phone. Works offline."
+                else -> "Your voice never leaves this phone. Download a speech pack first (You → Speech pack)."
+            },
+        )
+        if (!showServer) return@Panel
         Spacer(Modifier.height(16.dp))
         Text("Server address", style = HamsType.bodyStrong, color = c.text)
         Spacer(Modifier.height(6.dp))
@@ -209,7 +247,7 @@ private fun EngineArea() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PrimaryButton("Use this server", {
                 scope.launch {
-                    io { setSpeechServer(url, token) }.fold({ result = "Saved. Dictations now go to your server."; token = ""; load() }, { result = it.message })
+                    io { setSpeechServer(url, token) }.fold({ token = ""; changed(); result = "Saved. Dictations now go to your server." }, { result = it.message })
                 }
             }, enabled = url.isNotBlank())
             QuietButton(if (busy) "Testing…" else "Test", {
@@ -229,8 +267,8 @@ private fun EngineArea() {
     note?.let {
         Spacer(Modifier.height(12.dp))
         Panel {
-            Text("The server wasn't reachable", style = HamsType.bodyStrong, color = c.text)
-            Muted("The last dictation ran on this phone instead. $it")
+            Text("The last one ran on this phone", style = HamsType.bodyStrong, color = c.text)
+            Muted(it)
         }
     }
 }
@@ -374,7 +412,7 @@ private fun StylesArea(model: AppModel) {
 private fun PrivacyArea(model: AppModel) {
     ScreenTitle("Privacy")
     Panel {
-        Muted("Your voice is transcribed on this phone by Whisper. Audio is kept in memory only while you dictate and is never saved or sent. The one exception is a speech server you set up yourself (You → Speech engine): then each recording is sent to that server, over HTTPS, and nowhere else.")
+        Muted("By default your voice is transcribed on this phone by Whisper. Audio is kept in memory only while you dictate and is never saved. It leaves the phone only if you choose Hams cloud or your own server (You → Speech engine): then each recording is sent there over HTTPS. Hams cloud writes it and doesn't save it.")
         Spacer(Modifier.height(10.dp))
         Muted("History, your dictionary and snippets are stored only on this phone and excluded from backups.")
         Spacer(Modifier.height(10.dp))

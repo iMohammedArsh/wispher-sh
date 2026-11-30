@@ -1,5 +1,11 @@
 # speech-fallback
 
+Also the door to **Hams cloud speech** (`src/cloud.js`): a request that carries a Hams
+sign-in instead of the server token is checked with the account server (service binding),
+limited per day, and sent on with the Worker's own `HAMS_TOKEN`. The sign-in is never
+forwarded, the counts (account id, day, seconds) are the only thing stored, and no audio
+or text is saved or logged. First deployment and local testing: `docs/cloud-speech-plan.md`.
+
 A Cloudflare Worker in front of the Hams speech server (`stt.wusla.co`). While the Mac's
 tunnel answers, requests pass straight through. When it is down, the Worker checks the same
 bearer token and transcribes with Workers AI (`whisper-large-v3-turbo`), so the apps keep one
@@ -10,7 +16,7 @@ What the backup lacks: Hams' noise gate and voice-band trim (it only lifts quiet
 +30 dB). Recordings go to Cloudflare while it is in use.
 
     npm test                                         # node --test, no install needed
-    npx wrangler deploy
+    npm run deploy                                   # applies the D1 migration, then deploys
     cat ~/.config/hams-server/token | npx wrangler secret put HAMS_TOKEN
 
 `GET /v1/hams` answers 503 (not 404) while the Mac is down, so clients don't remember

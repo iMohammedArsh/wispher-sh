@@ -71,7 +71,7 @@ class HamsKeyboardService :
         val kind: FieldKind = FieldKind.TEXT,
         val hasSelection: Boolean = false,
         val micAllowed: Boolean = true,
-        val modelReady: Boolean = true,
+        val speechReady: Boolean = true,
         val engineError: String? = null,
     )
 
@@ -96,12 +96,12 @@ class HamsKeyboardService :
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var inputViewShown = false
 
-    /** What the keyboard needs to know from the engine: is it running, mic, model. */
+    /** What the keyboard needs to know from the engine: is it running, mic, speech. */
     private fun refreshEngineState() {
         val engine = Hams.engineOrNull
         _editor.value = _editor.value.copy(
             micAllowed = Mic.hasPermission(this),
-            modelReady = engine?.modelReady() ?: false,
+            speechReady = engine?.speechReady() ?: false,
             engineError = Hams.startError,
         )
         if (inputViewShown) Hams.warmUpOnce()

@@ -1,16 +1,36 @@
 //! Picks the engine for each dictation from the current settings: the in-process
-//! model, or the hosted server. Reading the settings per call means switching in the
-//! UI takes effect on the next dictation, with no restart.
+//! model, the user's own server, or Hams cloud. Reading the settings per call means
+//! switching in the UI takes effect on the next dictation, with no restart.
+//!
+//! Hams cloud is Hams' own server with the account's session token as the key, so there
+//! is nothing to type or download. That token goes to `CLOUD_URL` and nowhere else: not
+//! to an address the user typed, and the typed server's token never goes to the cloud.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
 
-use super::remote::{RemoteConfig, RemoteEngine, TOKEN_ACCOUNT};
+use super::remote::{RemoteConfig, RemoteEngine, RemoteError, TOKEN_ACCOUNT};
 use super::{models, CancelFn, SttRequest, Transcriber};
-use crate::error::AppResult;
+use crate::account::SESSION_ACCOUNT;
+use crate::error::{AppError, AppResult};
 use crate::settings::{SecretCache, SettingsStore, SpeechEngine};
+
+pub const CLOUD_URL: &str = "https://stt.wusla.co";
+
+/// Hams cloud's address. Only debug builds can be pointed elsewhere (`HAMS_CLOUD_URL`),
+/// and only at this computer or the Android emulator's host.
+pub fn cloud_url() -> String {
+    std::env::var("HAMS_CLOUD_URL")
+        .ok()
+        .filter(|url| cfg!(debug_assertions) && is_test_address(url))
+        .unwrap_or_else(|| CLOUD_URL.into())
+}
+
+pub fn is_test_address(url: &str) -> bool {
+    ["http://127.0.0.1:", "http://localhost:", "http://10.0.2.2:"].iter().any(|p| url.starts_with(p))
+}
 
 type Key = (String, String, String, u64);
 
@@ -18,27 +38,55 @@ pub struct Routed {
     local: Arc<dyn Transcriber>,
     settings: Arc<SettingsStore>,
     secrets: Arc<SecretCache>,
-    /// The remote engine, rebuilt when the address, token, model or timeout change.
+    cloud_url: String,
+    /// The server engine, rebuilt when the address, token, model or timeout change.
     remote: Mutex<Option<(Key, Arc<RemoteEngine>)>>,
     /// Why the last dictation ran here instead of on the server. Cleared by a success.
     note: Mutex<Option<String>>,
 }
 
+/// What to tell someone using Hams cloud when it didn't transcribe.
+fn cloud_message(error: &RemoteError) -> String {
+    match (error.status, &error.detail) {
+        (Some(401 | 403), _) => "Hams cloud didn't accept your sign-in. Sign out and sign in again.".into(),
+        (_, Some(detail)) => detail.clone(),
+        (Some(code), None) => format!("Hams cloud answered {code}."),
+        (None, None) if error.unreachable => "Can't reach Hams cloud. Check your internet.".into(),
+        (None, None) => error.message.clone(),
+    }
+}
+
 impl Routed {
     pub fn new(local: Arc<dyn Transcriber>, settings: Arc<SettingsStore>, secrets: Arc<SecretCache>) -> Self {
-        Self { local, settings, secrets, remote: Mutex::new(None), note: Mutex::new(None) }
+        Self { local, settings, secrets, cloud_url: cloud_url(), remote: Mutex::new(None), note: Mutex::new(None) }
     }
 
-    /// Set when the last dictation fell back to this computer because the server was down.
+    /// For tests: another address for Hams cloud.
+    pub fn with_cloud_url(mut self, url: String) -> Self {
+        self.cloud_url = url;
+        self
+    }
+
+    /// Set when the last dictation fell back to this computer because the server couldn't do it.
     pub fn note(&self) -> Option<String> {
         self.note.lock().clone()
     }
 
     fn remote_engine(&self) -> AppResult<Arc<RemoteEngine>> {
         let speech = self.settings.get().speech;
-        let token = self.secrets.get_account(TOKEN_ACCOUNT).unwrap_or_default();
-        let model = if speech.remote_model.trim().is_empty() { "whisper-1".to_string() } else { speech.remote_model.trim().to_string() };
-        let key: Key = (speech.remote_url.clone(), token.clone(), model.clone(), speech.remote_timeout_ms);
+        let (url, token, model) = if speech.engine == SpeechEngine::Cloud {
+            let token = self
+                .secrets
+                .get_account(SESSION_ACCOUNT)
+                .filter(|t| !t.is_empty())
+                .ok_or_else(|| AppError::Transcription("Sign in to use Hams cloud.".into()))?;
+            (self.cloud_url.clone(), token, "whisper-1".to_string())
+        } else {
+            let token = self.secrets.get_account(TOKEN_ACCOUNT).unwrap_or_default();
+            let model = if speech.remote_model.trim().is_empty() { "whisper-1".to_string() } else { speech.remote_model.trim().to_string() };
+            (speech.remote_url, token, model)
+        };
+        let key: Key = (url.clone(), token.clone(), model.clone(), speech.remote_timeout_ms);
         let mut slot = self.remote.lock();
         if let Some((cached, engine)) = slot.as_ref() {
             if *cached == key {
@@ -46,7 +94,7 @@ impl Routed {
             }
         }
         let engine = Arc::new(RemoteEngine::new(RemoteConfig {
-            url: speech.remote_url,
+            url,
             token: Some(token),
             model,
             timeout: Duration::from_millis(speech.remote_timeout_ms),
@@ -56,7 +104,7 @@ impl Routed {
     }
 
     fn uses_remote(&self) -> bool {
-        self.settings.get().speech.engine == SpeechEngine::Remote
+        self.settings.get().speech.engine != SpeechEngine::Local
     }
 }
 
@@ -71,14 +119,28 @@ impl Transcriber for Routed {
                 Ok(text)
             }
             Err(error) => {
-                let can_fall_back = error.unreachable
-                    && self.settings.get().speech.fallback_local
-                    && models::path_for(&request.model).is_some_and(|p| p.is_file());
-                if !can_fall_back {
-                    return Err(error.into());
+                let speech = self.settings.get().speech;
+                let cloud = speech.engine == SpeechEngine::Cloud;
+                let installed = models::path_for(&request.model).is_some_and(|p| p.is_file());
+                // Hams cloud also steps aside for the device model at the daily limit.
+                let outage = if cloud {
+                    error.unreachable || error.status == Some(429)
+                } else {
+                    error.unreachable && speech.fallback_local
+                };
+                if !(outage && installed) {
+                    if !cloud {
+                        return Err(error.into());
+                    }
+                    let mut message = cloud_message(&error);
+                    if outage {
+                        message.push_str(" Download the offline model to dictate without it.");
+                    }
+                    return Err(AppError::Transcription(message));
                 }
-                tracing::warn!("Speech server failed ({}); transcribing on this computer instead", error.message);
-                *self.note.lock() = Some(error.message);
+                let message = if cloud { cloud_message(&error) } else { error.message };
+                tracing::warn!("Speech server failed ({message}); transcribing on this computer instead");
+                *self.note.lock() = Some(message);
                 self.local.transcribe(samples, request)
             }
         }
@@ -230,5 +292,105 @@ mod tests {
         let routed = Routed::new(Arc::new(Local), Arc::new(settings), Arc::new(SecretCache::new(Arc::new(Tokens("")))));
         let error = routed.transcribe(&[0.0; 10], &SttRequest::default()).unwrap_err().to_string();
         assert!(error.contains("Enter the server's address"), "{error}");
+    }
+
+    /// A server's token and the account's session, each under its own name.
+    struct Both;
+    impl crate::settings::SecretStore for Both {
+        fn get(&self, account: &str) -> Option<String> {
+            match account {
+                TOKEN_ACCOUNT => Some("server-token".into()),
+                SESSION_ACCOUNT => Some("session-token".into()),
+                _ => None,
+            }
+        }
+        fn set(&self, _: &str, _: &str) -> AppResult<()> {
+            Ok(())
+        }
+    }
+
+    /// Answers every request the same way and keeps what it was sent.
+    fn recording_server(status: &'static str, body: &'static str) -> (String, Arc<Mutex<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let heard = Arc::new(Mutex::new(String::new()));
+        let keep = Arc::clone(&heard);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut buf = [0u8; 65536];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                keep.lock().push_str(&String::from_utf8_lossy(&buf[..n]));
+                let reply = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                let _ = stream.write_all(reply.as_bytes());
+            }
+        });
+        (url, heard)
+    }
+
+    fn cloud(url: String) -> Routed {
+        let settings = Arc::new(SettingsStore::load(Arc::new(Store::open_in_memory().unwrap())));
+        let mut current = settings.get();
+        current.speech.engine = SpeechEngine::Cloud;
+        // A typed server must be ignored in cloud mode.
+        current.speech.remote_url = "http://127.0.0.1:9".into();
+        current.speech.fallback_local = false;
+        current.speech.remote_timeout_ms = 3_000;
+        settings.save(current).unwrap();
+        Routed::new(Arc::new(Local), settings, Arc::new(SecretCache::new(Arc::new(Both)))).with_cloud_url(url)
+    }
+
+    fn missing_model() -> SttRequest {
+        SttRequest { model: "definitely-not-a-model".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn hams_cloud_sends_the_sign_in_and_never_the_server_token() {
+        let (url, heard) = recording_server("200 OK", r#"{"text":"from the cloud"}"#);
+        assert_eq!(cloud(url).transcribe(&[0.0; 160], &missing_model()).unwrap(), "from the cloud");
+        let heard = heard.lock().to_lowercase();
+        assert!(heard.contains("authorization: bearer session-token"), "{heard}");
+        assert!(!heard.contains("server-token"));
+    }
+
+    #[test]
+    fn a_typed_server_never_gets_the_sign_in() {
+        let (url, heard) = recording_server("200 OK", r#"{"text":"ok"}"#);
+        let settings = Arc::new(SettingsStore::load(Arc::new(Store::open_in_memory().unwrap())));
+        let mut current = settings.get();
+        current.speech.engine = SpeechEngine::Remote;
+        current.speech.remote_url = url;
+        settings.save(current).unwrap();
+        let routed = Routed::new(Arc::new(Local), settings, Arc::new(SecretCache::new(Arc::new(Both))));
+        routed.transcribe(&[0.0; 160], &missing_model()).unwrap();
+        assert!(!heard.lock().contains("session-token"));
+    }
+
+    #[test]
+    fn at_the_daily_limit_the_message_says_why_and_what_to_do() {
+        let (url, _) = recording_server("429 Too Many Requests", r#"{"error":{"message":"You've used today's Hams cloud minutes."}}"#);
+        let error = cloud(url).transcribe(&[0.0; 160], &missing_model()).unwrap_err().to_string();
+        assert!(error.contains("today's Hams cloud minutes."), "{error}");
+        assert!(error.contains("Download the offline model"), "{error}");
+    }
+
+    #[test]
+    fn a_refused_sign_in_is_not_blamed_on_a_token_setting() {
+        let (url, _) = recording_server("401 Unauthorized", r#"{"error":{"message":"The server refused the token."}}"#);
+        let error = cloud(url).transcribe(&[0.0; 160], &missing_model()).unwrap_err().to_string();
+        assert!(error.contains("sign in again"), "{error}");
+        assert!(!error.contains("offline model"), "{error}");
+    }
+
+    #[test]
+    fn signed_out_nothing_is_sent_to_hams_cloud() {
+        let (url, heard) = recording_server("200 OK", r#"{"text":"x"}"#);
+        let settings = Arc::new(SettingsStore::load(Arc::new(Store::open_in_memory().unwrap())));
+        let mut current = settings.get();
+        current.speech.engine = SpeechEngine::Cloud;
+        settings.save(current).unwrap();
+        let routed = Routed::new(Arc::new(Local), settings, Arc::new(SecretCache::new(Arc::new(Tokens("tok"))))).with_cloud_url(url);
+        assert!(routed.transcribe(&[0.0; 160], &missing_model()).unwrap_err().to_string().contains("Sign in"));
+        assert!(heard.lock().is_empty());
     }
 }

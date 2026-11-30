@@ -25,6 +25,7 @@ npm test && npm run check
 | `POST /v1/auth/google {code, code_verifier, redirect_uri, device}` | desktop (loopback + PKCE) |
 | `POST /v1/auth/signout` | ends this session |
 | `GET` / `PATCH {name}` / `DELETE /v1/me` | read, rename, delete the account |
+| `GET /v1/session` | → `{user_id, plan}`; the speech Worker asks this. Reads only |
 | `PUT /v1/me/email-prefs {news}` | product news on or off |
 | `DELETE /v1/sessions/:id` | signs out another device |
 | `GET` / `POST /unsubscribe?t=` | signed link from news emails |
@@ -57,6 +58,13 @@ npm test && npm run check
 7. `npm run deploy` (applies migrations, then deploys).
 
 Never set `ENV=dev` on the deployed Worker: it would log sign-in codes.
+
+## App store reviewer login
+
+Reviewers must be able to sign in, and can't read a code we email. Setting the secrets
+`REVIEW_EMAIL` (an address nobody uses) and `REVIEW_CODE` (6 digits) lets that one address
+sign in with that code; it is never sent email. At most 20 tries an hour. Never put either
+value in this repository. `npx wrangler secret delete REVIEW_CODE` turns it off.
 
 ## Product news
 

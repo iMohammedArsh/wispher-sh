@@ -4,6 +4,7 @@
   import { shortcutLabel } from "../lib/format";
   import { LANGUAGES, languageName, spokenSettings } from "../lib/languages";
   import HeardWritten from "../components/HeardWritten.svelte";
+  import { speechReady } from "../lib/speech";
 
   let step = $state(0);
   let models = $state<ModelStatus[]>([]);
@@ -17,8 +18,13 @@
   const s = $derived(app.settings);
   const permissions = $derived(app.permissions);
   const steps = $derived(
-    permissions?.applicable === false ? ["Welcome", "Languages", "Model", "Try it"] : ["Welcome", "Languages", "Permissions", "Model", "Try it"],
+    permissions?.applicable === false ? ["Welcome", "Languages", "Speech", "Try it"] : ["Welcome", "Languages", "Permissions", "Speech", "Try it"],
   );
+  const cloud = $derived(s?.speech.engine === "cloud");
+  const ready = $derived(speechReady(s, models));
+  function chooseEngine(engine: "local" | "cloud") {
+    if (s) void app.save({ speech: { ...s.speech, engine } });
+  }
   const current = $derived(steps[step]);
   const chosen = $derived(models.find((m) => m.id === s?.model));
 
@@ -96,7 +102,7 @@
       <div class="example">
         <HeardWritten raw="um so can we uh move the review to thursday" text="So, can we move the review to Thursday?" />
       </div>
-      <p class="small muted">Speech is recognised on this computer, so it works offline and stays private. Optional AI polish adapts the writing to Slack, email, code and more.</p>
+      <p class="small muted">Speech can be recognised on this computer, so it works offline and stays private. Optional AI polish adapts the writing to Slack, email, code and more.</p>
       <div class="actions"><button class="primary" onclick={() => step++}>Get started</button></div>
     {:else if current === "Languages"}
       <h1>Which languages do you speak?</h1>
@@ -162,9 +168,26 @@
         <button class="ghost" onclick={() => step++}>Skip for now</button>
         <button class="primary" disabled={!permissions?.accessibility || !micOk} onclick={() => step++}>Continue</button>
       </div>
-    {:else if current === "Model"}
-      <h1>Download the speech model</h1>
-      <p class="muted">A one-time download. After it, speech is recognised on this computer, with no internet needed. You can change this in Settings.</p>
+    {:else if current === "Speech"}
+      <h1>Choose how to start</h1>
+      <p class="muted">You can change this later in Settings → Speech.</p>
+      <div class="stack" role="radiogroup" aria-label="Where speech becomes text">
+        <label class="perm pick" class:picked={!cloud}>
+          <input type="radio" name="engine" checked={!cloud} disabled={downloading !== null} onchange={() => chooseEngine("local")} />
+          <span class="grow">
+            <strong>On this computer</strong>
+            <span class="small muted block">One download. Works offline, and your voice never leaves this computer.</span>
+          </span>
+        </label>
+        <label class="perm pick" class:picked={cloud}>
+          <input type="radio" name="engine" checked={cloud} disabled={downloading !== null} onchange={() => chooseEngine("cloud")} />
+          <span class="grow">
+            <strong>Hams cloud</strong>
+            <span class="small muted block">Nothing to download. Each recording is sent to Hams' server to be written and isn't saved there. Needs internet.</span>
+          </span>
+        </label>
+      </div>
+      {#if !cloud}
       <div class="stack" role="radiogroup" aria-label="Speech model">
         {#each models as m (m.id)}
           <label class="perm pick" class:picked={m.id === s?.model}>
@@ -193,10 +216,11 @@
           {/if}
         </div>
       {/if}
+      {/if}
       <div class="actions">
         <button class="ghost" disabled={downloading !== null} onclick={() => step--}>Back</button>
         <button class="ghost" disabled={downloading !== null} onclick={() => step++}>Skip for now</button>
-        <button class="primary" disabled={!chosen?.installed} onclick={() => step++}>Continue</button>
+        <button class="primary" disabled={!cloud && !chosen?.installed} onclick={() => step++}>Continue</button>
       </div>
     {:else if s}
       <h1>Try it</h1>
@@ -215,10 +239,10 @@
         {/if}
       </div>
       <p class="small muted">In other apps the text is pasted at your cursor. Here it's just shown.</p>
-      {#if chosen && !chosen.installed}
+      {#if !ready}
         <div class="notice">
           <span class="grow">The speech model isn't downloaded yet, so there's nothing to hear you with.</span>
-          <button onclick={() => (step = steps.indexOf("Model"))}>Download it</button>
+          <button onclick={() => (step = steps.indexOf("Speech"))}>Set it up</button>
         </div>
       {/if}
       {#if permissions?.applicable && !shortcutOk}

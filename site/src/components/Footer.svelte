@@ -6,7 +6,7 @@
 <footer class="footer">
   <div class="footer-top" use:stagger={{ gap: 70 }}>
     <p>Hams 0.2 for macOS</p>
-    <p>Voice typing that stays on your Mac</p>
+    <p>Voice typing that can stay on your Mac</p>
     <a class="link" href="#top">Back to the top</a>
   </div>
   <a class="display footer-line" href="{REPO}/issues" use:lines={{ gap: 90 }}>{#each ["Say", "hello", "on", "GitHub"] as word, i (word)}{i ? " " : ""}<span class="line"><span>{word}</span></span>{/each}</a>

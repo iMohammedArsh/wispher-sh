@@ -40,6 +40,7 @@ import com.wusla.hams.R
 import com.wusla.hams.core.Lang
 import com.wusla.hams.core.POPULAR_LANGUAGES
 import com.wusla.hams.ui.AppModel
+import com.wusla.hams.ui.SpeechPlace
 import com.wusla.hams.ui.components.Chip
 import com.wusla.hams.ui.components.Field
 import com.wusla.hams.ui.components.HamsIcon
@@ -214,6 +215,7 @@ private fun PackCard(model: AppModel, mine: List<String>, openPacks: () -> Unit)
                 )
             }
             shown.id != s.model -> PrimaryButton("Use ${shown.label}", { model.save { edit { put("model", shown.id) } } }, Modifier.fillMaxWidth())
+            model.speechPlace != SpeechPlace.Phone -> Muted("Downloaded. It takes over when the server can't be reached.")
             else -> Muted("Ready. Dictation runs on this phone, even offline.")
         }
         Spacer(Modifier.height(4.dp))

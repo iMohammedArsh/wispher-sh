@@ -16,6 +16,8 @@ export default defineConfig({
           GOOGLE_CLIENT_SECRET: "test-google-secret",
           GOOGLE_WEB_CLIENT_ID: "web-client",
           GOOGLE_DESKTOP_CLIENT_ID: "desktop-client",
+          REVIEW_EMAIL: "reviewer@example.com",
+          REVIEW_CODE: "424242",
         },
       },
     })),
