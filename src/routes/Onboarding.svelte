@@ -5,6 +5,7 @@
   import { LANGUAGES, languageName, spokenSettings } from "../lib/languages";
   import HeardWritten from "../components/HeardWritten.svelte";
   import { speechReady } from "../lib/speech";
+  import ShortcutPicker from "../components/ShortcutPicker.svelte";
 
   let step = $state(0);
   let models = $state<ModelStatus[]>([]);
@@ -18,7 +19,9 @@
   const s = $derived(app.settings);
   const permissions = $derived(app.permissions);
   const steps = $derived(
-    permissions?.applicable === false ? ["Welcome", "Languages", "Speech", "Try it"] : ["Welcome", "Languages", "Permissions", "Speech", "Try it"],
+    permissions?.applicable === false
+      ? ["Welcome", "Languages", "Your key", "Speech", "Try it"]
+      : ["Welcome", "Languages", "Permissions", "Your key", "Speech", "Try it"],
   );
   const cloud = $derived(s?.speech.engine === "cloud");
   const ready = $derived(speechReady(s, models));
@@ -27,6 +30,20 @@
   }
   const current = $derived(steps[step]);
   const chosen = $derived(models.find((m) => m.id === s?.model));
+
+  // "Your key": light the key up while it is held, without recording anything.
+  let held = $state(false);
+  const probe = () => void api.shortcutProbeStart().catch(() => {});
+  $effect(() => {
+    if (current !== "Your key") return;
+    const off = on<boolean>("shortcut-probe", (down) => (held = down));
+    probe();
+    return () => {
+      held = false;
+      void off.then((f) => f());
+      void api.shortcutCaptureStop().catch(() => {});
+    };
+  });
 
   // The test dictation: the first one made after reaching the last step.
   let tryFrom = 0;
@@ -167,6 +184,23 @@
       <div class="actions">
         <button class="ghost" onclick={() => step++}>Skip for now</button>
         <button class="primary" disabled={!permissions?.accessibility || !micOk} onclick={() => step++}>Continue</button>
+      </div>
+    {:else if current === "Your key" && s}
+      <h1>One key to talk</h1>
+      <p class="muted">Hold it, speak, let go. Hams writes where your cursor is.</p>
+      <div class="perm">
+        <div class="grow">
+          <strong>Your key</strong>
+          <p class="small muted" aria-live="polite">{held ? "That's it. Let go to finish." : "Try holding it now."}</p>
+        </div>
+        <ShortcutPicker label="dictation" lit={held} value={s.dictate_shortcut} onchange={(v) => app.save({ dictate_shortcut: v })} onidle={probe} />
+      </div>
+      {#if s.double_tap_lock}
+        <p class="small muted">Long thought? Press it twice quickly and let go: Hams keeps listening until you press it again.</p>
+      {/if}
+      <div class="actions">
+        <button class="ghost" onclick={() => step--}>Back</button>
+        <button class="primary" onclick={() => step++}>Continue</button>
       </div>
     {:else if current === "Speech"}
       <h1>Choose how to start</h1>

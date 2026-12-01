@@ -13,8 +13,9 @@ use crate::account::Account;
 use crate::accounts::AccountStatus;
 use crate::commands::{ModelProgress, RestyleResult, SettingsView, SpeechProbe, SpeechStatus, StyleInfo};
 use crate::controller::Status;
+use crate::notes::NoteOptions;
 use crate::platform::Permissions;
-use crate::store::{DictionaryEntry, HistoryItem, Note, Snippet, Stats, Suggestion};
+use crate::store::{DictionaryEntry, HistoryItem, Note, Project, Snippet, Stats, Suggestion};
 use crate::stt::models::ModelStatus;
 use crate::updater::{UpdateInfo, UpdateProgress};
 
@@ -29,6 +30,8 @@ fn generate() -> String {
         .register::<HistoryItem>()
         .register::<Stats>()
         .register::<Note>()
+        .register::<NoteOptions>()
+        .register::<Project>()
         .register::<DictionaryEntry>()
         .register::<Snippet>()
         .register::<Suggestion>()

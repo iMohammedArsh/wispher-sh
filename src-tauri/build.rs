@@ -1,6 +1,20 @@
 fn main() {
+    build_system_audio();
     link_clang_runtime();
     tauri_build::build()
+}
+
+/// The Core Audio process tap (call audio for meetings) is a small Objective-C
+/// file: the API takes Objective-C objects and block callbacks.
+fn build_system_audio() {
+    const SOURCE: &str = "src/platform/macos/system_audio.m";
+    println!("cargo:rerun-if-changed={SOURCE}");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
+        return;
+    }
+    cc::Build::new().file(SOURCE).flag("-fobjc-arc").compile("hams_system_audio");
+    println!("cargo:rustc-link-lib=framework=CoreAudio");
+    println!("cargo:rustc-link-lib=framework=Foundation");
 }
 
 /// whisper.cpp's Metal backend uses `@available(...)`. When the deployment
@@ -9,7 +23,8 @@ fn main() {
 /// so pull that runtime in explicitly.
 fn link_clang_runtime() {
     let target = std::env::var("TARGET").unwrap_or_default();
-    if !target.contains("apple-darwin") || std::env::var_os("CARGO_FEATURE_LOCAL_STT").is_none() {
+    // `@available` in the system audio tap needs it too, with or without whisper.
+    if !target.contains("apple-darwin") {
         return;
     }
     let Ok(output) = std::process::Command::new("clang").arg("--print-runtime-dir").output() else { return };

@@ -1,13 +1,13 @@
 //! Deterministic, offline text processing that runs on every dictation, before
 //! and after the optional AI polish. Everything here is instant and testable.
 
-use std::sync::OnceLock;
+use regex::Regex;
 
-use regex::{Regex, RegexBuilder};
-
+use crate::rules::{self, Compiled};
 use crate::store::{DictionaryEntry, Snippet};
 
 mod diff;
+mod emoji;
 pub use diff::{change_summary, diff_words, word_key, Run, RunKind, WordDiff};
 
 #[derive(Debug, Clone, Default)]
@@ -16,33 +16,33 @@ pub struct Options {
     pub remove_fillers: bool,
 }
 
-fn regex(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
-    cell.get_or_init(|| RegexBuilder::new(pattern).case_insensitive(true).build().expect("valid regex"))
-}
-
 /// Spoken commands and filler words. Runs before AI polish.
 pub fn clean(raw: &str, options: &Options) -> String {
+    clean_with(raw, options, &rules::current())
+}
+
+pub(crate) fn clean_with(raw: &str, options: &Options, rules: &Compiled) -> String {
     let mut text = raw.trim().to_string();
     let started_upper = text.chars().find(|c| c.is_alphabetic()).is_some_and(char::is_uppercase);
 
     if options.remove_fillers {
-        static FILLERS: OnceLock<Regex> = OnceLock::new();
-        text = regex(&FILLERS, r"\b(?:um+|uh+|uhm+|erm+|hmm+|mhm)\b[,.]?\s*")
-            .replace_all(&text, "")
-            .into_owned();
+        if let Some(fillers) = &rules.fillers {
+            text = fillers.replace_all(&text, "").into_owned();
+        }
     }
 
     if options.voice_commands {
-        text = apply_scratch_that(&text);
-        static NEW_PARAGRAPH: OnceLock<Regex> = OnceLock::new();
-        static NEW_LINE: OnceLock<Regex> = OnceLock::new();
-        text = regex(&NEW_PARAGRAPH, r"\s*\bnew paragraph\b[,.]?\s*")
-            .replace_all(&text, "\n\n")
-            .into_owned();
-        text = regex(&NEW_LINE, r"\s*\bnew line\b[,.]?\s*")
-            .replace_all(&text, "\n")
-            .into_owned();
+        if let Some(scratch) = &rules.scratch_that {
+            text = apply_scratch_that(&text, scratch);
+        }
+        if let Some(new_paragraph) = &rules.new_paragraph {
+            text = new_paragraph.replace_all(&text, "\n\n").into_owned();
+        }
+        if let Some(new_line) = &rules.new_line {
+            text = new_line.replace_all(&text, "\n").into_owned();
+        }
         text = capitalize_after_newlines(&text);
+        text = emoji::apply(&text, rules);
     }
 
     let mut text = tidy_spaces(&text);
@@ -53,9 +53,7 @@ pub fn clean(raw: &str, options: &Options) -> String {
 }
 
 /// "Send it tomorrow. Scratch that. Send it Friday." → "Send it Friday."
-fn apply_scratch_that(text: &str) -> String {
-    static SCRATCH: OnceLock<Regex> = OnceLock::new();
-    let re = regex(&SCRATCH, r"[,.!?]?\s*\b(?:scratch that|delete that)\b[,.!?]?\s*");
+fn apply_scratch_that(text: &str, re: &Regex) -> String {
     let mut parts = re.split(text);
     let mut result = parts.next().unwrap_or_default().to_string();
     for part in parts {
@@ -125,10 +123,19 @@ pub fn expand_snippet(text: &str, snippets: &[Snippet]) -> Option<String> {
 }
 
 /// Dictionary replacements ("heard" → "written"), whole words only and
-/// case-insensitive. Runs after AI polish so the AI can't undo them.
+/// case-insensitive. Runs after AI polish so the AI can't undo them. The rules
+/// file's corrections for everyone come first, except for words the user has in
+/// their own dictionary.
 pub fn apply_replacements(text: &str, dictionary: &[DictionaryEntry]) -> String {
+    replace_with(text, dictionary, &rules::current())
+}
+
+fn replace_with(text: &str, dictionary: &[DictionaryEntry], rules: &Compiled) -> String {
+    let theirs = |term: &str| {
+        dictionary.iter().any(|e| e.term.trim().eq_ignore_ascii_case(term) || e.replacement.as_deref().is_some_and(|r| r.eq_ignore_ascii_case(term)))
+    };
     let mut out = text.to_string();
-    for entry in dictionary {
+    for entry in rules.corrections.iter().filter(|c| !theirs(&c.term)).chain(dictionary) {
         let Some(replacement) = entry.replacement.as_deref() else { continue };
         let term = entry.term.trim();
         if term.is_empty() {
@@ -185,9 +192,16 @@ mod tests {
     }
 
     #[test]
+    fn spoken_emoji_are_written_as_emoji() {
+        assert_eq!(clean("Um, ship it, rocket emoji.", &opts()), "Ship it 🚀");
+        assert_eq!(clean("Thanks. New line. Heart emoji.", &opts()), "Thanks.\n❤️");
+    }
+
+    #[test]
     fn commands_can_be_disabled() {
         let off = Options::default();
         assert_eq!(clean("um new line", &off), "um new line");
+        assert_eq!(clean("fire emoji", &off), "fire emoji");
     }
 
     #[test]
@@ -205,6 +219,15 @@ mod tests {
         assert_eq!(apply_replacements("Cat and TAURI", &dict), "Kat and Tauri");
         assert_eq!(apply_replacements("I like c++ a lot", &dict), "I like C++ a lot");
         assert_eq!(apply_replacements("$1 cat", &[entry("cat", Some("$0"))]), "$1 $0");
+    }
+
+    #[test]
+    fn corrections_for_everyone_never_override_the_users_words() {
+        let mut rules = rules::builtin();
+        rules.corrections = vec![entry("github", Some("GitHub")), entry("colour", Some("color"))];
+        assert_eq!(replace_with("github colour", &[], &rules), "GitHub color");
+        assert_eq!(replace_with("github colour", &[entry("colour", None)], &rules), "GitHub colour");
+        assert_eq!(replace_with("github colour", &[entry("Github", Some("Git Hub"))], &rules), "Git Hub color");
     }
 
     #[test]

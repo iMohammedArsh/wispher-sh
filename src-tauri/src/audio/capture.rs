@@ -26,6 +26,7 @@ use hams_core::audio::PushRecorder;
 use parking_lot::Mutex;
 
 use crate::error::{AppError, AppResult};
+use crate::platform::SystemTap;
 
 /// How long `start` waits for the microphone to open.
 const START_TIMEOUT: Duration = Duration::from_secs(3);
@@ -60,6 +61,9 @@ enum Request {
 pub struct CpalMic {
     requests: Mutex<Sender<Request>>,
     start_timeout: Duration,
+    sink: Sink,
+    /// Open only while a meeting that records call audio runs.
+    system: Mutex<Option<SystemTap>>,
 }
 
 impl CpalMic {
@@ -71,16 +75,18 @@ impl CpalMic {
     /// returns holds the microphone open until it's dropped.
     fn spawn<S: 'static>(open: fn(Option<&str>, &Sink) -> AppResult<S>, sink: Sink, start_timeout: Duration) -> Self {
         let (tx, rx) = mpsc::channel();
+        let thread_sink = Arc::clone(&sink);
         std::thread::Builder::new()
             .name("hams-audio".into())
-            .spawn(move || audio_thread(rx, sink, open))
+            .spawn(move || audio_thread(rx, thread_sink, open))
             .expect("spawn audio thread");
-        Self { requests: Mutex::new(tx), start_timeout }
+        Self { requests: Mutex::new(tx), start_timeout, sink, system: Mutex::new(None) }
     }
 }
 
 impl MicControl for CpalMic {
     fn start(&self, device: Option<&str>) -> AppResult<()> {
+        drop(self.system.lock().take());
         let (reply, response) = mpsc::channel();
         self.requests
             .lock()
@@ -98,7 +104,20 @@ impl MicControl for CpalMic {
         }
     }
 
+    fn start_system_audio(&self) -> bool {
+        let sink = Arc::clone(&self.sink);
+        let tap = SystemTap::start(move |frames, rate| {
+            if let Some(recorder) = sink.get().and_then(Weak::upgrade) {
+                recorder.push_system(frames, rate);
+            }
+        });
+        let started = tap.is_some();
+        *self.system.lock() = tap;
+        started
+    }
+
     fn stop(&self) {
+        drop(self.system.lock().take());
         let (reply, response) = mpsc::channel();
         if self.requests.lock().send(Request::Stop { reply }).is_ok() {
             let _ = response.recv_timeout(STOP_TIMEOUT);

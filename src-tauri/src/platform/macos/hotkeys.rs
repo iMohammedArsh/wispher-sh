@@ -177,19 +177,22 @@ extern "C" fn tap_callback(_proxy: *mut c_void, event_type: u32, event: CGEventR
         return event;
     }
     let keycode = unsafe { CGEventGetIntegerValueField(event, FIELD_KEYCODE) } as u16;
+    let mut matcher = context.matcher.lock();
     let (key, down) = match event_type {
         KEY_DOWN | KEY_UP => (key_id(keycode), event_type == KEY_DOWN),
         FLAGS_CHANGED => {
-            let Some((modifier, mask)) = modifier(keycode) else { return event };
+            let Some((current, mask)) = modifier(keycode) else { return event };
             let flags = unsafe { CGEventGetFlags(event) };
-            (KeyId::Mod(modifier), flags & mask != 0)
+            let still_down = |m: ModKey| MODIFIER_KEYCODES.iter().filter_map(|&code| modifier(code)).any(|(k, bit)| k == m && flags & bit != 0);
+            if let Some(action) = matcher.sync_held(current, still_down) {
+                let _ = context.actions.send(action);
+            }
+            (KeyId::Mod(current), flags & mask != 0)
         }
         _ => return event,
     };
-    let result = context
-        .matcher
-        .lock()
-        .handle(key, down, context.recording.load(Ordering::Acquire));
+    let result = matcher.handle(key, down, context.recording.load(Ordering::Acquire));
+    drop(matcher);
     if let Some(action) = result.action {
         let _ = context.actions.send(action);
     }
@@ -199,6 +202,8 @@ extern "C" fn tap_callback(_proxy: *mut c_void, event_type: u32, event: CGEventR
         event
     }
 }
+
+const MODIFIER_KEYCODES: [u16; 9] = [55, 54, 56, 60, 58, 61, 59, 62, 63];
 
 fn modifier(keycode: u16) -> Option<(ModKey, u64)> {
     Some(match keycode {

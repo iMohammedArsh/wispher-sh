@@ -25,6 +25,7 @@ use hams_core::error::{AppError, AppResult};
 use hams_core::input::{Binding, HotkeyAction};
 use hams_core::llm::styles::Style;
 use hams_core::llm::{self, LlmClient, Polisher, Task};
+use hams_core::rules;
 use hams_core::settings::{AiProvider, DeliveryMode, SecretCache, SecretStore, Settings, SettingsStore, SpeechEngine};
 use hams_core::store::Store;
 use hams_core::stt::{self, languages, models, Routed, Transcriber};
@@ -884,6 +885,11 @@ impl HamsEngine {
         Ok(())
     }
 
+    /// The version of the writing rules in force (emoji names, voice commands, prompts).
+    pub fn rules_version(&self) -> u64 {
+        rules::version()
+    }
+
     /// JSON `Stats`.
     pub fn stats_json(&self) -> Result<String> {
         json(&self.store.stats()?)
@@ -1062,6 +1068,11 @@ impl HamsEngine {
             app_version: device.app_version,
         };
         let server = account_server(device.test_server.as_deref());
+        // The writing rules come from the same server, signed in or not.
+        rules::load_cached(&store);
+        if !cfg!(test) {
+            runtime.spawn(rules::keep_fresh(server.clone(), Some(Arc::clone(&store))));
+        }
         let account = AccountState::load(Arc::clone(&store), Arc::clone(&secrets), this_device, server)?;
         {
             let host = Arc::clone(&host);

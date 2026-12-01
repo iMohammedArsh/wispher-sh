@@ -20,7 +20,8 @@ const tokens = (text: string) => text.replace(/\r?\n/g, " \n ").split(/[ \t]+/).
 
 /** Compare words without case or surrounding punctuation. */
 export function wordKey(word: string): string {
-  return word.toLocaleLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+  // Emoji count as words, so "fire emoji" → 🔥 shows as a change.
+  return word.toLocaleLowerCase().replace(/^[^\p{L}\p{N}\p{Extended_Pictographic}]+|[^\p{L}\p{N}\p{Extended_Pictographic}]+$/gu, "");
 }
 
 function push(runs: Run[], kind: Run["kind"], word: string) {

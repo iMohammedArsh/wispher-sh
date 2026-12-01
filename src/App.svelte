@@ -57,7 +57,7 @@
   const phase = $derived(app.status.phase);
   const statusText = $derived(
     phase === "recording"
-      ? app.status.kind === "note" ? "Recording a note" : "Listening"
+      ? app.status.kind === "note" ? (app.status.meeting ? "Recording a meeting" : "Recording a note") : "Listening"
       : ["transcribing", "polishing", "delivering"].includes(phase)
         ? "Writing…"
         : phase === "error"

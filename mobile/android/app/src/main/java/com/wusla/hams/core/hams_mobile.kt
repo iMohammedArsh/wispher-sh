@@ -917,6 +917,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_restyle_last(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_rules_version(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_save_settings_json(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_set_api_key(
@@ -1116,6 +1118,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_restyle_last(`ptr`: Long,`style`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_hams_mobile_fn_method_hamsengine_rules_version(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
     external fun uniffi_hams_mobile_fn_method_hamsengine_save_settings_json(`ptr`: Long,`settings`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_set_api_key(`ptr`: Long,`provider`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1458,6 +1462,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_restyle_last() and 0xFFFF) != 57723) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_rules_version() and 0xFFFF) != 1444) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_save_settings_json() and 0xFFFF) != 4549) {
@@ -2621,6 +2628,11 @@ public interface HamsEngineInterface {
     fun `restyleLast`(`style`: kotlin.String): kotlin.String
     
     /**
+     * The version of the writing rules in force (emoji names, voice commands, prompts).
+     */
+    fun `rulesVersion`(): kotlin.ULong
+    
+    /**
      * Blocking (disk). Validate and save the settings object.
      */
     fun `saveSettingsJson`(`settings`: kotlin.String)
@@ -3514,6 +3526,22 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
         it,
         
         FfiConverterString.lower(`style`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The version of the writing rules in force (emoji names, voice commands, prompts).
+     */override fun `rulesVersion`(): kotlin.ULong {
+            return FfiConverterULong.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_rules_version(
+        it,
+        _status)
 }
     }
     )

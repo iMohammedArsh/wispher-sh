@@ -15,6 +15,7 @@ pub use routed::{is_test_address, Routed};
 use std::sync::Arc;
 
 use crate::error::AppResult;
+use crate::rules;
 
 /// Asked repeatedly during a transcription; returning true stops it.
 pub type CancelFn = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -116,35 +117,9 @@ pub fn pick_language_with(scores: &[(&str, f32)], allowed: &[String], recent: Op
     Pick { code: fallback.to_string(), sure: false }
 }
 
-/// Whisper sometimes "hears" these on near-silent audio.
-const HALLUCINATIONS: &[&str] = &[
-    "thank you.",
-    "thank you",
-    "thanks for watching!",
-    "thanks for watching.",
-    "you",
-    "bye.",
-    "subtitles by the amara.org community",
-];
-
-/// Phrases from video subtitles that Whisper invents on silence (often at the
-/// edge of a voice-note chunk). Nobody dictates these, so a segment that is
-/// only one of them is dropped wherever it appears. Short phrases like
-/// "Thank you." are real dictation and only dropped when they're everything.
-const STOCK_PHRASES: &[&str] = &[
-    "thanks for watching",
-    "thank you for watching",
-    "thank you so much for watching",
-    "thanks for watching and see you next time",
-    "please subscribe",
-    "please like and subscribe",
-    "don't forget to like and subscribe",
-    "see you in the next video",
-    "subtitles by the amara.org community",
-];
-
 /// Remove sentences that are only a stock subtitle phrase from a Whisper segment.
 pub fn strip_stock_phrases(segment: &str) -> String {
+    let rules = rules::current();
     let mut out = String::with_capacity(segment.len());
     let mut sentence = String::new();
     let mut chars = segment.chars().peekable();
@@ -152,7 +127,7 @@ pub fn strip_stock_phrases(segment: &str) -> String {
         sentence.push(c);
         let ends = matches!(c, '.' | '!' | '?') && chars.peek().is_none_or(|n| n.is_whitespace());
         if ends || chars.peek().is_none() {
-            if !is_stock_phrase(&sentence) {
+            if !is_stock_phrase(&sentence, &rules.speech.stock_phrases) {
                 out.push_str(&sentence);
             }
             sentence.clear();
@@ -162,17 +137,20 @@ pub fn strip_stock_phrases(segment: &str) -> String {
 }
 
 /// Is this sentence only a stock subtitle phrase?
-fn is_stock_phrase(segment: &str) -> bool {
+///
+/// Phrases from video subtitles that Whisper invents on silence (often at the
+/// edge of a voice-note chunk). Nobody dictates these, so a segment that is
+/// only one of them is dropped wherever it appears. Short phrases like
+/// "Thank you." are real dictation and only dropped when they're everything
+/// (the rules file's hallucinations).
+fn is_stock_phrase(segment: &str, phrases: &[String]) -> bool {
     let normalized = segment
         .trim()
         .trim_matches(|c: char| c.is_ascii_punctuation() || c.is_whitespace())
         .to_lowercase()
         .replace(['!', '.', ','], "");
-    !normalized.is_empty() && STOCK_PHRASES.iter().any(|p| p.replace(['.', ','], "") == normalized)
+    !normalized.is_empty() && phrases.iter().any(|p| p.to_lowercase().replace(['!', '.', ','], "") == normalized)
 }
-
-/// Words Whisper produces when it has only noise to go on.
-const FILLER_WORDS: &[&str] = &["okay", "ok", "thank", "thanks", "you", "yeah", "yes", "bye", "so", "uh", "um", "hmm", "oh", "the"];
 
 /// Is this transcript something Whisper made up from near-silence, not something
 /// said? Two cases:
@@ -197,7 +175,12 @@ pub fn looks_invented(text: &str, quiet: bool) -> bool {
         return true;
     }
     let words: Vec<&String> = sentences.iter().flatten().collect();
-    quiet && words.len() <= 4 && words.iter().all(|w| FILLER_WORDS.contains(&w.as_str()))
+    if !quiet || words.len() > 4 {
+        return false;
+    }
+    // Words Whisper produces when it has only noise to go on.
+    let rules = rules::current();
+    words.iter().all(|w| rules.speech.noise_words.iter().any(|noise| noise.to_lowercase() == **w))
 }
 
 /// Strip whisper.cpp annotations ("[BLANK_AUDIO]", "(music)", "*laughs*") and
@@ -223,7 +206,9 @@ pub fn sanitize(text: &str) -> String {
         }
     }
     let cleaned = out.split_whitespace().collect::<Vec<_>>().join(" ");
-    if HALLUCINATIONS.contains(&cleaned.to_lowercase().as_str()) {
+    // Whisper sometimes "hears" these on near-silent audio.
+    let heard = cleaned.to_lowercase();
+    if rules::current().speech.hallucinations.iter().any(|h| h.to_lowercase() == heard) {
         return String::new();
     }
     cleaned

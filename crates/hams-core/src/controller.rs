@@ -20,6 +20,7 @@ use crate::error::{AppError, AppResult};
 use crate::input::{Binding, HotkeyAction};
 use crate::llm::styles::{self, Style};
 use crate::llm::{self, Polisher, Task};
+use crate::notes::{self, NoteOptions};
 use crate::desktop::{AppTarget, Delivered, Desktop};
 use crate::settings::{DeliveryMode, Settings, SettingsStore};
 use crate::store::{self, NewHistory, Store};
@@ -37,6 +38,8 @@ pub const PREVIEW_WINDOW_SECONDS: u32 = 20;
 /// at a time while the user is still talking, so only the last piece is left to
 /// do when they stop.
 const CHUNK_SECONDS: u32 = 30;
+/// A note's first piece is short, so the first words show up quickly.
+const FIRST_NOTE_CHUNK_SECONDS: u32 = 10;
 const CHUNK_POLL: Duration = Duration::from_millis(1_000);
 /// Preview passes need this much audio before they pick a language, so a
 /// one-word start can't lock the preview into the wrong one.
@@ -64,6 +67,16 @@ pub trait Recorder: Send + Sync {
     fn drain(&self, _min_seconds: u32) -> Option<Captured> {
         None
     }
+    /// Record the mic together with what the computer plays (a call). Returns
+    /// whether the computer's audio is really being recorded; where it can't be,
+    /// this is a plain mic recording.
+    fn start_with_system_audio(&self, device: Option<&str>) -> AppResult<bool> {
+        self.start(device).map(|()| false)
+    }
+    /// The level of the computer's audio, while it is being recorded.
+    fn system_level(&self) -> Option<f32> {
+        None
+    }
 }
 
 /// Where status updates go (the overlay and main window in the real app).
@@ -76,6 +89,8 @@ pub trait Ui: Send + Sync {
     fn partial(&self, _text: &str) {}
     /// Notes mode: the transcript so far, for the Notes screen.
     fn note_progress(&self, _text: &str) {}
+    /// Notes mode: the level of the computer's audio.
+    fn system_level(&self, _level: f32) {}
     /// History, stats or the dictionary changed on disk.
     fn data_changed(&self) {}
 }
@@ -150,6 +165,10 @@ pub struct Status {
     pub app: Option<String>,
     /// Live preview is on for this recording, so the overlay makes room for text.
     pub preview: bool,
+    /// This note is a meeting.
+    pub meeting: bool,
+    /// The computer's audio is being recorded along with the mic.
+    pub system_audio: bool,
 }
 
 // ---- inputs ----------------------------------------------------------------------
@@ -163,8 +182,8 @@ pub enum Input {
     Stop,
     /// Cancel button in the overlay.
     Cancel,
-    /// Start a voice note, or finish the one being recorded.
-    Note,
+    /// Start a note, or finish the one being recorded. `None` starts one like the last.
+    Note(Option<NoteOptions>),
     PasteLast,
     TapExpired(u64),
     Finished(u64),
@@ -179,6 +198,12 @@ pub struct Controller {
 impl Controller {
     /// Must be called from within a Tokio runtime.
     pub fn spawn(deps: Deps) -> Self {
+        // A note cut short by a crash or a quit keeps what was transcribed.
+        match deps.store.recover_note_drafts() {
+            Ok(0) => {}
+            Ok(count) => tracing::info!("Recovered {count} unfinished note(s)"),
+            Err(error) => tracing::error!("Could not recover unfinished notes: {error}"),
+        }
         let (tx, rx) = mpsc::unbounded_channel();
         let actor = Actor { deps, tx: tx.clone(), state: State::Idle, next_session: 1 };
         tokio::spawn(actor.run(rx));
@@ -215,6 +240,16 @@ struct Recording {
     /// once instead of making the final transcription wait for it.
     preview_stop: Arc<AtomicBool>,
     chunks: Option<ChunkTask>,
+    note: Option<NoteRun>,
+}
+
+/// The note being recorded.
+#[derive(Debug, Clone, Copy)]
+struct NoteRun {
+    /// The row it is saved into as it goes; `None` if that couldn't be created.
+    id: Option<i64>,
+    options: NoteOptions,
+    system_audio: bool,
 }
 
 /// The background chunk transcriber of a long recording.
@@ -232,6 +267,10 @@ struct Chunks {
     /// Detected from the first chunk with speech, then used for the rest of
     /// the recording so a long one can't switch languages halfway.
     language: Option<String>,
+    /// How much audio has been taken from the recording.
+    audio_ms: u64,
+    /// A stretch of a note couldn't be transcribed (it is marked in the text).
+    lost: bool,
 }
 
 /// What the chunk task and the live preview share.
@@ -302,6 +341,13 @@ impl Actor {
             }
             Input::Hotkey(HotkeyAction::Pressed(Binding::PasteLast)) | Input::PasteLast => self.paste_last(),
             Input::Hotkey(HotkeyAction::Released(Binding::PasteLast)) => {}
+            // These two act on release: a single key that turns out to be part
+            // of a combination is never released here, so nothing starts.
+            Input::Hotkey(HotkeyAction::Released(Binding::HandsFree)) => self.hands_free().await,
+            Input::Hotkey(HotkeyAction::Released(Binding::Note)) => self.toggle_note(None).await,
+            Input::Hotkey(HotkeyAction::Pressed(Binding::HandsFree | Binding::Note)) => {}
+            // The shortcut recorder in Settings; the app handles these itself.
+            Input::Hotkey(HotkeyAction::Captured(_) | HotkeyAction::CaptureCancelled | HotkeyAction::Probe(_)) => {}
             // Escape never throws away a voice note; only its Discard button does.
             Input::Hotkey(HotkeyAction::Escape) => {
                 if !matches!(&self.state, State::Recording(r) if r.kind == Kind::Note) {
@@ -309,11 +355,7 @@ impl Actor {
                 }
             }
             Input::Cancel => self.cancel(),
-            Input::Note => match &self.state {
-                State::Idle => self.start(Kind::Note, Binding::Dictate, Mode::Locked).await,
-                State::Recording(r) if r.kind == Kind::Note => self.finish(),
-                _ => {}
-            },
+            Input::Note(options) => self.toggle_note(options).await,
             Input::Hotkey(HotkeyAction::Interrupted(binding)) => {
                 if matches!(&self.state, State::Recording(r) if r.binding == binding && r.mode == Mode::Hold) {
                     self.cancel();
@@ -325,7 +367,7 @@ impl Actor {
                 }
             }
             Input::Toggle => match self.state {
-                State::Idle => self.start(Kind::Dictate, Binding::Dictate, Mode::Locked).await,
+                State::Idle => self.start(Kind::Dictate, Binding::Dictate, Mode::Locked, None).await,
                 State::Recording(_) => self.finish(),
                 State::Processing(_) => {}
             },
@@ -342,11 +384,49 @@ impl Actor {
         }
     }
 
+    async fn toggle_note(&mut self, options: Option<NoteOptions>) {
+        match &self.state {
+            State::Idle => {
+                let store = &self.deps.store;
+                let options = match options {
+                    Some(options) => {
+                        if let Err(error) = store.set_json(notes::OPTIONS_KEY, &options) {
+                            tracing::warn!("Could not remember the note options: {error}");
+                        }
+                        options
+                    }
+                    None => store.get_json(notes::OPTIONS_KEY).ok().flatten().unwrap_or_default(),
+                };
+                self.start(Kind::Note, Binding::Dictate, Mode::Locked, Some(options)).await
+            }
+            State::Recording(r) if r.kind == Kind::Note => self.finish(),
+            _ => {}
+        }
+    }
+
+    /// The hands-free key: start a locked dictation, keep a held one, or finish.
+    /// It records as the dictate binding, so that key can finish it too.
+    async fn hands_free(&mut self) {
+        match &mut self.state {
+            State::Idle => self.start(Kind::Dictate, Binding::Dictate, Mode::Locked, None).await,
+            State::Recording(rec) if rec.kind == Kind::Dictate => {
+                if rec.mode == Mode::Locked {
+                    self.finish();
+                } else {
+                    rec.mode = Mode::Locked;
+                    rec.ignore_next_release = true;
+                    self.deps.ui.status(&recording_status(rec));
+                }
+            }
+            _ => {}
+        }
+    }
+
     async fn on_press(&mut self, binding: Binding) {
         let kind = if binding == Binding::Command { Kind::Command } else { Kind::Dictate };
         let finish = match &mut self.state {
             State::Idle => {
-                self.start(kind, binding, Mode::Hold).await;
+                self.start(kind, binding, Mode::Hold, None).await;
                 false
             }
             // The mic is busy with a voice note; shortcuts wait until it's done.
@@ -399,7 +479,7 @@ impl Actor {
         }
     }
 
-    async fn start(&mut self, kind: Kind, binding: Binding, mode: Mode) {
+    async fn start(&mut self, kind: Kind, binding: Binding, mode: Mode, note: Option<NoteOptions>) {
         // Checked before the mic opens: signed out, nothing is recorded.
         if !self.deps.access.signed_in() {
             self.deps.ui.status(&Status { phase: Phase::Error, kind, message: Some(SIGN_IN_FIRST.into()), ..Status::default() });
@@ -412,19 +492,38 @@ impl Actor {
         let recorder = Arc::clone(&self.deps.recorder);
         let device = settings.microphone.clone();
         let pressed_at = Instant::now();
+        let with_system = note.is_some_and(|n| n.system_audio);
 
         let (target, started) = tokio::task::spawn_blocking(move || {
             let target = desktop.frontmost();
-            (target, recorder.start(device.as_deref()))
+            let started = if with_system {
+                recorder.start_with_system_audio(device.as_deref())
+            } else {
+                recorder.start(device.as_deref()).map(|()| false)
+            };
+            (target, started)
         })
         .await
         .unwrap_or_else(|e| (None, Err(AppError::Audio(e.to_string()))));
 
-        if let Err(error) = started {
-            self.deps.ui.status(&Status { phase: Phase::Error, kind, message: Some(error.to_string()), ..Status::default() });
-            self.deps.ui.status(&Status::default());
-            return;
-        }
+        let system_audio = match started {
+            Ok(system_audio) => system_audio,
+            Err(error) => {
+                self.deps.ui.status(&Status { phase: Phase::Error, kind, message: Some(error.to_string()), ..Status::default() });
+                self.deps.ui.status(&Status::default());
+                return;
+            }
+        };
+        let note = note.map(|options| {
+            let sources = if system_audio { "mic+system" } else { "mic" };
+            let id = self
+                .deps
+                .store
+                .start_note(options.meeting, options.project_id, sources)
+                .map_err(|e| tracing::error!("Could not create the note: {e}"))
+                .ok();
+            NoteRun { id, options, system_audio }
+        });
 
         // Escape is only swallowed for dictations; a note leaves the keyboard alone.
         self.deps.recording.store(kind != Kind::Note, Ordering::Release);
@@ -435,6 +534,9 @@ impl Actor {
                 loop {
                     tick.tick().await;
                     ui.level(recorder.level());
+                    if let Some(level) = recorder.system_level() {
+                        ui.system_level(level);
+                    }
                 }
             })
         };
@@ -442,7 +544,9 @@ impl Actor {
         let preview_stop = Arc::new(AtomicBool::new(false));
         let preview = (settings.live_preview && kind == Kind::Dictate)
             .then(|| spawn_preview(&self.deps, &settings, &link, &preview_stop));
-        let chunks = matches!(kind, Kind::Note | Kind::Dictate).then(|| spawn_chunks(&self.deps, &settings, kind, link));
+        let started_at = store::now_ms();
+        let draft = note.and_then(|n| n.id).map(|id| (id, started_at));
+        let chunks = matches!(kind, Kind::Note | Kind::Dictate).then(|| spawn_chunks(&self.deps, &settings, kind, link, draft));
         let session = self.next_session;
         self.next_session += 1;
         let rec = Recording {
@@ -453,11 +557,12 @@ impl Actor {
             pressed_at,
             ignore_next_release: false,
             target,
-            started_at: store::now_ms(),
+            started_at,
             meter,
             preview,
             preview_stop,
             chunks,
+            note,
         };
         self.deps.ui.status(&recording_status(&rec));
         self.state = State::Recording(rec);
@@ -469,6 +574,11 @@ impl Actor {
         self.deps.recording.store(false, Ordering::Release);
         let recorder = Arc::clone(&self.deps.recorder);
         tokio::task::spawn_blocking(move || recorder.cancel());
+        if let Some(id) = rec.note.and_then(|n| n.id) {
+            if let Err(error) = self.deps.store.delete_note(id) {
+                tracing::error!("Could not discard the note: {error}");
+            }
+        }
         self.deps.ui.status(&Status::default());
     }
 
@@ -479,7 +589,7 @@ impl Actor {
         self.deps.recording.store(false, Ordering::Release);
         self.state = State::Processing(rec.session);
         let (deps, tx, session) = (self.deps.clone(), self.tx.clone(), rec.session);
-        let job = Job { kind: rec.kind, locked: rec.mode == Mode::Locked, target: rec.target, started_at: rec.started_at };
+        let job = Job { kind: rec.kind, locked: rec.mode == Mode::Locked, target: rec.target, started_at: rec.started_at, note: rec.note };
         tokio::spawn(async move {
             match (job.kind, chunks) {
                 (Kind::Note, Some(chunks)) => process_note(&deps, job, chunks).await,
@@ -512,8 +622,17 @@ fn recording_status(rec: &Recording) -> Status {
         started_at: rec.started_at,
         app: rec.target.as_ref().map(|t| t.name.clone()),
         preview: rec.preview.is_some(),
+        meeting: rec.note.is_some_and(|n| n.options.meeting),
+        system_audio: rec.note.is_some_and(|n| n.system_audio),
+        message: call_audio_missing(rec.note).then(|| NO_CALL_AUDIO.to_string()),
         ..Status::default()
     }
+}
+
+/// Call audio was asked for and couldn't be started: say so while there's still
+/// time to do something about it.
+fn call_audio_missing(note: Option<NoteRun>) -> bool {
+    note.is_some_and(|n| n.options.system_audio && !n.system_audio)
 }
 
 /// Re-transcribe the last few seconds and show it in the overlay. It's a preview
@@ -583,11 +702,13 @@ fn spawn_preview(deps: &Deps, settings: &Settings, link: &PreviewLink, stop: &Ar
 /// language. Returns the chunks when told to stop, after finishing the one in
 /// flight.
 ///
-/// A voice note cleans each chunk and reports the transcript so far. A dictation
-/// keeps the raw Whisper text, so that "scratch that" and the like still work
-/// across a chunk boundary once the whole text is cleaned in one go.
-fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink) -> ChunkTask {
+/// A voice note cleans each chunk, saves the transcript so far into its row
+/// (`draft`: id and start time) and reports it. A dictation keeps the raw
+/// Whisper text, so that "scratch that" and the like still work across a chunk
+/// boundary once the whole text is cleaned in one go.
+fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink, draft: Option<(i64, i64)>) -> ChunkTask {
     let (recorder, stt, ui) = (Arc::clone(&deps.recorder), Arc::clone(&deps.stt), Arc::clone(&deps.ui));
+    let store = Arc::clone(&deps.store);
     let mut request = stt_request(settings, &deps.store.dictionary().unwrap_or_default());
     let options = text::Options { voice_commands: settings.voice_commands, remove_fillers: settings.remove_fillers };
     let (stop, mut stopped) = tokio::sync::watch::channel(false);
@@ -600,10 +721,12 @@ fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink)
             }
             let (recorder, stt, chunk_request, busy) = (Arc::clone(&recorder), Arc::clone(&stt), request.clone(), Arc::clone(&link.chunk_busy));
             let lock = out.language.is_none();
+            let seconds = if kind == Kind::Note && out.audio_ms == 0 { FIRST_NOTE_CHUNK_SECONDS } else { CHUNK_SECONDS };
             let heard = tokio::task::spawn_blocking(move || {
-                let captured = recorder.drain(CHUNK_SECONDS)?;
+                let captured = recorder.drain(seconds)?;
+                let length = captured.duration_ms;
                 if !captured.has_speech {
-                    return Some((None, Ok(String::new())));
+                    return Some((None, Ok(String::new()), length));
                 }
                 // The live preview steps aside until this chunk is done.
                 let _busy = BusyGuard::new(&busy);
@@ -612,33 +735,46 @@ fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink)
                 if let Some(language) = &language {
                     chunk_request.language = language.clone();
                 }
-                Some((language, stt.transcribe(&captured.samples, &chunk_request)))
+                Some((language, transcribe_twice(stt.as_ref(), &captured.samples, &chunk_request), length))
             })
             .await
             .ok()
             .flatten();
-            let Some((language, heard)) = heard else { continue };
+            let Some((language, heard, length)) = heard else { continue };
+            let at = out.audio_ms;
+            // Even a chunk with no length counts as the first one being taken.
+            out.audio_ms += length.max(1);
             if let Some(language) = language.filter(|l| l != "auto") {
                 tracing::info!("Chunk language: {language}");
                 request.language = language.clone();
                 out.language = Some(language);
             }
-            match heard {
-                Ok(heard) if kind == Kind::Note => {
-                    let text = text::clean(&heard, &options);
-                    if !text.is_empty() {
-                        out.texts.push(text);
-                        ui.note_progress(&out.texts.join("\n\n"));
+            let text = match heard {
+                Ok(heard) if kind == Kind::Note => text::clean(&heard, &options),
+                Ok(heard) => heard.trim().to_string(),
+                Err(error) => {
+                    tracing::warn!("A chunk of the recording couldn't be transcribed: {error}");
+                    if kind != Kind::Note {
+                        continue;
+                    }
+                    out.lost = true;
+                    notes::lost_marker(at, length)
+                }
+            };
+            if text.is_empty() {
+                continue;
+            }
+            out.texts.push(text);
+            if kind == Kind::Note {
+                let so_far = out.texts.join("\n\n");
+                if let Some((id, started_at)) = draft {
+                    if let Err(error) = store.update_note_draft(id, &so_far, store::now_ms() - started_at) {
+                        tracing::error!("Could not save the note so far: {error}");
                     }
                 }
-                Ok(heard) => {
-                    let heard = heard.trim();
-                    if !heard.is_empty() {
-                        out.texts.push(heard.to_string());
-                        *link.done.lock() = out.texts.join(" ");
-                    }
-                }
-                Err(error) => tracing::warn!("A chunk of the recording couldn't be transcribed: {error}"),
+                ui.note_progress(&so_far);
+            } else {
+                *link.done.lock() = out.texts.join(" ");
             }
         }
         out
@@ -646,20 +782,33 @@ fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink)
     ChunkTask { stop, chunks }
 }
 
-/// A short title from the start of the transcript, for notes without an AI summary.
-fn fallback_title(transcript: &str) -> String {
-    let words: Vec<&str> = transcript.split_whitespace().collect();
-    let title = words.iter().take(7).copied().collect::<Vec<_>>().join(" ");
-    let title = title.trim_end_matches(|c: char| c.is_ascii_punctuation());
-    if words.len() > 7 { format!("{title}…") } else { title.to_string() }
+/// A long recording can't be asked for again, so a failed piece gets one more try.
+fn transcribe_twice(stt: &dyn Transcriber, samples: &[f32], request: &SttRequest) -> AppResult<String> {
+    stt.transcribe(samples, request).or_else(|error| {
+        tracing::warn!("Transcription failed, trying once more: {error}");
+        stt.transcribe(samples, request)
+    })
 }
 
+const NO_CALL_AUDIO: &str = "Call audio couldn't start. Only your mic is being recorded.";
+
 async fn process_note(deps: &Deps, job: Job, note: ChunkTask) {
-    let status = |phase: Phase| Status { phase, kind: Kind::Note, locked: true, started_at: job.started_at, ..Status::default() };
+    let run = job.note.unwrap_or(NoteRun { id: None, options: NoteOptions::default(), system_audio: false });
+    let status = |phase: Phase| Status {
+        phase,
+        kind: Kind::Note,
+        locked: true,
+        started_at: job.started_at,
+        meeting: run.options.meeting,
+        system_audio: run.system_audio,
+        ..Status::default()
+    };
+    // How long the recording was, before the time spent finishing it.
+    let duration_ms = (store::now_ms() - job.started_at).max(0);
     deps.ui.status(&status(Phase::Transcribing));
 
     let _ = note.stop.send(true);
-    let Chunks { texts: mut chunks, language } = note.chunks.await.unwrap_or_default();
+    let Chunks { texts: mut chunks, language, audio_ms, mut lost } = note.chunks.await.unwrap_or_default();
     let recorder = Arc::clone(&deps.recorder);
     let rest = match blocking(move || recorder.stop()).await {
         Ok(rest) => rest,
@@ -670,6 +819,11 @@ async fn process_note(deps: &Deps, job: Job, note: ChunkTask) {
     };
     let settings = deps.settings.get();
     let dictionary = deps.store.dictionary().unwrap_or_default();
+    let discard = || {
+        if let Some(id) = run.id {
+            let _ = deps.store.delete_note(id);
+        }
+    };
     if rest.has_speech {
         let mut request = stt_request(&settings, &dictionary);
         request.quiet = rest.quiet;
@@ -677,8 +831,8 @@ async fn process_note(deps: &Deps, job: Job, note: ChunkTask) {
         if let Some(language) = language {
             request.language = language;
         }
-        let (stt, samples) = (Arc::clone(&deps.stt), rest.samples);
-        match blocking(move || stt.transcribe(&samples, &request)).await {
+        let (stt, samples, length) = (Arc::clone(&deps.stt), rest.samples, rest.duration_ms);
+        match blocking(move || transcribe_twice(stt.as_ref(), &samples, &request)).await {
             Ok(heard) => {
                 let options = text::Options { voice_commands: settings.voice_commands, remove_fillers: settings.remove_fillers };
                 let text = text::clean(&heard, &options);
@@ -687,41 +841,61 @@ async fn process_note(deps: &Deps, job: Job, note: ChunkTask) {
                 }
             }
             Err(error) if chunks.is_empty() => {
+                discard();
                 return deps.ui.status(&Status { message: Some(error.to_string()), ..status(Phase::Error) });
             }
-            Err(error) => tracing::warn!("The end of a voice note couldn't be transcribed: {error}"),
+            Err(error) => {
+                tracing::warn!("The end of a voice note couldn't be transcribed: {error}");
+                lost = true;
+                chunks.push(notes::lost_marker(audio_ms, length));
+            }
         }
     }
 
     let transcript = text::apply_replacements(&chunks.join("\n\n"), &dictionary);
     if transcript.trim().is_empty() {
+        discard();
         return deps.ui.status(&Status { message: Some("No speech was heard, so no note was saved.".into()), ..status(Phase::Error) });
     }
     deps.ui.note_progress(&transcript);
+    // The transcript is safe on disk before the AI is asked anything.
+    if let Some(id) = run.id {
+        let _ = deps.store.update_note_draft(id, &transcript, duration_ms);
+    }
 
     let polisher = (deps.polisher)(&settings);
-    let (mut title, mut summary, mut notice) = (String::new(), String::new(), None);
+    let mut summary = notes::Summary::default();
+    let mut notice = lost.then(|| "Part of the recording couldn't be transcribed. It's marked in the note.".to_string());
     if polisher.enabled() && store::word_count(&transcript) >= NOTE_SUMMARY_MIN_WORDS {
         deps.ui.status(&status(Phase::Polishing));
-        let request = llm::Request {
-            task: Task::Summarize { transcript: transcript.clone() },
-            style_prompt: String::new(),
-            vocabulary: text::vocabulary(&dictionary),
-        };
-        match polisher.run(request).await {
-            Ok(text) => (title, summary) = llm::prompts::split_summary(&text),
+        // Only a note the user didn't file gets a project suggested.
+        let projects: Option<Vec<String>> = run
+            .options
+            .project_id
+            .is_none()
+            .then(|| deps.store.projects().unwrap_or_default().into_iter().map(|p| p.name).collect());
+        let vocabulary = text::vocabulary(&dictionary);
+        match notes::summarize(polisher.as_ref(), &transcript, run.options.meeting, projects.as_deref(), &vocabulary).await {
+            Ok(found) => summary = found,
             Err(error) => notice = Some(format!("Saved without a summary ({error}).")),
         }
     }
-    if title.is_empty() {
-        title = fallback_title(&transcript);
+    if summary.title.is_empty() {
+        summary.title = notes::fallback_title(&transcript);
     }
 
-    let duration_ms = (store::now_ms() - job.started_at).max(0);
     let store = Arc::clone(&deps.store);
-    let (saved_title, saved_transcript) = (title.clone(), transcript.clone());
-    match blocking(move || store.add_note(&saved_title, &saved_transcript, &summary, duration_ms)).await {
-        Ok(_) => {
+    let (title, saved_transcript) = (summary.title.clone(), transcript.clone());
+    let saved = blocking(move || {
+        let id = match run.id {
+            Some(id) => id,
+            None => store.start_note(run.options.meeting, run.options.project_id, "mic")?,
+        };
+        store.finish_note(id, &summary.title, &saved_transcript, &summary.body, duration_ms, &summary.project)
+    })
+    .await;
+    match saved {
+        Ok(()) => {
             deps.ui.status(&Status { text: Some(title), message: notice, ..status(Phase::Done) });
             deps.ui.data_changed();
         }
@@ -833,6 +1007,7 @@ struct Job {
     locked: bool,
     target: Option<AppTarget>,
     started_at: i64,
+    note: Option<NoteRun>,
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
@@ -860,7 +1035,7 @@ async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>) {
     let (mut pieces, language) = match chunks {
         Some(task) => {
             let _ = task.stop.send(true);
-            let Chunks { texts, language } = task.chunks.await.unwrap_or_default();
+            let Chunks { texts, language, .. } = task.chunks.await.unwrap_or_default();
             (texts, language)
         }
         None => (Vec::new(), None),
@@ -1074,6 +1249,8 @@ mod tests {
         quiet: Mutex<bool>,
         /// Voice-note chunks still to hand out from `drain`.
         chunks: Mutex<u32>,
+        /// How much audio each `drain` that returned a chunk asked for.
+        asked: Mutex<Vec<u32>>,
         /// `stop` returns the untouched recording too, with a faint voice in it.
         faint_raw: Mutex<bool>,
     }
@@ -1095,10 +1272,11 @@ mod tests {
         fn snapshot(&self) -> Option<Captured> {
             Some(Captured { samples: vec![0.0; 16_000], duration_ms: 1_000, has_speech: *self.speech.lock(), quiet: *self.quiet.lock(), raw: None })
         }
-        fn drain(&self, _: u32) -> Option<Captured> {
+        fn drain(&self, seconds: u32) -> Option<Captured> {
             let mut left = self.chunks.lock();
             (*left > 0).then(|| {
                 *left -= 1;
+                self.asked.lock().push(seconds);
                 Captured { samples: vec![0.0; 16_000], duration_ms: 30_000, has_speech: true, quiet: *self.quiet.lock(), raw: None }
             })
         }
@@ -1306,7 +1484,7 @@ mod tests {
     async fn signed_out_nothing_records_until_someone_signs_in() {
         let h = harness("hello", None);
         h.access.signed_out.store(true, Ordering::SeqCst);
-        for input in [Input::Toggle, Input::Note, Input::Hotkey(HotkeyAction::Pressed(Binding::Command))] {
+        for input in [Input::Toggle, Input::Note(None), Input::Hotkey(HotkeyAction::Pressed(Binding::Command))] {
             h.send(input);
         }
         h.press();
@@ -1484,7 +1662,7 @@ mod tests {
         h.settings.save(settings).unwrap();
         *h.recorder.chunks.lock() = 2;
 
-        h.send(Input::Note);
+        h.send(Input::Note(None));
         tokio::time::sleep(Duration::from_millis(3_500)).await;
         assert_eq!(h.ui.notes.lock().len(), 2, "each chunk reports progress while recording");
 
@@ -1496,7 +1674,7 @@ mod tests {
         assert_eq!(*h.recorder.starts.lock(), 1);
         assert_eq!(*h.recorder.cancels.lock(), 0);
 
-        h.send(Input::Note);
+        h.send(Input::Note(None));
         settle().await;
         assert!(h.delivered().is_empty(), "notes are never pasted");
         let notes = h.store.notes("").unwrap();
@@ -1517,20 +1695,102 @@ mod tests {
         *h.stt.detections.lock() = ["en", "ml", "ml"].map(String::from).into();
         *h.recorder.chunks.lock() = 2;
 
-        h.send(Input::Note);
+        h.send(Input::Note(None));
         tokio::time::sleep(Duration::from_millis(3_500)).await;
-        h.send(Input::Note);
+        h.send(Input::Note(None));
         settle().await;
         assert_eq!(*h.stt.languages.lock(), vec!["en", "en", "en"], "two chunks and the tail, all in English");
         assert_eq!(h.stt.detections.lock().len(), 2, "detected once, from the first chunk");
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_note_is_saved_while_it_records_and_discarding_removes_it() {
+        let h = harness("we agreed to ship the launch on friday", None);
+        *h.recorder.chunks.lock() = 2;
+        h.send(Input::Note(Some(NoteOptions { meeting: true, ..NoteOptions::default() })));
+        tokio::time::sleep(Duration::from_millis(3_500)).await;
+        assert_eq!(*h.recorder.asked.lock(), vec![FIRST_NOTE_CHUNK_SECONDS, CHUNK_SECONDS]);
+        assert!(h.store.notes("").unwrap().is_empty(), "not listed while recording");
+        // What a crash now would leave behind.
+        assert_eq!(h.store.recover_note_drafts().unwrap(), 1);
+        let saved = h.store.notes("").unwrap();
+        assert_eq!((saved[0].kind.as_str(), saved[0].transcript.split("\n\n").count()), ("meeting", 2));
+        h.store.delete_note(saved[0].id).unwrap();
+        h.send(Input::Cancel);
+        settle().await;
+
+        *h.recorder.chunks.lock() = 1;
+        h.send(Input::Note(None));
+        tokio::time::sleep(Duration::from_millis(1_500)).await;
+        h.send(Input::Cancel);
+        settle().await;
+        assert_eq!(h.store.recover_note_drafts().unwrap(), 0, "a discarded note leaves no draft");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_meeting_without_call_audio_says_so_and_still_records() {
+        let h = harness("hello", None);
+        h.send(Input::Note(Some(NoteOptions { meeting: true, system_audio: true, ..NoteOptions::default() })));
+        settle().await;
+        let status = h.ui.statuses.lock().last().cloned().unwrap();
+        assert_eq!((status.phase, status.system_audio), (Phase::Recording, false));
+        assert_eq!(status.message.as_deref(), Some(NO_CALL_AUDIO));
+        h.send(Input::Cancel);
+        settle().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_chunk_that_fails_twice_is_marked_not_dropped() {
+        let h = harness("the rest of it", None);
+        let fail = || Err(AppError::Transcription("server fell over".into()));
+        // The first chunk fails and so does its retry; the second recovers on retry.
+        *h.stt.queue.lock() = [fail(), fail(), fail(), Ok("second part".to_string())].into();
+        *h.recorder.chunks.lock() = 2;
+        h.send(Input::Note(None));
+        tokio::time::sleep(Duration::from_millis(3_500)).await;
+        h.send(Input::Note(None));
+        settle().await;
+        let note = &h.store.notes("").unwrap()[0];
+        assert!(note.transcript.starts_with("[Couldn't transcribe 0:30 of audio at 0:00]"), "{}", note.transcript);
+        assert!(note.transcript.contains("Second part"), "{}", note.transcript);
+        let done = h.ui.statuses.lock().last().cloned().unwrap();
+        assert!(done.message.unwrap().contains("marked"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unfiled_note_gets_a_project_suggested_and_a_filed_one_does_not() {
+        let spoken = "we agreed to ship the launch on friday and the team will write the notes tonight";
+        let h = harness(spoken, Some(Ok("Launch plan\n\n- Ship on Friday\nProject: launch".into())));
+        let mut settings = Settings::default();
+        settings.ai.provider = crate::settings::AiProvider::Gemini;
+        h.settings.save(settings).unwrap();
+        let launch = h.store.add_project("Launch").unwrap();
+
+        // Two chunks and the tail, enough words for a summary.
+        *h.recorder.chunks.lock() = 2;
+        h.send(Input::Note(None));
+        tokio::time::sleep(Duration::from_millis(3_500)).await;
+        h.send(Input::Note(None));
+        settle().await;
+        let note = h.store.notes("").unwrap()[0].clone();
+        assert_eq!((note.suggested_project.as_str(), note.project_id), ("Launch", None), "suggested, never filed by itself");
+        h.store.delete_note(note.id).unwrap();
+
+        *h.recorder.chunks.lock() = 2;
+        h.send(Input::Note(Some(NoteOptions { project_id: Some(launch), ..NoteOptions::default() })));
+        tokio::time::sleep(Duration::from_millis(3_500)).await;
+        h.send(Input::Note(None));
+        settle().await;
+        let note = &h.store.notes("").unwrap()[0];
+        assert_eq!((note.project_id, note.suggested_project.as_str()), (Some(launch), ""));
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn short_note_without_ai_gets_a_title_from_its_words() {
         let h = harness("buy milk eggs and bread on the way home tonight please", None);
-        h.send(Input::Note);
+        h.send(Input::Note(None));
         tokio::time::sleep(Duration::from_millis(500)).await;
-        h.send(Input::Note);
+        h.send(Input::Note(None));
         settle().await;
         let notes = h.store.notes("").unwrap();
         assert_eq!(notes[0].title, "Buy milk eggs and bread on the…");
@@ -1623,6 +1883,40 @@ mod tests {
         settle().await;
         assert_eq!(h.delivered(), vec!["Hands free text".to_string()]);
         assert_eq!(*h.recorder.starts.lock(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_hands_free_key_starts_and_finishes() {
+        let h = harness("hands free text", None);
+        h.send(Input::Hotkey(HotkeyAction::Pressed(Binding::HandsFree)));
+        h.send(Input::Hotkey(HotkeyAction::Released(Binding::HandsFree)));
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert!(h.delivered().is_empty());
+        assert!(h.ui.statuses.lock().iter().any(|s| s.locked));
+        h.send(Input::Hotkey(HotkeyAction::Pressed(Binding::HandsFree)));
+        h.send(Input::Hotkey(HotkeyAction::Released(Binding::HandsFree)));
+        settle().await;
+        assert_eq!(h.delivered(), vec!["Hands free text".to_string()]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_hands_free_key_used_in_a_combination_starts_nothing() {
+        let h = harness("nothing", None);
+        h.send(Input::Hotkey(HotkeyAction::Pressed(Binding::HandsFree)));
+        h.send(Input::Hotkey(HotkeyAction::Interrupted(Binding::HandsFree)));
+        settle().await;
+        assert_eq!(*h.recorder.starts.lock(), 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_note_key_starts_and_finishes_a_note() {
+        let h = harness("buy milk eggs and bread", None);
+        h.send(Input::Hotkey(HotkeyAction::Released(Binding::Note)));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        h.send(Input::Hotkey(HotkeyAction::Released(Binding::Note)));
+        settle().await;
+        assert_eq!(h.store.notes("").unwrap().len(), 1);
+        assert!(h.delivered().is_empty());
     }
 
     #[tokio::test(start_paused = true)]

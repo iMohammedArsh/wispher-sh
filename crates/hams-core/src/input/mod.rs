@@ -14,6 +14,10 @@ pub enum Binding {
     Dictate,
     Command,
     PasteLast,
+    /// Start a hands-free dictation, or finish it.
+    HandsFree,
+    /// Start a note, or finish it.
+    Note,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,6 +29,12 @@ pub enum HotkeyAction {
     /// Another key was pressed while a modifier-only shortcut (e.g. Fn) was held:
     /// the user was typing a key combination, not dictating.
     Interrupted(Binding),
+    /// The shortcut recorder in Settings read this shortcut.
+    Captured(Shortcut),
+    /// Escape closed the shortcut recorder.
+    CaptureCancelled,
+    /// "Try your key": the dictation shortcut went down or up, without recording.
+    Probe(bool),
 }
 
 /// A physical key, as reported by the platform layer.

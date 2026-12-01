@@ -10,6 +10,8 @@ const idle: Status = {
   text: null,
   app: null,
   preview: false,
+  meeting: false,
+  system_audio: false,
 };
 
 export type Route = "home" | "history" | "notes" | "dictionary" | "snippets" | "styles" | "settings";

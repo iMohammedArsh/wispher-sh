@@ -3,6 +3,7 @@
 //! through [`dsp::prepare`] to become a [`Captured`].
 
 pub mod dsp;
+pub mod mix;
 pub mod push;
 
 pub use push::PushRecorder;

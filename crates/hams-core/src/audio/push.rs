@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 
+use super::mix::Mixer;
 use super::{dsp, Captured, RawAudio};
 use crate::controller::{Recorder, PREVIEW_WINDOW_SECONDS};
 use crate::error::AppResult;
@@ -29,6 +30,11 @@ pub trait MicControl: Send + Sync {
     /// picked, by name; platforms that can't choose one (phones) ignore it.
     /// Errors (no permission, busy mic) are shown to the user.
     fn start(&self, device: Option<&str>) -> AppResult<()>;
+    /// Also capture what the computer plays, delivered through
+    /// [`PushRecorder::push_system`] until `stop`. False where it can't be done.
+    fn start_system_audio(&self) -> bool {
+        false
+    }
     /// Stop capturing. Frames pushed after this are ignored.
     fn stop(&self);
 }
@@ -40,6 +46,9 @@ pub struct PushRecorder {
     level: AtomicU32,
     capturing: AtomicBool,
     tail: Duration,
+    /// Set while the computer's audio is recorded too.
+    mixer: Mutex<Option<Mixer>>,
+    system_level: AtomicU32,
 }
 
 impl PushRecorder {
@@ -51,6 +60,8 @@ impl PushRecorder {
             level: AtomicU32::new(0),
             capturing: AtomicBool::new(false),
             tail: TAIL,
+            mixer: Mutex::new(None),
+            system_level: AtomicU32::new(0),
         }
     }
 
@@ -70,14 +81,28 @@ impl PushRecorder {
         if samples.len() >= rate as usize * MAX_SECONDS {
             return;
         }
-        let start = samples.len();
-        samples.extend_from_slice(frames);
-        let level = dsp::meter_level(&samples[start..]);
+        match self.mixer.lock().as_mut() {
+            Some(mixer) => samples.extend(mixer.mix(frames, rate)),
+            None => samples.extend_from_slice(frames),
+        }
+        // The meter is the microphone's own, whatever else is mixed in.
+        let level = dsp::meter_level(frames);
         drop(samples);
         // Fast attack, slower release, so the meter looks alive but not jittery.
         let previous = f32::from_bits(self.level.load(Ordering::Relaxed));
         let smoothed = if level > previous { level } else { previous * 0.8 + level * 0.2 };
         self.level.store(smoothed.to_bits(), Ordering::Relaxed);
+    }
+
+    /// Mono frames of what the computer plays, from the platform's capture thread.
+    pub fn push_system(&self, frames: &[f32], rate: u32) {
+        if frames.is_empty() || !self.capturing.load(Ordering::Acquire) {
+            return;
+        }
+        if let Some(mixer) = self.mixer.lock().as_mut() {
+            mixer.push_other(frames, rate);
+            self.system_level.store(dsp::meter_level(frames).to_bits(), Ordering::Relaxed);
+        }
     }
 
     /// 16-bit PCM convenience for platforms that capture `short`s.
@@ -97,12 +122,29 @@ impl PushRecorder {
         self.capturing.store(false, Ordering::Release);
         self.mic.stop();
         self.level.store(0, Ordering::Relaxed);
+        *self.mixer.lock() = None;
+        self.system_level.store(0, Ordering::Relaxed);
         std::mem::take(&mut *self.samples.lock())
     }
 }
 
 impl Recorder for PushRecorder {
+    fn start_with_system_audio(&self, device: Option<&str>) -> AppResult<bool> {
+        self.start(device)?;
+        *self.mixer.lock() = Some(Mixer::new());
+        let started = self.mic.start_system_audio();
+        if !started {
+            *self.mixer.lock() = None;
+        }
+        Ok(started)
+    }
+
+    fn system_level(&self) -> Option<f32> {
+        self.mixer.lock().is_some().then(|| f32::from_bits(self.system_level.load(Ordering::Relaxed)))
+    }
+
     fn start(&self, device: Option<&str>) -> AppResult<()> {
+        *self.mixer.lock() = None;
         self.samples.lock().clear();
         self.capturing.store(true, Ordering::Release);
         if let Err(error) = self.mic.start(device) {
@@ -158,8 +200,13 @@ mod tests {
         fail: AtomicBool,
         /// The microphone each start asked for.
         devices: Mutex<Vec<Option<String>>>,
+        /// Whether the computer's audio can be captured.
+        call_audio: AtomicBool,
     }
     impl MicControl for FakeMic {
+        fn start_system_audio(&self) -> bool {
+            self.call_audio.load(Ordering::SeqCst)
+        }
         fn start(&self, device: Option<&str>) -> AppResult<()> {
             self.devices.lock().push(device.map(str::to_string));
             if self.fail.load(Ordering::SeqCst) {
@@ -238,6 +285,37 @@ mod tests {
         recorder.push(&tone(1.0, 16_000), 16_000);
         let captured = recorder.stop().unwrap();
         assert!((1_900..=2_100).contains(&captured.duration_ms), "{}", captured.duration_ms);
+    }
+
+    #[test]
+    fn call_audio_is_mixed_into_the_recording_only_when_asked() {
+        let (mic, recorder) = recorder();
+        mic.call_audio.store(true, Ordering::SeqCst);
+        // An ordinary dictation ignores it.
+        recorder.start(None).unwrap();
+        recorder.push_system(&tone(1.0, 16_000), 16_000);
+        recorder.push(&[0.0; 1_600], 16_000);
+        assert!(recorder.system_level().is_none());
+        assert!(recorder.samples.lock().iter().all(|&s| s == 0.0));
+        recorder.cancel();
+
+        assert!(recorder.start_with_system_audio(None).unwrap());
+        recorder.push(&[0.0; 160], 16_000); // the mic's rate is known
+        recorder.push_system(&tone(0.2, 16_000), 16_000);
+        recorder.push(&[0.0; 1_600], 16_000);
+        assert!(recorder.system_level().unwrap() > 0.0);
+        assert_eq!(recorder.level(), 0.0, "the meter is the mic's own");
+        assert!(recorder.samples.lock().iter().any(|&s| s.abs() > 0.2));
+        recorder.cancel();
+        assert!(recorder.system_level().is_none());
+    }
+
+    #[test]
+    fn a_computer_that_cannot_capture_call_audio_records_the_mic() {
+        let (mic, recorder) = recorder();
+        assert!(!recorder.start_with_system_audio(None).unwrap());
+        assert_eq!(mic.open.load(Ordering::SeqCst), 1);
+        assert!(recorder.system_level().is_none());
     }
 
     #[test]

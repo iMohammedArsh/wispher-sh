@@ -40,6 +40,8 @@ app="src-tauri/target/release/bundle/macos/Hams.app"
 [[ -d "$app" ]] || { echo "Build output not found at $app" >&2; exit 1; }
 codesign -d --entitlements - "$app" 2>&1 | grep -q com.apple.security.device.audio-input \
   || { echo "$app was signed without the microphone entitlement (src-tauri/Entitlements.plist)" >&2; exit 1; }
+grep -q NSAudioCaptureUsageDescription "$app/Contents/Info.plist" \
+  || { echo "$app lacks NSAudioCaptureUsageDescription (src-tauri/Info.plist): call audio would be silent" >&2; exit 1; }
 
 echo "==> Quitting the running Hams…"
 osascript -e 'tell application id "com.wusla.hams" to quit' >/dev/null 2>&1 || true

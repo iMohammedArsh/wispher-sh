@@ -67,6 +67,32 @@
   ]);
   const stepsDone = $derived(steps.filter((s) => s.done).length);
 
+  // People who had the old three-key default hear about the one-key one, once.
+  const TIP = "hams-one-key-tip";
+  let tipSeen = $state(readTip());
+  function readTip() {
+    try {
+      return localStorage.getItem(TIP) === "1";
+    } catch {
+      return false;
+    }
+  }
+  const oneKeyTip = $derived(!tipSeen && app.platform === "macos" && settings?.dictate_shortcut === "Meta+Shift+Space");
+  function dismissTip() {
+    tipSeen = true;
+    try {
+      localStorage.setItem(TIP, "1");
+    } catch {
+      // Private window: the tip just comes back next time.
+    }
+  }
+  async function useRightOption() {
+    if (await app.save({ dictate_shortcut: "RightAlt" })) {
+      dismissTip();
+      app.notify("Hold Right ⌥ to talk. Press it twice for hands-free.");
+    }
+  }
+
   async function recheckPermissions() {
     await api.requestAccessibility().catch(() => {});
     setTimeout(() => void app.refreshPermissions(), 1500);
@@ -89,6 +115,14 @@
       <p class="hint">Hold <kbd>{key(settings.dictate_shortcut)}</kbd> anywhere to talk</p>
     {/if}
   </header>
+
+  {#if oneKeyTip}
+    <div class="notice tip">
+      <span class="grow">Try one key instead of three: hold <kbd>Right ⌥</kbd> to talk, and press it twice for hands-free.</span>
+      <button onclick={useRightOption}>Use Right ⌥</button>
+      <button class="ghost" onclick={dismissTip}>Keep {key(settings?.dictate_shortcut)}</button>
+    </div>
+  {/if}
 
   {#if app.needsRestart}
     <div class="notice bad">
@@ -123,7 +157,7 @@
     {#if recording || busy}
       <div class="lead-head">
         <h2>
-          {#if recording}<span class="live-dot"></span>{app.status.kind === "note" ? "Recording a note" : app.status.kind === "command" ? "Listening for an instruction" : "Listening"}
+          {#if recording}<span class="live-dot"></span>{app.status.kind === "note" ? (app.status.meeting ? "Recording a meeting" : "Recording a note") : app.status.kind === "command" ? "Listening for an instruction" : "Listening"}
           {:else}<span class="spinner"></span>Writing it down{/if}
         </h2>
         {#if recording}<span class="num muted">{elapsed}</span>{:else if app.status.app}<span class="muted">into {app.status.app}</span>{/if}
@@ -239,6 +273,7 @@
 </div>
 
 <style>
+  .notice.tip { border-color: var(--border); background: var(--surface); color: var(--text); }
   .hint { color: var(--muted); font-size: 13px; padding-top: 4px; white-space: nowrap; }
   .hint kbd { margin: 0 2px; }
 

@@ -138,7 +138,7 @@ export const STEP_TEXT = {
 
 /** Keys are written as lists so each one is drawn as a key cap. */
 export const COMMANDS: { kind: string; keys?: string[]; prefix?: string; say?: string; does: string; group?: boolean }[] = [
-  { kind: "Press", prefix: "Hold", keys: ["⌘", "⇧", "Space"], does: "Dictate while held" },
+  { kind: "Press", prefix: "Hold", keys: ["Right ⌥"], does: "Dictate while held" },
   { kind: "Press", say: "Tap it twice", does: "Hands-free until you tap again" },
   { kind: "Press", keys: ["Esc"], does: "Cancel, nothing is pasted" },
   { kind: "Press", keys: ["⌘", "⌥", "⇧", "V"], does: "Paste the last one again" },
@@ -146,6 +146,7 @@ export const COMMANDS: { kind: string; keys?: string[]; prefix?: string; say?: s
   { kind: "Say", say: "“scratch that”", does: "Drops the last sentence" },
   { kind: "Say", say: "“new line”", does: "Starts a new line" },
   { kind: "Say", say: "“new paragraph”", does: "Leaves a blank line" },
+  { kind: "Say", say: "“fire emoji”", does: "Writes 🔥" },
   { kind: "Say", say: "A snippet’s name", does: "Inserts your saved text", group: true },
 ];
 

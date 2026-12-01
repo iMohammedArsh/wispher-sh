@@ -78,6 +78,33 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX notes_created ON notes(created_at DESC);
     "#,
+    // v3: projects, meeting notes saved while they are recorded, full-text search
+    r#"
+    CREATE TABLE projects (
+        id         INTEGER PRIMARY KEY,
+        name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        created_at INTEGER NOT NULL
+    );
+
+    ALTER TABLE notes ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
+    ALTER TABLE notes ADD COLUMN kind TEXT NOT NULL DEFAULT 'voice';
+    ALTER TABLE notes ADD COLUMN status TEXT NOT NULL DEFAULT 'done';
+    ALTER TABLE notes ADD COLUMN suggested_project TEXT NOT NULL DEFAULT '';
+    ALTER TABLE notes ADD COLUMN audio_sources TEXT NOT NULL DEFAULT 'mic';
+
+    CREATE VIRTUAL TABLE notes_fts USING fts5(title, transcript, summary, content='notes', content_rowid='id');
+    CREATE TRIGGER notes_ai AFTER INSERT ON notes BEGIN
+        INSERT INTO notes_fts(rowid, title, transcript, summary) VALUES (new.id, new.title, new.transcript, new.summary);
+    END;
+    CREATE TRIGGER notes_ad AFTER DELETE ON notes BEGIN
+        INSERT INTO notes_fts(notes_fts, rowid, title, transcript, summary) VALUES ('delete', old.id, old.title, old.transcript, old.summary);
+    END;
+    CREATE TRIGGER notes_au AFTER UPDATE OF title, transcript, summary ON notes BEGIN
+        INSERT INTO notes_fts(notes_fts, rowid, title, transcript, summary) VALUES ('delete', old.id, old.title, old.transcript, old.summary);
+        INSERT INTO notes_fts(rowid, title, transcript, summary) VALUES (new.id, new.title, new.transcript, new.summary);
+    END;
+    INSERT INTO notes_fts(notes_fts) VALUES ('rebuild');
+    "#,
 ];
 
 pub fn now_ms() -> i64 {
@@ -171,6 +198,22 @@ pub struct Note {
     /// Markdown-ish bullets from the AI, or empty when AI is off.
     pub summary: String,
     pub words: i64,
+    pub project_id: Option<i64>,
+    /// "voice" or "meeting".
+    pub kind: String,
+    /// The project the AI suggested, waiting for the user to accept it.
+    pub suggested_project: String,
+    /// "mic", or "mic+system" when the computer's audio was recorded too.
+    pub audio_sources: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct Project {
+    pub id: i64,
+    pub name: String,
+    /// How many notes are filed under it.
+    pub notes: i64,
 }
 
 pub struct Store {
@@ -528,17 +571,33 @@ impl Store {
         Ok(conn.last_insert_rowid())
     }
 
-    /// Newest first; `query` filters on title, transcript and summary.
+    /// Newest first; `query` searches title, transcript and summary. A note
+    /// still being recorded isn't listed.
     pub fn notes(&self, query: &str) -> AppResult<Vec<Note>> {
+        let fts_query = fts_prefix_query(query);
+        if fts_query.is_empty() {
+            self.note_rows("WHERE n.status = 'done' ORDER BY n.created_at DESC LIMIT 500", [])
+        } else {
+            self.note_rows(
+                "JOIN notes_fts f ON n.id = f.rowid WHERE notes_fts MATCH ?1 AND n.status = 'done' ORDER BY n.created_at DESC LIMIT 500",
+                [fts_query],
+            )
+        }
+    }
+
+    pub fn note(&self, id: i64) -> AppResult<Option<Note>> {
+        Ok(self.note_rows("WHERE n.id = ?1", [id])?.pop())
+    }
+
+    fn note_rows(&self, tail: &str, args: impl rusqlite::Params) -> AppResult<Vec<Note>> {
         let conn = self.conn.lock();
-        let pattern = format!("%{}%", query.trim().replace(['%', '_'], ""));
-        let mut stmt = conn.prepare(
-            "SELECT id, created_at, duration_ms, title, transcript, summary, words FROM notes
-             WHERE ?1 = '%%' OR title LIKE ?1 OR transcript LIKE ?1 OR summary LIKE ?1
-             ORDER BY created_at DESC LIMIT 500",
-        )?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT n.id, n.created_at, n.duration_ms, n.title, n.transcript, n.summary, n.words,
+                    n.project_id, n.kind, n.suggested_project, n.audio_sources
+             FROM notes n {tail}"
+        ))?;
         let rows = stmt
-            .query_map([pattern], |r| {
+            .query_map(args, |r| {
                 Ok(Note {
                     id: r.get(0)?,
                     created_at: r.get(1)?,
@@ -547,10 +606,125 @@ impl Store {
                     transcript: r.get(4)?,
                     summary: r.get(5)?,
                     words: r.get(6)?,
+                    project_id: r.get(7)?,
+                    kind: r.get(8)?,
+                    suggested_project: r.get(9)?,
+                    audio_sources: r.get(10)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
+    }
+
+    /// Create the row a recording is saved into as it goes.
+    pub fn start_note(&self, meeting: bool, project_id: Option<i64>, audio_sources: &str) -> AppResult<i64> {
+        let conn = self.conn.lock();
+        // A project that no longer exists would break the foreign key.
+        conn.execute(
+            "INSERT INTO notes(created_at, transcript, kind, status, project_id, audio_sources)
+             VALUES (?1, '', ?2, 'recording', (SELECT id FROM projects WHERE id = ?3), ?4)",
+            params![now_ms(), if meeting { "meeting" } else { "voice" }, project_id, audio_sources],
+        )?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    /// The transcript so far of a recording in progress.
+    pub fn update_note_draft(&self, id: i64, transcript: &str, duration_ms: i64) -> AppResult<()> {
+        self.conn.lock().execute(
+            "UPDATE notes SET transcript = ?2, words = ?3, duration_ms = ?4 WHERE id = ?1 AND status = 'recording'",
+            params![id, transcript, word_count(transcript), duration_ms],
+        )?;
+        Ok(())
+    }
+
+    pub fn finish_note(&self, id: i64, title: &str, transcript: &str, summary: &str, duration_ms: i64, suggested_project: &str) -> AppResult<()> {
+        let changed = self.conn.lock().execute(
+            "UPDATE notes SET title = ?2, transcript = ?3, summary = ?4, words = ?5, duration_ms = ?6,
+                    suggested_project = ?7, status = 'done' WHERE id = ?1",
+            params![id, title, transcript, summary, word_count(transcript), duration_ms, suggested_project],
+        )?;
+        if changed == 0 {
+            return Err(crate::error::AppError::Other("the note's row is gone".into()));
+        }
+        Ok(())
+    }
+
+    /// Recordings cut short by a crash or a quit: keep what was transcribed.
+    pub fn recover_note_drafts(&self) -> AppResult<usize> {
+        let drafts = self.note_rows("WHERE n.status = 'recording'", [])?;
+        let mut recovered = 0;
+        for note in drafts {
+            if note.transcript.trim().is_empty() {
+                self.delete_note(note.id)?;
+                continue;
+            }
+            let title = format!("Recovered: {}", crate::notes::fallback_title(&note.transcript));
+            self.conn.lock().execute("UPDATE notes SET status = 'done', title = ?2 WHERE id = ?1", params![note.id, title])?;
+            recovered += 1;
+        }
+        Ok(recovered)
+    }
+
+    pub fn set_note_summary(&self, id: i64, title: &str, summary: &str, suggested_project: &str) -> AppResult<()> {
+        self.conn.lock().execute(
+            "UPDATE notes SET title = ?2, summary = ?3, suggested_project = ?4 WHERE id = ?1",
+            params![id, title, summary, suggested_project],
+        )?;
+        Ok(())
+    }
+
+    /// File a note (or unfile it with `None`). Either way the suggestion is answered.
+    pub fn set_note_project(&self, id: i64, project_id: Option<i64>) -> AppResult<()> {
+        self.conn.lock().execute(
+            "UPDATE notes SET project_id = ?2, suggested_project = '' WHERE id = ?1",
+            params![id, project_id],
+        )?;
+        Ok(())
+    }
+
+    // ---- projects ------------------------------------------------------------
+
+    /// By name.
+    pub fn projects(&self) -> AppResult<Vec<Project>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT p.id, p.name, COUNT(n.id) FROM projects p
+             LEFT JOIN notes n ON n.project_id = p.id AND n.status = 'done'
+             GROUP BY p.id ORDER BY p.name COLLATE NOCASE",
+        )?;
+        let rows = stmt
+            .query_map([], |r| Ok(Project { id: r.get(0)?, name: r.get(1)?, notes: r.get(2)? }))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    /// The project's id. A name that already exists (ignoring case) is reused.
+    pub fn add_project(&self, name: &str) -> AppResult<i64> {
+        let name = project_name(name)?;
+        let conn = self.conn.lock();
+        conn.execute("INSERT OR IGNORE INTO projects(name, created_at) VALUES (?1, ?2)", params![name, now_ms()])?;
+        Ok(conn.query_row("SELECT id FROM projects WHERE name = ?1", [name], |r| r.get(0))?)
+    }
+
+    pub fn rename_project(&self, id: i64, name: &str) -> AppResult<()> {
+        let name = project_name(name)?;
+        let conn = self.conn.lock();
+        let taken: Option<i64> = conn
+            .query_row("SELECT id FROM projects WHERE name = ?1 AND id <> ?2", params![name, id], |r| r.get(0))
+            .optional()?;
+        if taken.is_some() {
+            return Err(crate::error::AppError::Other(format!("There's already a project called {name}.")));
+        }
+        conn.execute("UPDATE projects SET name = ?2 WHERE id = ?1", params![id, name])?;
+        Ok(())
+    }
+
+    /// Its notes are kept, unfiled.
+    pub fn delete_project(&self, id: i64) -> AppResult<()> {
+        let conn = self.conn.lock();
+        conn.execute("UPDATE notes SET project_id = NULL WHERE project_id = ?1", [id])?;
+        conn.execute("DELETE FROM projects WHERE id = ?1", [id])?;
+        Ok(())
     }
 
     pub fn rename_note(&self, id: i64, title: &str) -> AppResult<()> {
@@ -562,6 +736,14 @@ impl Store {
         self.conn.lock().execute("DELETE FROM notes WHERE id = ?1", [id])?;
         Ok(())
     }
+}
+
+fn project_name(name: &str) -> AppResult<&str> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 60 {
+        return Err(crate::error::AppError::Other("A project needs a name of up to 60 characters.".into()));
+    }
+    Ok(name)
 }
 
 /// Turn free text into a safe FTS5 query: each word quoted, with a prefix wildcard.
@@ -698,6 +880,49 @@ mod tests {
         assert_eq!(store.notes("standup").unwrap()[0].title, "Daily standup");
         store.delete_note(id).unwrap();
         assert_eq!(store.notes("").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn older_notes_gain_the_new_columns_and_are_searchable() {
+        let conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..2] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.execute_batch("INSERT INTO notes(created_at, title, transcript) VALUES (1, 'Old', 'from before projects'); PRAGMA user_version = 2;").unwrap();
+        let store = Store::init(conn).unwrap();
+        let note = &store.notes("projects").unwrap()[0];
+        assert_eq!((note.title.as_str(), note.kind.as_str(), note.project_id), ("Old", "voice", None));
+    }
+
+    #[test]
+    fn projects_hold_notes_and_deleting_one_keeps_them() {
+        let store = Store::open_in_memory().unwrap();
+        let launch = store.add_project(" Launch ").unwrap();
+        assert_eq!(store.add_project("launch").unwrap(), launch, "the same project");
+        store.add_project("Hiring").unwrap();
+        assert!(store.rename_project(launch, "hiring").is_err());
+        assert!(store.add_project("  ").is_err());
+
+        let id = store.add_note("Sync", "we talked", "", 1_000).unwrap();
+        store.set_note_project(id, Some(launch)).unwrap();
+        let projects = store.projects().unwrap();
+        assert_eq!(projects.iter().map(|p| (p.name.as_str(), p.notes)).collect::<Vec<_>>(), [("Hiring", 0), ("Launch", 1)]);
+
+        store.delete_project(launch).unwrap();
+        assert_eq!(store.note(id).unwrap().unwrap().project_id, None);
+    }
+
+    #[test]
+    fn a_recording_cut_short_is_recovered() {
+        let store = Store::open_in_memory().unwrap();
+        let kept = store.start_note(true, Some(999), "mic").unwrap();
+        store.update_note_draft(kept, "we agreed to ship", 30_000).unwrap();
+        store.start_note(false, None, "mic").unwrap(); // nothing was said yet
+        assert!(store.notes("").unwrap().is_empty(), "drafts aren't listed");
+        assert_eq!(store.recover_note_drafts().unwrap(), 1);
+        let notes = store.notes("ship").unwrap();
+        assert_eq!(notes.len(), 1);
+        assert_eq!((notes[0].title.as_str(), notes[0].kind.as_str()), ("Recovered: we agreed to ship", "meeting"));
     }
 
     #[test]

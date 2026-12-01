@@ -408,13 +408,15 @@ pub fn meter_level(frame: &[f32]) -> f32 {
 }
 
 /// Notes mode: once `buffer` holds at least `min_seconds`, remove and return
-/// its front, cut at the quietest moment of the last 3 seconds so no word is
-/// split between chunks.
+/// its front, cut at the quietest moment near the end so no word is split
+/// between chunks. When transcription has fallen behind, the chunk is still
+/// about `min_seconds` long rather than everything that piled up.
 pub fn take_chunk(buffer: &mut Vec<f32>, rate: u32, min_seconds: u32) -> Option<Vec<f32>> {
     if buffer.len() < rate as usize * min_seconds as usize {
         return None;
     }
-    let cut = quiet_split(buffer, rate, rate as usize * 3);
+    let end = buffer.len().min(rate as usize * (min_seconds as usize + 3));
+    let cut = quiet_split(&buffer[..end], rate, rate as usize * 3);
     Some(buffer.drain(..cut).collect())
 }
 
@@ -667,6 +669,15 @@ mod tests {
         let speech = 16_000..16_000 + burst.len();
         let lost = rms_db(&audio[speech.clone()]) - rms_db(&gated[speech]);
         assert!(lost < 3.0, "the gate took {lost:.1} dB off the speech");
+    }
+
+    #[test]
+    fn a_backlog_is_still_taken_in_chunks() {
+        let rate = 1_000;
+        let mut buffer = tone(rate, 200.0, 100.0, 0.4);
+        let chunk = take_chunk(&mut buffer, rate, 30).unwrap();
+        assert!((30_000..=33_000).contains(&chunk.len()), "{}", chunk.len());
+        assert_eq!(chunk.len() + buffer.len(), 200_000);
     }
 
     #[test]

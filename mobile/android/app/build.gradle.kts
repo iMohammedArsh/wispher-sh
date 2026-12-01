@@ -23,8 +23,8 @@ android {
         applicationId = "com.wusla.hams"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.0.6"
+        versionCode = 8
+        versionName = "0.0.7"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

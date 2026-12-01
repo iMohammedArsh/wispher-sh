@@ -1,21 +1,41 @@
 <script lang="ts">
-  import { api, errorText, on, type Note } from "../lib/ipc";
+  // Notes and meeting notes, filed under projects. The engine saves a recording
+  // as it goes; this screen starts it, shows it arriving and organises the result.
+  import { api, errorText, on, type Note, type Project } from "../lib/ipc";
   import { app } from "../lib/state.svelte";
   import { clockTime, dayLabel, duration, groupedNumber, lengthLabel } from "../lib/format";
+  import { noteMarkdown, parseSummary } from "../lib/summary";
   import Icon from "../components/Icon.svelte";
   import ConfirmButton from "../components/ConfirmButton.svelte";
 
-  let notes = $state<Note[]>([]);
+  const NEW = "new";
+  const UNFILED = "unfiled";
+
+  let notes = $state.raw<Note[]>([]);
+  let projects = $state.raw<Project[]>([]);
   let query = $state("");
+  /** Which notes are listed: all, unfiled, or one project's. */
+  let filter = $state<number | typeof UNFILED | null>(null);
   let selectedId = $state<number | null>(null);
   let live = $state("");
   let loaded = $state(false);
   let now = $state(Date.now());
 
+  // The start controls, remembered by the engine between notes.
+  let startProject = $state<string>("");
+  let newName = $state("");
+  let callAudio = $state(true);
+  let callAudioAvailable = $state(false);
+
+  let renaming = $state<string | null>(null);
+  let summarizing = $state<number | null>(null);
+  let micLevel = $state(0);
+  let callLevel = $state(0);
+
   async function load() {
     try {
-      notes = await api.notes(query);
-      if (selectedId === null || !notes.some((n) => n.id === selectedId)) selectedId = notes[0]?.id ?? null;
+      [notes, projects] = await Promise.all([api.notes(query), api.projects()]);
+      if (typeof filter === "number" && !projects.some((p) => p.id === filter)) filter = null;
     } catch (error) {
       app.notify(errorText(error), "error");
     } finally {
@@ -31,11 +51,27 @@
   });
 
   $effect(() => {
-    const off = on<string>("note-progress", (text) => (live = text));
+    api
+      .noteOptions()
+      .then((o) => {
+        startProject = o.project_id === null ? "" : String(o.project_id);
+        // A first-time user has never turned it off.
+        callAudio = o.meeting ? o.system_audio : true;
+      })
+      .catch(() => {});
+    api.systemAudioAvailable().then((v) => (callAudioAvailable = v)).catch(() => {});
+  });
+
+  $effect(() => {
+    const subscriptions = [
+      on<string>("note-progress", (text) => (live = text)),
+      on<number>("level", (level) => (micLevel = level)),
+      on<number>("system-level", (level) => (callLevel = level)),
+    ];
     const tick = setInterval(() => (now = Date.now()), 500);
     return () => {
       clearInterval(tick);
-      void off.then((f) => f());
+      subscriptions.forEach((s) => void s.then((off) => off()));
     };
   });
 
@@ -44,63 +80,88 @@
   const noteError = $derived(status.kind === "note" && status.phase === "error" ? status.message : null);
   const recordingNote = $derived(noteActive && status.phase === "recording");
   const dictating = $derived(status.kind !== "note" && status.phase !== "idle" && status.phase !== "done" && status.phase !== "error");
-  const selected = $derived(notes.find((n) => n.id === selectedId) ?? null);
+  const shown = $derived(
+    notes.filter((n) => filter === null || (filter === UNFILED ? n.project_id === null : n.project_id === filter)),
+  );
+  const selected = $derived(shown.find((n) => n.id === selectedId) ?? shown[0] ?? null);
+  const filtered = $derived(projects.find((p) => p.id === filter) ?? null);
   const totalMs = $derived(notes.reduce((a, n) => a + n.duration_ms, 0));
+  const unfiled = $derived(notes.filter((n) => n.project_id === null).length);
+  const aiOff = $derived(app.settings?.ai.provider === "off");
+  const projectName = (id: number | null) => projects.find((p) => p.id === id)?.name ?? "";
+
+  // Looking at a project, a new note goes into it.
+  $effect(() => {
+    if (typeof filter === "number") startProject = String(filter);
+  });
 
   // When a note finishes, jump to it.
   let wasActive = false;
   $effect(() => {
     if (wasActive && !noteActive) {
       selectedId = null;
+      filter = null;
       live = "";
+      micLevel = callLevel = 0;
       void load();
     }
     wasActive = noteActive;
   });
 
-  function start() {
+  async function start(meeting: boolean) {
     live = "";
-    void app.run(api.noteToggle);
+    await app.run(async () => {
+      let project: number | null = startProject && startProject !== NEW ? Number(startProject) : null;
+      if (startProject === NEW && newName.trim()) {
+        project = await api.projectAdd(newName);
+        startProject = String(project);
+        newName = "";
+      }
+      await api.noteToggle({ project_id: project, meeting, system_audio: meeting && callAudio && callAudioAvailable });
+    });
   }
 
-  type Block = { kind: "point" | "heading" | "text"; text: string };
-  function summaryBlocks(summary: string): Block[] {
-    return summary
-      .split("\n")
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .map((line): Block => {
-        if (/^[-•*]\s+/.test(line)) return { kind: "point", text: line.replace(/^[-•*]\s+/, "") };
-        if (/^action items:?$/i.test(line)) return { kind: "heading", text: "Action items" };
-        return { kind: "text", text: line };
-      });
-  }
-
-  function groups(blocks: Block[]): { heading: string | null; items: Block[] }[] {
-    const out: { heading: string | null; items: Block[] }[] = [{ heading: null, items: [] }];
-    for (const b of blocks) {
-      if (b.kind === "heading") out.push({ heading: b.text, items: [] });
-      else out[out.length - 1].items.push(b);
-    }
-    return out.filter((g) => g.items.length);
-  }
-
-  function fullText(note: Note): string {
-    return [note.title, note.summary, note.transcript].filter((t) => t.trim()).join("\n\n");
+  async function change(action: () => Promise<unknown>, success?: string) {
+    await app.run(action, success);
+    await load();
   }
 
   async function rename(note: Note, title: string) {
     const clean = title.trim();
-    if (!clean || clean === note.title) return;
-    await app.run(() => api.noteRename(note.id, clean));
-    await load();
+    if (clean && clean !== note.title) await change(() => api.noteRename(note.id, clean));
   }
 
-  async function remove(note: Note) {
-    await app.run(() => api.noteDelete(note.id), "Note deleted");
-    selectedId = null;
-    await load();
+  async function fileUnder(note: Note, value: string) {
+    if (value === NEW) {
+      renaming = null;
+      newFor = note.id;
+      return;
+    }
+    await change(() => api.noteSetProject(note.id, value ? Number(value) : null));
   }
+
+  /** The note a new project name is being typed for. */
+  let newFor = $state<number | null>(null);
+  let newForName = $state("");
+  async function createFor(note: Note, name: string) {
+    if (!name.trim()) return;
+    await change(async () => api.noteSetProject(note.id, await api.projectAdd(name)), "Filed");
+    newFor = null;
+    newForName = "";
+  }
+
+  async function renameProject(project: Project) {
+    if (renaming?.trim() && renaming.trim() !== project.name) await change(() => api.projectRename(project.id, renaming!));
+    renaming = null;
+  }
+
+  async function summarize(note: Note) {
+    summarizing = note.id;
+    await change(() => api.noteSummarize(note.id), "Summary written");
+    summarizing = null;
+  }
+
+  const meta = (note: Note) => `${dayLabel(note.created_at)}, ${clockTime(note.created_at)} · ${lengthLabel(note.duration_ms)}`;
 </script>
 
 <div class="page wide">
@@ -108,18 +169,45 @@
     <div>
       <h1>Notes</h1>
       <p class="sub">
-        {#if notes.length}{notes.length} {notes.length === 1 ? "note" : "notes"} · {lengthLabel(totalMs)} recorded{:else}Lectures, meetings and thinking out loud, transcribed on this Mac{/if}
+        {#if notes.length}{notes.length} {notes.length === 1 ? "note" : "notes"} · {lengthLabel(totalMs)} recorded{:else}Meetings, lectures and thinking out loud, transcribed as you go{/if}
       </p>
     </div>
-    <div class="actions">
-      {#if recordingNote}
+    {#if recordingNote}
+      <div class="actions">
         <ConfirmButton onconfirm={() => app.run(api.cancel, "Note discarded")} confirm="Discard the recording?">Discard</ConfirmButton>
-        <button class="primary" onclick={() => app.run(api.noteToggle)}><Icon name="check" />Finish note</button>
-      {:else}
-        <button class="primary" onclick={start} disabled={dictating || noteActive}><Icon name="mic" />New voice note</button>
-      {/if}
-    </div>
+        <button class="primary" onclick={() => app.run(() => api.noteToggle())}><Icon name="check" />Finish {status.meeting ? "meeting" : "note"}</button>
+      </div>
+    {/if}
   </header>
+
+  {#if !noteActive}
+    <div class="panel start">
+      <label class="project">
+        <span class="small muted">Project</span>
+        <select bind:value={startProject}>
+          <option value="">No project</option>
+          {#each projects as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+          <option value={NEW}>New project…</option>
+        </select>
+      </label>
+      {#if startProject === NEW}
+        <input class="new-name" type="text" placeholder="Project name" aria-label="New project name" bind:value={newName} />
+      {/if}
+      {#if callAudioAvailable}
+        <label class="call" title="Records what your Mac plays, so the other people on a call are in the meeting note">
+          <input class="switch" type="checkbox" bind:checked={callAudio} />
+          <span>Include call audio in meetings</span>
+        </label>
+      {/if}
+      <span class="grow"></span>
+      <button onclick={() => start(false)} disabled={dictating}><Icon name="mic" />Voice note</button>
+      <button class="primary" onclick={() => start(true)} disabled={dictating}><Icon name="mic" />Start meeting</button>
+    </div>
+  {/if}
+
+  {#if !noteActive && callAudioAvailable && callAudio}
+    <p class="small muted">Tell people before you record them. With speakers instead of headphones, your mic also hears the call, which is fine for the transcript.</p>
+  {/if}
 
   {#if noteError}
     <div class="notice bad"><span class="grow">{noteError}</span></div>
@@ -127,27 +215,56 @@
 
   <div class="layout">
     <aside class="list" aria-label="Your notes">
+      {#if projects.length}
+        <ul class="filters" aria-label="Projects">
+          <li><button class:selected={filter === null} aria-pressed={filter === null} onclick={() => (filter = null)}><span>All notes</span><span class="num muted">{notes.length}</span></button></li>
+          {#each projects as p (p.id)}
+            <li><button class:selected={filter === p.id} aria-pressed={filter === p.id} onclick={() => ((filter = p.id), (renaming = null))}><span class="name">{p.name}</span><span class="num muted">{p.notes}</span></button></li>
+          {/each}
+          <li><button class:selected={filter === UNFILED} aria-pressed={filter === UNFILED} onclick={() => (filter = UNFILED)}><span>Unfiled</span><span class="num muted">{unfiled}</span></button></li>
+        </ul>
+        {#if filtered}
+          <div class="manage">
+            {#if renaming !== null}
+              <input
+                type="text"
+                aria-label="Project name"
+                bind:value={renaming}
+                onkeydown={(e) => (e.key === "Enter" ? renameProject(filtered) : e.key === "Escape" && (renaming = null))}
+              />
+              <button class="small" onclick={() => renameProject(filtered)}>Save</button>
+            {:else}
+              <button class="ghost small" onclick={() => (renaming = filtered.name)}>Rename</button>
+              <ConfirmButton small ghost confirm="Delete? Its notes are kept." onconfirm={() => change(() => api.projectDelete(filtered.id), "Project deleted")}>Delete project</ConfirmButton>
+            {/if}
+          </div>
+        {/if}
+      {/if}
+
       <label class="search">
         <Icon name="search" size={14} />
         <input type="search" placeholder="Search notes" bind:value={query} aria-label="Search notes" />
       </label>
-      {#if loaded && notes.length === 0}
-        <p class="empty small">{query ? "No note matches that search." : "Notes you record appear here."}</p>
+      {#if loaded && shown.length === 0 && !noteActive}
+        <p class="empty small">{query ? "No note matches that search." : filter !== null ? "No notes here yet." : "Notes you record appear here."}</p>
       {:else}
-        <ul>
+        <ul class="items">
           {#if noteActive}
             <li>
-              <button class="selected live-row" aria-current="true">
+              <button class="selected row-item" aria-current="true">
                 <span class="name"><span class="live-dot"></span>{recordingNote ? "Recording" : "Finishing…"}</span>
                 <span class="small muted num">Now{recordingNote ? ` · ${duration(now - status.started_at)}` : ""}</span>
               </button>
             </li>
           {/if}
-          {#each notes as note (note.id)}
+          {#each shown as note (note.id)}
             <li>
-              <button class:selected={note.id === selectedId && !noteActive} onclick={() => (selectedId = note.id)}>
+              <button class="row-item" class:selected={note.id === selected?.id && !noteActive} onclick={() => (selectedId = note.id)}>
                 <span class="name">{note.title || "Untitled note"}</span>
-                <span class="small muted num">{dayLabel(note.created_at)} · {lengthLabel(note.duration_ms)}</span>
+                <span class="small muted num">
+                  {dayLabel(note.created_at)} · {lengthLabel(note.duration_ms)}{note.kind === "meeting" ? " · Meeting" : ""}
+                </span>
+                {#if note.project_id !== null && filter === null}<span class="pill">{projectName(note.project_id)}</span>{/if}
               </button>
             </li>
           {/each}
@@ -160,69 +277,117 @@
         <div class="live-head">
           {#if recordingNote}
             <span class="live-dot"></span>
-            <h2>Recording</h2>
+            <h2>{status.meeting ? "Recording the meeting" : "Recording"}</h2>
             <span class="num muted clock">{duration(now - status.started_at)}</span>
           {:else}
             <h2>{status.phase === "polishing" ? "Writing the summary…" : "Finishing the transcript…"}</h2>
           {/if}
         </div>
-        <p class="muted small">Hams transcribes every 30 seconds while you talk, so a long recording is ready moments after you finish. Nothing leaves this Mac{app.settings?.ai.provider !== "off" ? " until the summary, which sends only the text" : ""}.</p>
-          <div class="transcript live-text">
-            {#if live}
-              {#each live.split("\n\n") as paragraph}<p>{paragraph}</p>{/each}
-            {:else}
-              <p class="muted">The first words appear about 30 seconds in.</p>
+        {#if recordingNote}
+          <div class="meters" aria-hidden="true">
+            <span class="small muted">Your mic</span>
+            <span class="meter"><span style:width="{Math.min(100, micLevel * 100)}%"></span></span>
+            {#if status.system_audio}
+              <span class="small muted">Call audio</span>
+              <span class="meter"><span style:width="{Math.min(100, callLevel * 100)}%"></span></span>
             {/if}
           </div>
+        {/if}
+        {#if status.message && recordingNote}
+          <div class="notice bad"><span class="grow">{status.message}</span><button class="small" onclick={() => api.openPermissionSettings("system_audio")}>Open System Settings</button></div>
+        {/if}
+        <p class="muted small">
+          Saved as you go: if Hams closes, what's here is kept.{aiOff ? "" : " When you finish, only the text is sent for the summary."}
+        </p>
+        <div class="transcript live-text">
+          {#if live}
+            {#each live.split("\n\n") as paragraph}<p>{paragraph}</p>{/each}
+          {:else}
+            <p class="muted">The first words appear after about 10 seconds of talking.</p>
+          {/if}
+        </div>
       {:else if selected}
+        {@const note = selected}
         <input
           class="title-input"
           type="text"
-          value={selected.title}
+          value={note.title}
           placeholder="Untitled note"
           aria-label="Note title"
-          onchange={(e) => rename(selected, e.currentTarget.value)}
+          onchange={(e) => rename(note, e.currentTarget.value)}
           onkeydown={(e) => e.key === "Enter" && e.currentTarget.blur()}
         />
         <div class="meta">
-          <span class="small muted num">{dayLabel(selected.created_at)}, {clockTime(selected.created_at)} · {lengthLabel(selected.duration_ms)} · {groupedNumber(selected.words)} words</span>
+          <span class="small muted num">{meta(note)} · {groupedNumber(note.words)} words{note.audio_sources === "mic+system" ? " · with call audio" : ""}</span>
           <div class="row">
-            {#if selected.summary}
-              <button class="small" onclick={() => app.run(() => api.copy(selected.summary), "Summary copied")}><Icon name="copy" size={14} />Copy summary</button>
+            {#if newFor === note.id}
+              <input
+                class="new-name"
+                type="text"
+                placeholder="Project name"
+                aria-label="New project name"
+                bind:value={newForName}
+                onkeydown={(e) => (e.key === "Enter" ? createFor(note, newForName) : e.key === "Escape" && (newFor = null))}
+              />
+              <button class="small" onclick={() => createFor(note, newForName)}>Add</button>
+              <button class="ghost small" onclick={() => (newFor = null)}>Cancel</button>
+            {:else}
+              <select aria-label="Project" value={note.project_id === null ? "" : String(note.project_id)} onchange={(e) => fileUnder(note, e.currentTarget.value)}>
+                <option value="">No project</option>
+                {#each projects as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+                <option value={NEW}>New project…</option>
+              </select>
             {/if}
-            <button class="small" onclick={() => app.run(() => api.copy(fullText(selected)), "Note copied")}><Icon name="copy" size={14} />Copy all</button>
-            <ConfirmButton small ghost label="Delete note" confirm="Delete this note?" onconfirm={() => remove(selected)}><Icon name="trash" size={14} /></ConfirmButton>
           </div>
         </div>
 
-        {#if selected.summary}
-          <section aria-label="Key points">
-          <h3 class="label">Key points</h3>
-          <div class="summary">
-            {#each groups(summaryBlocks(selected.summary)) as group}
-              {#if group.heading}<h3>{group.heading}</h3>{/if}
+        {#if note.suggested_project && note.project_id === null}
+          {@const known = projects.find((p) => p.name === note.suggested_project)}
+          <div class="suggest">
+            <span class="grow">{known ? "File under" : "Create the project"} <strong>{note.suggested_project}</strong>{known ? "?" : " and file this there?"}</span>
+            <button class="small primary" onclick={() => createFor(note, note.suggested_project)}>Yes</button>
+            <button class="small ghost" onclick={() => change(() => api.noteSetProject(note.id, null))}>No</button>
+          </div>
+        {/if}
+
+        <div class="row tools">
+          {#if note.summary}
+            <button class="small" onclick={() => app.run(() => api.copy(note.summary), "Summary copied")}><Icon name="copy" size={14} />Copy summary</button>
+          {/if}
+          <button class="small" onclick={() => app.run(() => api.copy(noteMarkdown(note, meta(note))), "Copied as Markdown")}><Icon name="copy" size={14} />Copy as Markdown</button>
+          {#if !aiOff}
+            <button class="small" disabled={summarizing !== null} onclick={() => summarize(note)}>
+              <Icon name="rewrite" size={14} />{summarizing === note.id ? "Writing…" : note.summary ? "Rewrite summary" : "Write summary"}
+            </button>
+          {/if}
+          <span class="grow"></span>
+          <ConfirmButton small ghost label="Delete note" confirm="Delete this note?" onconfirm={() => change(() => api.noteDelete(note.id), "Note deleted")}><Icon name="trash" size={14} /></ConfirmButton>
+        </div>
+
+        {#if note.summary}
+          <section class="summary" aria-label="Summary">
+            {#each parseSummary(note.summary) as part}
+              <h3 class="label">{part.heading ?? "Key points"}</h3>
               <ul>
-                {#each group.items as item}<li class:plain={item.kind === "text"}>{item.text}</li>{/each}
+                {#each part.items as item}<li class:plain={!item.point}>{item.text}</li>{/each}
               </ul>
             {/each}
-          </div>
           </section>
-        {:else if app.settings?.ai.provider === "off"}
-          <p class="small muted">Turn on an AI provider in Settings to get a title and key points with each note.</p>
+        {:else if aiOff}
+          <p class="small muted">Turn on an AI provider to get a title, key points, decisions and action items. <button class="ghost small" onclick={() => app.openSettings("ai")}>Open AI settings</button></p>
         {/if}
 
         <section aria-label="Transcript">
           <h3 class="label">Transcript</h3>
           <div class="transcript">
-            {#each selected.transcript.split("\n\n") as paragraph}<p>{paragraph}</p>{/each}
+            {#each note.transcript.split("\n\n") as paragraph}<p>{paragraph}</p>{/each}
           </div>
         </section>
       {:else if loaded}
         <div class="first">
-          <h2>Record your first note</h2>
-          <p class="muted">Start a note for a lecture, a meeting or a walk-and-talk. It can run for as long as you like. When you finish, Hams saves the full transcript and, with AI on, a title and the key points.</p>
-          <button class="primary" onclick={start} disabled={dictating}><Icon name="mic" />New voice note</button>
-          <p class="small muted">You can also start one from the Hams menu in the menu bar.</p>
+          <h2>{notes.length ? "Nothing here yet" : "Record your first meeting"}</h2>
+          <p class="muted">Pick a project, then start. Hams saves the transcript while you talk. When you finish, with AI on, you also get the decisions, action items and open questions.</p>
+          <p class="small muted">You can also start a note from the Hams menu in the menu bar, or with a key set in Settings → Shortcuts.</p>
         </div>
       {/if}
     </article>
@@ -231,19 +396,29 @@
 
 <style>
   .wide { max-width: 1040px; }
+  .start { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; }
+  .project { display: flex; align-items: center; gap: 8px; }
+  .start select, .meta select { width: auto; max-width: 220px; }
+  .new-name { max-width: 200px; }
+  .call { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+
   .layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 28px; align-items: start; }
   .list { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 0; }
   .search { position: relative; display: block; color: var(--muted); }
   .search :global(.icon) { position: absolute; left: 10px; top: 10px; }
   .search input { padding-left: 30px; }
   .list ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-  .list button {
+  .filters button { width: 100%; height: 28px; justify-content: space-between; border: none; background: transparent; font-weight: 400; }
+  .filters button.selected { background: var(--active); font-weight: 500; }
+  .filters button:hover:not(.selected), .row-item:hover:not(.selected) { background: var(--raised); }
+  .filters .name { width: auto; min-width: 0; }
+  .manage { display: flex; gap: 6px; align-items: center; }
+  .row-item {
     width: 100%; height: auto; padding: 8px 10px; border: none; background: transparent;
     flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
   }
-  .list button:hover:not(.selected) { background: var(--raised); }
-  .list button.selected { background: var(--active); }
-  .live-row .name { display: flex; align-items: center; gap: 8px; }
+  .row-item.selected { background: var(--active); }
+  .row-item .name { display: flex; align-items: center; gap: 8px; }
   .name { font-weight: 500; font-size: 14px; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .detail { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
@@ -253,16 +428,21 @@
   }
   .title-input:hover { border-color: var(--border); }
   .meta { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-  .summary h3 { margin: 12px 0 6px; }
+  .suggest { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); font-size: 13px; }
+  .tools { flex-wrap: wrap; }
+  .summary { max-width: 68ch; padding-bottom: 16px; border-bottom: 1px solid var(--rule); user-select: text; }
+  .summary h3 { margin-top: 14px; }
   .summary h3:first-child { margin-top: 0; }
   .summary ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; }
   .summary li.plain { list-style: none; margin-left: -18px; }
   .summary li::marker { color: var(--muted); }
-  .summary { max-width: 68ch; padding-bottom: 4px; border-bottom: 1px solid var(--rule); padding-bottom: 16px; }
   .label { font-size: 13px; color: var(--muted); font-weight: 500; margin-bottom: 8px; }
   .transcript { display: flex; flex-direction: column; gap: 12px; line-height: 1.6; max-width: 68ch; user-select: text; }
   .live-head { display: flex; align-items: center; gap: 10px; }
   .clock { font-size: 16px; }
+  .meters { display: grid; grid-template-columns: auto minmax(0, 220px); gap: 6px 12px; align-items: center; }
+  .meter { height: 6px; border-radius: 999px; background: var(--active); overflow: hidden; }
+  .meter span { display: block; height: 100%; background: var(--live); transition: width 80ms linear; }
   .live-text { padding: 16px 18px; border-radius: var(--radius-card); background: var(--raised); min-height: 120px; }
   .first { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 24px; border: 1px dashed var(--control); border-radius: var(--radius-card); }
   .first p { max-width: 56ch; }

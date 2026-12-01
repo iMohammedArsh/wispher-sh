@@ -4,6 +4,7 @@
 
 mod hotkeys;
 mod microphone;
+mod system_audio;
 
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
@@ -18,6 +19,7 @@ use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWork
 
 pub use hotkeys::{hotkey_mode, start_hotkeys};
 pub use microphone::{microphone_status, request_microphone};
+pub use system_audio::{system_audio_supported, SystemTap};
 
 use super::AppTarget;
 use crate::error::{AppError, AppResult};
@@ -114,6 +116,8 @@ pub fn open_permission_settings(kind: &str) {
     let anchor = match kind {
         "microphone" => "Privacy_Microphone",
         "input_monitoring" => "Privacy_ListenEvent",
+        // "Screen & System Audio Recording" holds the system-audio-only list.
+        "system_audio" => "Privacy_ScreenCapture",
         _ => "Privacy_Accessibility",
     };
     let url = format!("x-apple.systempreferences:com.apple.preference.security?{anchor}");

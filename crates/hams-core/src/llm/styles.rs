@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::rules;
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -42,14 +44,18 @@ impl Style {
         }
     }
 
-    pub fn default_prompt(self) -> &'static str {
+    /// The built-in prompt, from the rules file.
+    pub fn default_prompt(self) -> String {
+        let rules = rules::current();
+        let prompts = &rules.styles.prompts;
         match self {
-            Style::Default => "Clear, natural writing.",
-            Style::Messaging => "Casual chat message. Keep it short and conversational, sentence case, no sign-off. Omit the final period of a single-sentence message.",
-            Style::Email => "Professional email tone with proper paragraphs. Do not invent a greeting or sign-off that wasn't spoken.",
-            Style::Code => "Developer context. Preserve code identifiers, file names, CLI commands and symbols exactly; spoken symbols like 'dash dash' or 'dot' become characters when clearly part of code. Minimal punctuation changes.",
-            Style::Docs => "Well-structured document prose with complete sentences and paragraphs.",
+            Style::Default => &prompts.default,
+            Style::Messaging => &prompts.messaging,
+            Style::Email => &prompts.email,
+            Style::Code => &prompts.code,
+            Style::Docs => &prompts.docs,
         }
+        .clone()
     }
 
     /// Code editors and terminals get raw text by default: AI rewrites there
@@ -133,8 +139,8 @@ pub fn configure(style: Style, overrides: &BTreeMap<Style, StyleOverride>) -> Re
         .and_then(|o| o.prompt.as_deref())
         .map(str::trim)
         .filter(|p| !p.is_empty())
-        .unwrap_or(style.default_prompt())
-        .to_string();
+        .map(str::to_string)
+        .unwrap_or_else(|| style.default_prompt());
     let polish = edit.and_then(|o| o.polish).unwrap_or(style.polish_by_default());
     Resolved { style, prompt, polish }
 }
@@ -142,19 +148,16 @@ pub fn configure(style: Style, overrides: &BTreeMap<Style, StyleOverride>) -> Re
 /// Best-guess style from a macOS bundle id or Windows exe name.
 pub fn detect(app_id: &str, app_name: &str) -> Style {
     let haystack = format!("{} {}", app_id, app_name).to_lowercase();
-    let has = |needles: &[&str]| needles.iter().any(|n| haystack.contains(n));
-    if has(&[
-        "slack", "discord", "whatsapp", "telegram", "messages", "ichat", "signal", "teams", "messenger", "wechat", "line.exe", "skype",
-    ]) {
+    let has = |needles: &[String]| needles.iter().any(|n| haystack.contains(&n.to_lowercase()));
+    let rules = rules::current();
+    let apps = &rules.styles.apps;
+    if has(&apps.messaging) {
         Style::Messaging
-    } else if has(&["mail", "outlook", "spark", "airmail", "superhuman", "thunderbird", "mimestream"]) {
+    } else if has(&apps.email) {
         Style::Email
-    } else if has(&[
-        "vscode", "code.exe", "visual studio", "cursor", "dev.zed", "xcode", "jetbrains", "intellij", "pycharm", "webstorm", "terminal",
-        "iterm", "warp", "ghostty", "alacritty", "kitty", "wezterm", "windowsterminal", "powershell", "cmd.exe", "sublime", "nvim",
-    ]) {
+    } else if has(&apps.code) {
         Style::Code
-    } else if has(&["pages", "microsoft word", "winword", "notion", "obsidian", "bear", "craft", "docs", "textedit", "notes", "ulysses"]) {
+    } else if has(&apps.docs) {
         Style::Docs
     } else {
         Style::Default

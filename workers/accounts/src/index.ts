@@ -1,6 +1,7 @@
 import type { Env } from "./env.ts";
 import { fail, HttpError, json, now, WEB_ORIGIN } from "./http.ts";
 import { deleteMe, deleteSession, getMe, getSession, patchMe, putEmailPrefs, signOut } from "./me.ts";
+import { getRules } from "./rules.ts";
 import { emailStart, emailVerify, google } from "./signin.ts";
 import { unsubscribe } from "./unsubscribe.ts";
 import { IDLE_LIMIT } from "./users.ts";
@@ -12,6 +13,7 @@ const ROUTES: Record<string, Handler> = {
   "POST /v1/auth/email/verify": emailVerify,
   "POST /v1/auth/google": google,
   "POST /v1/auth/signout": signOut,
+  "GET /v1/rules": getRules,
   "GET /v1/me": getMe,
   "GET /v1/session": getSession,
   "PATCH /v1/me": patchMe,

@@ -70,6 +70,9 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
         private set
     var stats by mutableStateOf<Stats?>(null)
         private set
+    /** Version of the writing rules in force; the engine fetches newer ones by itself. */
+    var rulesVersion by mutableStateOf(0L)
+        private set
     /** Every language Whisper can write (loaded once). */
     var languages by mutableStateOf<List<Lang>>(emptyList())
         private set
@@ -101,6 +104,7 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
             io { Parse.snippets(snippetsJson()) }.onSuccess { snippets = it }
             io { Parse.models(modelsJson()) }.onSuccess { models = it }
             io { Parse.stats(statsJson()) }.onSuccess { stats = it }
+            io { rulesVersion().toLong() }.onSuccess { rulesVersion = it }
             if (styles.isEmpty()) io { Parse.styles(stylesJson()) }.onSuccess { styles = it }
             if (languages.isEmpty()) io { Parse.languages(languagesJson()) }.onSuccess { languages = it }
             refreshSetup()

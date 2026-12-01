@@ -133,6 +133,10 @@ pub struct Settings {
     pub command_shortcut: String,
     /// Empty disables it.
     pub paste_last_shortcut: String,
+    /// A key that starts and stops hands-free dictation. Empty disables it.
+    pub hands_free_shortcut: String,
+    /// A key that starts and finishes a note. Empty disables it.
+    pub note_shortcut: String,
     /// Tap the dictate shortcut twice quickly to keep recording hands-free.
     pub double_tap_lock: bool,
     /// None = system default input.
@@ -168,9 +172,12 @@ impl Default for Settings {
     fn default() -> Self {
         let mac = cfg!(target_os = "macos");
         Self {
-            dictate_shortcut: if mac { "Meta+Shift+Space" } else { "Ctrl+Shift+Space" }.into(),
+            // One key on a Mac. Not on Windows, where AltGr reports Ctrl with Right Alt.
+            dictate_shortcut: if mac { "RightAlt" } else { "Ctrl+Shift+Space" }.into(),
             command_shortcut: if mac { "Ctrl+Shift+Space" } else { "Ctrl+Alt+Space" }.into(),
             paste_last_shortcut: if mac { "Meta+Alt+Shift+V" } else { "Ctrl+Alt+Shift+V" }.into(),
+            hands_free_shortcut: String::new(),
+            note_shortcut: String::new(),
             double_tap_lock: true,
             microphone: None,
             language: "auto".into(),
@@ -194,18 +201,64 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// (label, shortcut text, whether it may be left empty), in priority order.
+    fn shortcuts(&self) -> [(&'static str, &str, bool); 5] {
+        [
+            ("Dictation", &self.dictate_shortcut, false),
+            ("Command mode", &self.command_shortcut, false),
+            ("Paste last", &self.paste_last_shortcut, true),
+            ("Hands-free", &self.hands_free_shortcut, true),
+            ("Note", &self.note_shortcut, true),
+        ]
+    }
+
+    fn validate_shortcuts(&self) -> AppResult<()> {
+        let mut taken: Vec<(&str, Shortcut)> = Vec::new();
+        for (label, text, optional) in self.shortcuts() {
+            if optional && text.trim().is_empty() {
+                continue;
+            }
+            let shortcut = Shortcut::parse(text).map_err(|e| AppError::Settings(format!("{label} shortcut: {e}")))?;
+            if !shortcut.supported_here() {
+                return Err(AppError::Settings(format!("{label} shortcut: the Fn key only works on a Mac.")));
+            }
+            if let Some((other, _)) = taken.iter().find(|(_, s)| *s == shortcut) {
+                return Err(AppError::Settings(format!("{label} and {other} need different shortcuts.")));
+            }
+            taken.push((label, shortcut));
+        }
+        Ok(())
+    }
+
+    /// Settings saved by an older version may break a newer shortcut rule. Fix
+    /// the shortcuts alone, so everything else the user chose survives.
+    pub fn repair_shortcuts(&mut self) {
+        if self.validate_shortcuts().is_ok() {
+            return;
+        }
+        let optional = [
+            std::mem::take(&mut self.paste_last_shortcut),
+            std::mem::take(&mut self.hands_free_shortcut),
+            std::mem::take(&mut self.note_shortcut),
+        ];
+        if self.validate_shortcuts().is_err() {
+            let defaults = Settings::default();
+            self.dictate_shortcut = defaults.dictate_shortcut;
+            self.command_shortcut = defaults.command_shortcut;
+        }
+        // Put back each optional shortcut that still fits.
+        let fields: [fn(&mut Settings) -> &mut String; 3] =
+            [|s| &mut s.paste_last_shortcut, |s| &mut s.hands_free_shortcut, |s| &mut s.note_shortcut];
+        for (field, text) in fields.into_iter().zip(optional) {
+            *field(self) = text;
+            if self.validate_shortcuts().is_err() {
+                field(self).clear();
+            }
+        }
+    }
+
     pub fn validate(&self) -> AppResult<()> {
-        let dictate = Shortcut::parse(&self.dictate_shortcut)
-            .map_err(|e| AppError::Settings(format!("Dictation shortcut: {e}")))?;
-        let command = Shortcut::parse(&self.command_shortcut)
-            .map_err(|e| AppError::Settings(format!("Command shortcut: {e}")))?;
-        if dictate == command {
-            return Err(AppError::Settings("Dictation and command mode need different shortcuts.".into()));
-        }
-        if !self.paste_last_shortcut.trim().is_empty() {
-            Shortcut::parse(&self.paste_last_shortcut)
-                .map_err(|e| AppError::Settings(format!("Paste-last shortcut: {e}")))?;
-        }
+        self.validate_shortcuts()?;
         for (style, edit) in &self.style_overrides {
             if edit.prompt.as_ref().is_some_and(|p| p.chars().count() > MAX_PROMPT_CHARS) {
                 return Err(AppError::Settings(format!(
@@ -243,7 +296,13 @@ pub struct SettingsStore {
 
 impl SettingsStore {
     pub fn load(store: Arc<Store>) -> Self {
-        let current = match store.get_json::<Settings>(SETTINGS_KEY) {
+        let stored = store.get_json::<Settings>(SETTINGS_KEY).map(|found| {
+            found.map(|mut settings| {
+                settings.repair_shortcuts();
+                settings
+            })
+        });
+        let current = match stored {
             Ok(Some(settings)) if settings.validate().is_ok() => settings,
             Ok(Some(_)) => {
                 tracing::warn!("Stored settings were invalid; using defaults");
@@ -318,6 +377,23 @@ mod tests {
         let mut settings = Settings::default();
         settings.command_shortcut = settings.dictate_shortcut.clone();
         assert!(settings.validate().is_err());
+    }
+
+    #[test]
+    fn a_clashing_optional_shortcut_is_dropped_not_the_whole_settings() {
+        let mut settings = Settings {
+            language: "ml".into(),
+            dictate_shortcut: "Meta+Shift+Space".into(),
+            paste_last_shortcut: "Meta+Shift+Space".into(),
+            note_shortcut: "F14".into(),
+            ..Settings::default()
+        };
+        assert!(settings.validate().is_err());
+        settings.repair_shortcuts();
+        settings.validate().unwrap();
+        assert_eq!(settings.dictate_shortcut, "Meta+Shift+Space");
+        assert_eq!((settings.paste_last_shortcut.as_str(), settings.note_shortcut.as_str()), ("", "F14"));
+        assert_eq!(settings.language, "ml");
     }
 
     #[test]

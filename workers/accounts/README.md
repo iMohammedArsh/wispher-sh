@@ -28,6 +28,7 @@ npm test && npm run check
 | `GET /v1/session` | → `{user_id, plan}`; the speech Worker asks this. Reads only |
 | `PUT /v1/me/email-prefs {news}` | product news on or off |
 | `DELETE /v1/sessions/:id` | signs out another device |
+| `GET /v1/rules?schema=1` | the newest signed writing rules (no sign-in; `ETag`, 304). Publish with `scripts/publish-rules.sh` |
 | `GET` / `POST /unsubscribe?t=` | signed link from news emails |
 
 `device` is `{id, platform, name, app_version}`. Authenticated calls send

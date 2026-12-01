@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { clean } from "./clean";
 
-// The same cases as the Rust tests in src-tauri/src/text/mod.rs.
+// The same cases as the Rust tests in crates/hams-core/src/text/.
 describe("clean", () => {
   it("drops fillers but not words that contain them", () => {
     expect(clean("Um, so I think, uh, we should go.")).toBe("So I think, we should go.");
@@ -18,6 +18,15 @@ describe("clean", () => {
   it("new line and new paragraph break the text", () => {
     expect(clean("Dear Sam, new line. Thanks for the notes.")).toBe("Dear Sam,\nThanks for the notes.");
     expect(clean("First part. New paragraph. second part.")).toBe("First part.\n\nSecond part.");
+  });
+
+  it("writes spoken emoji as emoji", () => {
+    expect(clean("Um, ship it, rocket emoji.")).toBe("Ship it 🚀");
+    expect(clean("That's great. Fire emoji.")).toBe("That's great 🔥");
+    expect(clean("Great. Fire emoji. See you.")).toBe("Great. 🔥 See you.");
+    expect(clean("three fire emojis")).toBe("🔥🔥🔥");
+    expect(clean("Thanks. New line. Heart emoji.")).toBe("Thanks.\n❤️");
+    expect(clean("The house is on fire.")).toBe("The house is on fire.");
   });
 
   it("handles the page's examples", () => {

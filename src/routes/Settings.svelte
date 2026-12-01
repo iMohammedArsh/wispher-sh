@@ -8,13 +8,13 @@
   import AccountSettings from "./AccountSettings.svelte";
   import ConfirmButton from "../components/ConfirmButton.svelte";
   import HeardWritten from "../components/HeardWritten.svelte";
+  import ShortcutPicker from "../components/ShortcutPicker.svelte";
   import Icon from "../components/Icon.svelte";
 
   let models = $state.raw<ModelStatus[]>([]);
   let progress = $state<Record<string, number>>({});
   let microphones = $state.raw<string[]>([]);
   const permissions = $derived(app.permissions);
-  let shortcuts = $state({ dictate: "", command: "", paste: "" });
   let apiKey = $state("");
   let speechToken = $state("");
   let speechUrl = $state("");
@@ -26,6 +26,7 @@
   let trying = $state(false);
   let openAtLogin = $state(false);
   let version = $state("");
+  let rulesVersion = $state(0);
   let checking = $state(false);
   let checkedAt = $state<number | null>(null);
 
@@ -39,6 +40,7 @@
     void app.refreshPermissions();
     api.autostartEnabled().then((v) => (openAtLogin = v)).catch(() => {});
     api.appVersion().then((v) => (version = v)).catch(() => {});
+    api.rulesVersion().then((v) => (rulesVersion = v)).catch(() => {});
     const off = on<ModelProgress>("model-progress", (p) => (progress = { ...progress, [p.id]: p.progress ?? 0 }));
     return () => void off.then((f) => f());
   });
@@ -49,10 +51,6 @@
 
   $effect(() => {
     api.speechStatus().then((v) => (speechStatus = v)).catch(() => {});
-  });
-
-  $effect(() => {
-    if (s) shortcuts = { dictate: s.dictate_shortcut, command: s.command_shortcut, paste: s.paste_last_shortcut };
   });
 
   $effect(() => {
@@ -123,12 +121,6 @@
     await app.run(async () => api.copy(await api.diagnosticReport()), "Copied. Paste it into your bug report.");
   }
 
-  const presets = $derived(
-    mac
-      ? ["Meta+Shift+Space", "Ctrl+Shift+Space", "Fn", "RightAlt", "RightMeta", "Meta+Alt+Shift+V", "F13"]
-      : ["Ctrl+Shift+Space", "Ctrl+Alt+Space", "RightAlt", "RightCtrl", "Ctrl+Alt+Shift+V", "F13"],
-  );
-
   const providers: { id: AiProvider; label: string; key: boolean }[] = [
     { id: "off", label: "Off (local only)", key: false },
     { id: "gemini", label: "Google Gemini", key: true },
@@ -159,20 +151,11 @@
 
   const SAMPLE = "um so i think we should uh move the review to thursday if that works for everyone";
 
-  const shortcutsChanged = $derived(
-    !!s && (shortcuts.dictate !== s.dictate_shortcut || shortcuts.command !== s.command_shortcut || shortcuts.paste !== s.paste_last_shortcut),
-  );
   const providerInfo = $derived(providers.find((p) => p.id === s?.ai.provider));
 
   async function toggleAutostart(enabled: boolean) {
     await app.run(() => api.setAutostart(enabled), enabled ? "Hams will open at login" : "Hams won’t open at login");
     openAtLogin = await api.autostartEnabled().catch(() => enabled);
-  }
-
-  async function saveShortcuts() {
-    if (await app.save({ dictate_shortcut: shortcuts.dictate, command_shortcut: shortcuts.command, paste_last_shortcut: shortcuts.paste })) {
-      app.notify("Shortcuts updated");
-    }
   }
 
   async function download(id: string) {
@@ -295,46 +278,64 @@
         </div>
 
       {:else if area.id === "shortcuts"}
-        <datalist id="shortcut-presets">{#each presets as p (p)}<option value={p}></option>{/each}</datalist>
         <div class="panel flush">
           <ul class="rows keys">
             <li>
-              <label class="field">
+              <div class="field">
                 <span>Dictate</span>
-                <input type="text" list="shortcut-presets" bind:value={shortcuts.dictate} />
-              </label>
+                <ShortcutPicker label="dictation" value={s.dictate_shortcut} onchange={(v) => app.save({ dictate_shortcut: v })} />
+              </div>
               <dl class="does">
-                <div><dt>Hold <kbd>{key(shortcuts.dictate)}</kbd></dt><dd>Talk, let go to paste</dd></div>
-                {#if s.double_tap_lock}<div><dt>Double-tap</dt><dd>Hands-free until you tap again</dd></div>{/if}
+                <div><dt>Hold <kbd>{key(s.dictate_shortcut)}</kbd></dt><dd>Talk, let go to paste</dd></div>
+                {#if s.double_tap_lock}<div><dt>Double-tap it</dt><dd>Hands-free until you press it again</dd></div>{/if}
                 <div><dt><kbd>Esc</kbd></dt><dd>Cancel while recording</dd></div>
               </dl>
             </li>
             <li>
-              <label class="field">
-                <span>Edit selected text</span>
-                <input type="text" list="shortcut-presets" bind:value={shortcuts.command} />
-              </label>
+              <div class="field">
+                <span>Hands-free key</span>
+                <ShortcutPicker label="hands-free" optional value={s.hands_free_shortcut} onchange={(v) => app.save({ hands_free_shortcut: v })} />
+              </div>
               <dl class="does">
-                <div><dt>Select, hold <kbd>{key(shortcuts.command)}</kbd></dt><dd>Say what to change: “make it formal”</dd></div>
+                <div><dt>Press once</dt><dd>Start talking without holding anything</dd></div>
+                <div><dt>Press again</dt><dd>Paste what you said</dd></div>
+              </dl>
+            </li>
+            <li>
+              <div class="field">
+                <span>Edit selected text</span>
+                <ShortcutPicker label="edit selected text" value={s.command_shortcut} onchange={(v) => app.save({ command_shortcut: v })} />
+              </div>
+              <dl class="does">
+                <div><dt>Select, hold <kbd>{key(s.command_shortcut)}</kbd></dt><dd>Say what to change: “make it formal”</dd></div>
                 <div><dt>Nothing selected</dt><dd>Say what to write: “reply that I'll be late”</dd></div>
               </dl>
             </li>
             <li>
-              <label class="field">
-                <span>Paste last dictation</span>
-                <input type="text" list="shortcut-presets" bind:value={shortcuts.paste} placeholder="Off" />
-              </label>
+              <div class="field">
+                <span>Meeting or voice note</span>
+                <ShortcutPicker label="note" optional value={s.note_shortcut} onchange={(v) => app.save({ note_shortcut: v })} />
+              </div>
               <dl class="does">
-                <div><dt>{#if shortcuts.paste}Press <kbd>{key(shortcuts.paste)}</kbd>{:else}Off{/if}</dt><dd>Pastes your last dictation again</dd></div>
+                <div><dt>Press once</dt><dd>Start a note with your last note settings</dd></div>
+                <div><dt>Press again</dt><dd>Finish and save it</dd></div>
+              </dl>
+            </li>
+            <li>
+              <div class="field">
+                <span>Paste last dictation</span>
+                <ShortcutPicker label="paste last" optional value={s.paste_last_shortcut} onchange={(v) => app.save({ paste_last_shortcut: v })} />
+              </div>
+              <dl class="does">
+                <div><dt>{#if s.paste_last_shortcut}Press <kbd>{key(s.paste_last_shortcut)}</kbd>{:else}Off{/if}</dt><dd>Pastes your last dictation again</dd></div>
               </dl>
             </li>
           </ul>
-          <div class="panel-foot">
-            <span class="muted small grow">
-              Combine Ctrl, {mac ? "Option, Shift and Cmd" : "Alt, Shift and Win"} with a key, or use one key on its own like {mac ? "Fn or RightAlt. For Fn, set “Press 🌐 key to” to “Do Nothing” in Keyboard settings." : "RightAlt or RightCtrl."} <!-- taste-skill-ignore: 🌐 is how macOS names this key setting -->
-            </span>
-            <button class="primary" onclick={saveShortcuts} disabled={!shortcutsChanged}>Save shortcuts</button>
-          </div>
+          {#if mac}
+            <div class="panel-foot">
+              <span class="muted small grow">To use Fn, first set “Press 🌐 key to” to “Do Nothing” in System Settings → Keyboard.</span> <!-- taste-skill-ignore: 🌐 is how macOS names this key setting -->
+            </div>
+          {/if}
         </div>
         <div class="panel">
           {@render toggle("Double-tap for hands-free", "Tap the dictate shortcut twice to keep recording without holding it.", s.double_tap_lock, (v) => app.save({ double_tap_lock: v }))}
@@ -511,7 +512,7 @@
         </div>
         <div class="panel">
           {@render toggle("Remove filler words", "Drops “um”, “uh” and stutters.", s.remove_fillers, (v) => app.save({ remove_fillers: v }))}
-          {@render toggle("Voice commands", "“New line”, “new paragraph” and “scratch that” edit as you speak.", s.voice_commands, (v) => app.save({ voice_commands: v }))}
+          {@render toggle("Voice commands", "“New line”, “new paragraph” and “scratch that” edit as you speak. “Fire emoji” writes 🔥.", s.voice_commands, (v) => app.save({ voice_commands: v }))}
         </div>
 
       {:else if area.id === "ai"}
@@ -675,6 +676,15 @@
             {:else if micState === "undetermined"}<button class="small" onclick={async () => { await api.requestMicrophone(); setTimeout(() => void app.refreshPermissions(), 1500); }}>Allow</button>
             {:else}<button class="small" onclick={() => api.openPermissionSettings("microphone")}>{micState === "denied" ? "Turn on in System Settings" : "Open microphone settings"}</button>{/if}
           </li>
+          {#if permissions?.applicable}
+            <li class="spread">
+              <span>
+                <strong class="label">Call audio</strong>
+                <span class="small muted block">{permissions.system_audio ? "Only while a meeting records. macOS asks the first time; if the others are missing from a note, allow Hams under System Audio Recording." : "Recording the other people on a call needs macOS 14.2 or later"}</span>
+              </span>
+              {#if permissions.system_audio}<button class="small" onclick={() => api.openPermissionSettings("system_audio")}>Open System Settings</button>{/if}
+            </li>
+          {/if}
           <li class="spread">
             <span><strong class="label">Speech</strong><span class="small muted block">{cloud ? "Hams cloud" : remote ? "Your server" : s.model}</span></span>
             {#if modelReady}<span class="pill ok">Ready</span>{:else}<button class="small" onclick={() => (app.settingsArea = "speech")}>Download</button>{/if}
@@ -686,6 +696,10 @@
             </span>
             {#if s.ai.provider === "off"}<button class="small" onclick={() => (app.settingsArea = "ai")}>Set up</button>
             {:else}<button class="small" disabled={testingAi} onclick={testAi}>{testingAi ? "Testing…" : "Test"}</button>{/if}
+          </li>
+          <li class="spread">
+            <span><strong class="label">Writing rules</strong><span class="small muted block">Emoji names, voice commands and AI instructions. Hams fetches newer ones by itself.</span></span>
+            <span class="pill ok num">{rulesVersion || "…"}</span>
           </li>
         </ul>
         <div class="row">

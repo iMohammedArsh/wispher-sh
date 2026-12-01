@@ -164,7 +164,30 @@ export type ModelStatus = {
 	installed: boolean,
 } & ModelInfo;
 
-export type Note = {
+export type Note = Note_Serialize | Note_Deserialize;
+
+/**  What the user chose when starting a note. */
+export type NoteOptions = NoteOptions_Serialize | NoteOptions_Deserialize;
+
+/**  What the user chose when starting a note. */
+export type NoteOptions_Deserialize = {
+	project_id?: number | null,
+	/**  A meeting gets a summary with decisions, action items and open questions. */
+	meeting?: boolean,
+	/**  Also record what the computer plays (the other people on a call). */
+	system_audio?: boolean,
+};
+
+/**  What the user chose when starting a note. */
+export type NoteOptions_Serialize = {
+	project_id: number | null,
+	/**  A meeting gets a summary with decisions, action items and open questions. */
+	meeting: boolean,
+	/**  Also record what the computer plays (the other people on a call). */
+	system_audio: boolean,
+};
+
+export type Note_Deserialize = {
 	id: number,
 	created_at: number,
 	duration_ms: number,
@@ -173,6 +196,31 @@ export type Note = {
 	/**  Markdown-ish bullets from the AI, or empty when AI is off. */
 	summary: string,
 	words: number,
+	project_id?: number | null,
+	/**  "voice" or "meeting". */
+	kind: string,
+	/**  The project the AI suggested, waiting for the user to accept it. */
+	suggested_project: string,
+	/**  "mic", or "mic+system" when the computer's audio was recorded too. */
+	audio_sources: string,
+};
+
+export type Note_Serialize = {
+	id: number,
+	created_at: number,
+	duration_ms: number,
+	title: string,
+	transcript: string,
+	/**  Markdown-ish bullets from the AI, or empty when AI is off. */
+	summary: string,
+	words: number,
+	project_id: number | null,
+	/**  "voice" or "meeting". */
+	kind: string,
+	/**  The project the AI suggested, waiting for the user to accept it. */
+	suggested_project: string,
+	/**  "mic", or "mic+system" when the computer's audio was recorded too. */
+	audio_sources: string,
 };
 
 export type Permissions = {
@@ -182,11 +230,23 @@ export type Permissions = {
 	hotkeys: HotkeyMode,
 	/**  Whether this OS has permission prompts at all. */
 	applicable: boolean,
+	/**
+	 *  Whether call audio can be recorded for meetings (macOS 14.2 or later).
+	 *  macOS has no way to ask whether the user allowed it.
+	 */
+	system_audio: boolean,
 };
 
 export type Phase = "idle" | "recording" | "transcribing" | "polishing" | "delivering" | "done" | "error";
 
 export type Platform = "macos" | "windows";
+
+export type Project = {
+	id: number,
+	name: string,
+	/**  How many notes are filed under it. */
+	notes: number,
+};
 
 export type RestyleResult = {
 	text: string,
@@ -218,6 +278,10 @@ export type Settings_Deserialize = {
 	command_shortcut?: string,
 	/**  Empty disables it. */
 	paste_last_shortcut?: string,
+	/**  A key that starts and stops hands-free dictation. Empty disables it. */
+	hands_free_shortcut?: string,
+	/**  A key that starts and finishes a note. Empty disables it. */
+	note_shortcut?: string,
 	/**  Tap the dictate shortcut twice quickly to keep recording hands-free. */
 	double_tap_lock?: boolean,
 	/**  None = system default input. */
@@ -256,6 +320,10 @@ export type Settings_Serialize = {
 	command_shortcut: string,
 	/**  Empty disables it. */
 	paste_last_shortcut: string,
+	/**  A key that starts and stops hands-free dictation. Empty disables it. */
+	hands_free_shortcut: string,
+	/**  A key that starts and finishes a note. Empty disables it. */
+	note_shortcut: string,
 	/**  Tap the dictate shortcut twice quickly to keep recording hands-free. */
 	double_tap_lock: boolean,
 	/**  None = system default input. */
@@ -407,6 +475,10 @@ export type Status_Deserialize = {
 	app?: string | null,
 	/**  Live preview is on for this recording, so the overlay makes room for text. */
 	preview: boolean,
+	/**  This note is a meeting. */
+	meeting: boolean,
+	/**  The computer's audio is being recorded along with the mic. */
+	system_audio: boolean,
 };
 
 export type Status_Serialize = {
@@ -421,6 +493,10 @@ export type Status_Serialize = {
 	app: string | null,
 	/**  Live preview is on for this recording, so the overlay makes room for text. */
 	preview: boolean,
+	/**  This note is a meeting. */
+	meeting: boolean,
+	/**  The computer's audio is being recorded along with the mic. */
+	system_audio: boolean,
 };
 
 export type Style = "default" | "messaging" | "email" | "code" | "docs";

@@ -41,9 +41,14 @@ fn tokens(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Emoji count as words, so "fire emoji" → 🔥 shows as a change.
+fn is_emoji(c: char) -> bool {
+    matches!(c, '\u{2600}'..='\u{27BF}' | '\u{2B00}'..='\u{2BFF}' | '\u{23E9}'..='\u{23FA}' | '\u{1F000}'..='\u{1FAFF}')
+}
+
 /// Compare words without case or surrounding punctuation.
 pub fn word_key(word: &str) -> String {
-    word.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()
+    word.trim_matches(|c: char| !c.is_alphanumeric() && !is_emoji(c)).to_lowercase()
 }
 
 fn push(runs: &mut Vec<Run>, kind: RunKind, word: &str) {
@@ -155,6 +160,13 @@ mod tests {
     #[test]
     fn punctuation_only_tokens_are_not_words() {
         assert_eq!(diff_words("first second", "First — second").added, 0);
+    }
+
+    #[test]
+    fn an_emoji_is_a_word() {
+        let d = diff_words("ship it rocket emoji", "Ship it 🚀");
+        assert_eq!(text(&d.heard, RunKind::Drop), ["rocket emoji"]);
+        assert_eq!(text(&d.written, RunKind::Add), ["🚀"]);
     }
 
     #[test]

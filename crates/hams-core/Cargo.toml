@@ -31,6 +31,9 @@ rubato = "0.16"
 realfft = "3"
 ort = { version = "=2.0.0-rc.15", optional = true }
 regex = "1"
+# The downloaded rules file is signed with the update key.
+minisign-verify = "0.3"
+base64 = "0.22"
 whisper-rs = { version = "0.15", optional = true }
 specta = { version = "=2.0.0-rc.28", features = ["derive"], optional = true }
 

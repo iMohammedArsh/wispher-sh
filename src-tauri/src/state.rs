@@ -59,6 +59,8 @@ pub fn bindings(settings: &Settings) -> Vec<(Binding, Shortcut)> {
         (Binding::Dictate, &settings.dictate_shortcut),
         (Binding::Command, &settings.command_shortcut),
         (Binding::PasteLast, &settings.paste_last_shortcut),
+        (Binding::HandsFree, &settings.hands_free_shortcut),
+        (Binding::Note, &settings.note_shortcut),
     ]
     .into_iter()
     .filter_map(|(binding, text)| {

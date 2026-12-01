@@ -20,7 +20,25 @@ pub enum Task {
     /// Command mode: apply a spoken instruction to the selection (or write new text).
     Edit { instruction: String, selection: Option<String> },
     /// Notes mode: title and key points for a long transcript.
-    Summarize { transcript: String },
+    Summarize {
+        transcript: String,
+        of: SummaryOf,
+        /// Decisions, action items and open questions, not just key points.
+        meeting: bool,
+        /// Ask which project this belongs to, naming the ones that exist.
+        projects: Option<Vec<String>>,
+    },
+}
+
+/// What the transcript handed to a summary is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SummaryOf {
+    /// A whole recording.
+    Recording,
+    /// One part of a long recording; only its points are wanted.
+    Section,
+    /// The points of each part, to be merged into one summary.
+    Sections,
 }
 
 impl Task {
@@ -43,6 +61,10 @@ pub struct Request {
 pub trait Polisher: Send + Sync {
     fn enabled(&self) -> bool;
     fn run(&self, request: Request) -> BoxFuture<'static, AppResult<String>>;
+    /// About how many words of transcript fit in one request.
+    fn context_words(&self) -> usize {
+        6_000
+    }
 }
 
 /// Talks to Gemini, Anthropic, or anything OpenAI-compatible.
@@ -180,6 +202,12 @@ impl LlmClient {
 }
 
 impl Polisher for std::sync::Arc<LlmClient> {
+    /// Ollama silently cuts off what doesn't fit its small default context, so
+    /// give it a long recording in much smaller parts.
+    fn context_words(&self) -> usize {
+        if self.settings.provider == AiProvider::Ollama { 1_500 } else { 6_000 }
+    }
+
     fn enabled(&self) -> bool {
         self.settings.provider != AiProvider::Off
     }

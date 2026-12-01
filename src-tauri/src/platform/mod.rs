@@ -27,6 +27,25 @@ pub use windows::{make_window_non_activating, show_window_no_activate};
 
 pub use hams_core::desktop::{AppTarget, Delivered, Desktop};
 
+#[cfg(target_os = "macos")]
+pub use macos::{system_audio_supported, SystemTap};
+
+/// Recording what the computer plays is only built for macOS so far.
+#[cfg(not(target_os = "macos"))]
+pub fn system_audio_supported() -> bool {
+    false
+}
+
+#[cfg(not(target_os = "macos"))]
+pub struct SystemTap;
+
+#[cfg(not(target_os = "macos"))]
+impl SystemTap {
+    pub fn start(_: impl Fn(&[f32], u32) + Send + Sync + 'static) -> Option<Self> {
+        None
+    }
+}
+
 pub struct NativeDesktop;
 
 impl Desktop for NativeDesktop {
@@ -141,6 +160,9 @@ pub struct Permissions {
     pub hotkeys: HotkeyMode,
     /// Whether this OS has permission prompts at all.
     pub applicable: bool,
+    /// Whether call audio can be recorded for meetings (macOS 14.2 or later).
+    /// macOS has no way to ask whether the user allowed it.
+    pub system_audio: bool,
 }
 
 pub fn permissions() -> Permissions {
@@ -149,6 +171,7 @@ pub fn permissions() -> Permissions {
         microphone: native::microphone_status(),
         hotkeys: native::hotkey_mode(),
         applicable: cfg!(target_os = "macos"),
+        system_audio: system_audio_supported(),
     }
 }
 

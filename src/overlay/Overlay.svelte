@@ -53,7 +53,7 @@
   {#if phase === "recording"}
     {#if note}
       <!-- A long note is never one click from being thrown away; discard it from the Notes screen. -->
-      <span class="tag">Note</span>
+      <span class="tag">{status?.meeting ? "Meeting" : "Note"}</span>
     {:else}
       <button class="icon" title="Cancel (Esc)" aria-label="Cancel" onclick={() => invoke("dictation_cancel")}>
         <svg viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>

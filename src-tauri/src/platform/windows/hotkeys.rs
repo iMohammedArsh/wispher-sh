@@ -93,7 +93,7 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
     let key = key_id(info.vkCode);
     let result = context.matcher.lock().handle(key, down, context.recording.load(Ordering::Acquire));
     if let Some(action) = result.action {
-        if let (HotkeyAction::Released(_), KeyId::Mod(ModKey::LeftAlt | ModKey::RightAlt | ModKey::LeftMeta | ModKey::RightMeta)) =
+        if let (HotkeyAction::Released(_) | HotkeyAction::Captured(_), KeyId::Mod(ModKey::LeftAlt | ModKey::RightAlt | ModKey::LeftMeta | ModKey::RightMeta)) =
             (action, key)
         {
             mask_menu_key();

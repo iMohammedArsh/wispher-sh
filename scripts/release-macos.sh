@@ -53,6 +53,8 @@ archive="$bundle/macos/Hams.app.tar.gz"
 dmg=$(ls "$bundle"/dmg/*.dmg | head -1)
 codesign -d --entitlements - "$bundle/macos/Hams.app" 2>&1 | grep -q com.apple.security.device.audio-input \
   || { echo "$bundle/macos/Hams.app was signed without the microphone entitlement (src-tauri/Entitlements.plist)" >&2; exit 1; }
+grep -q NSAudioCaptureUsageDescription "$bundle/macos/Hams.app/Contents/Info.plist" \
+  || { echo "$bundle/macos/Hams.app lacks NSAudioCaptureUsageDescription (src-tauri/Info.plist): call audio would be silent" >&2; exit 1; }
 
 out="src-tauri/target/universal-apple-darwin/release/update"
 rm -rf "$out" && mkdir -p "$out"

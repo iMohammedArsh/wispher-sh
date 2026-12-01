@@ -10,9 +10,10 @@ use crate::controller::{Input, Status};
 use crate::error::{AppError, AppResult};
 use crate::llm::styles::Style;
 use crate::llm::{self, LlmClient, Polisher, Task};
+use crate::notes::{self, NoteOptions};
 use crate::settings::{AiProvider, Settings};
 use crate::state::AppState;
-use crate::store::{DictionaryEntry, HistoryItem, Note, Snippet, Stats, Suggestion};
+use crate::store::{DictionaryEntry, HistoryItem, Note, Project, Snippet, Stats, Suggestion};
 use crate::stt;
 use crate::stt::models::{self, ModelStatus};
 use crate::{platform, text};
@@ -60,6 +61,23 @@ pub fn save_settings(state: State<AppState>, settings: Settings) -> AppResult<()
     Ok(())
 }
 
+/// The shortcut recorder: the next key or combination arrives as `shortcut-captured`.
+#[tauri::command]
+pub fn shortcut_capture_start(state: State<AppState>) {
+    state.matcher.lock().begin_capture();
+}
+
+/// "Try your key": the dictation shortcut arrives as `shortcut-probe`, nothing is recorded.
+#[tauri::command]
+pub fn shortcut_probe_start(state: State<AppState>) {
+    state.matcher.lock().begin_probe();
+}
+
+#[tauri::command]
+pub fn shortcut_capture_stop(state: State<AppState>) {
+    state.matcher.lock().end_capture();
+}
+
 #[tauri::command]
 pub fn set_api_key(state: State<AppState>, provider: AiProvider, key: String) -> AppResult<()> {
     state.secrets.set(provider, &key)
@@ -75,10 +93,82 @@ pub fn dictation_toggle(state: State<AppState>) {
     state.controller.send(Input::Toggle);
 }
 
-/// Start a voice note, or finish the one being recorded.
+/// Start a note, or finish the one being recorded. Without options, one like the last.
 #[tauri::command]
-pub fn note_toggle(state: State<AppState>) {
-    state.controller.send(Input::Note);
+pub fn note_toggle(state: State<AppState>, options: Option<NoteOptions>) {
+    state.controller.send(Input::Note(options));
+}
+
+#[tauri::command]
+pub fn system_audio_available() -> bool {
+    platform::system_audio_supported()
+}
+
+/// What the last note was started with, for the start controls.
+#[tauri::command]
+pub fn note_options(state: State<'_, AppState>) -> AppResult<NoteOptions> {
+    Ok(state.store.get_json(notes::OPTIONS_KEY)?.unwrap_or_default())
+}
+
+#[tauri::command]
+pub fn note_set_project(app: AppHandle, state: State<'_, AppState>, id: i64, project_id: Option<i64>) -> AppResult<()> {
+    state.store.set_note_project(id, project_id)?;
+    let _ = app.emit("data-changed", ());
+    Ok(())
+}
+
+/// Write the summary again (or for the first time, for a note made with AI off).
+#[tauri::command]
+pub async fn note_summarize(app: AppHandle, state: State<'_, AppState>, id: i64) -> AppResult<()> {
+    let note = state.store.note(id)?.ok_or_else(|| AppError::Other("that note is gone".into()))?;
+    let polisher = state.polisher_for(&state.settings.get());
+    if !polisher.enabled() {
+        return Err(AppError::Polish("choose an AI provider in Settings → AI polish first".into()));
+    }
+    let projects: Option<Vec<String>> = note
+        .project_id
+        .is_none()
+        .then(|| state.store.projects().map(|all| all.into_iter().map(|p| p.name).collect()))
+        .transpose()?;
+    let vocabulary = text::vocabulary(&state.store.dictionary()?);
+    let summary = notes::summarize(
+        polisher.as_ref(),
+        &note.transcript,
+        note.kind == "meeting",
+        projects.as_deref(),
+        &vocabulary,
+    )
+    .await?;
+    let title = if summary.title.is_empty() { note.title } else { summary.title };
+    state.store.set_note_summary(id, &title, &summary.body, &summary.project)?;
+    let _ = app.emit("data-changed", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn projects(state: State<'_, AppState>) -> AppResult<Vec<Project>> {
+    state.store.projects()
+}
+
+#[tauri::command]
+pub fn project_add(app: AppHandle, state: State<'_, AppState>, name: String) -> AppResult<i64> {
+    let id = state.store.add_project(&name)?;
+    let _ = app.emit("data-changed", ());
+    Ok(id)
+}
+
+#[tauri::command]
+pub fn project_rename(app: AppHandle, state: State<'_, AppState>, id: i64, name: String) -> AppResult<()> {
+    state.store.rename_project(id, &name)?;
+    let _ = app.emit("data-changed", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn project_delete(app: AppHandle, state: State<'_, AppState>, id: i64) -> AppResult<()> {
+    state.store.delete_project(id)?;
+    let _ = app.emit("data-changed", ());
+    Ok(())
 }
 
 #[tauri::command]
@@ -360,10 +450,12 @@ fn diagnostic_text(
         format!("Delivery: {:?}", settings.delivery),
         format!("AI polish: {:?} (key saved: {})", settings.ai.provider, yes(has_api_key)),
         format!("Shortcut listener: {:?}", permissions.hotkeys),
+        format!("Writing rules: {}", crate::rules::version()),
     ];
     if permissions.applicable {
         lines.push(format!("Accessibility: {}", yes(permissions.accessibility)));
         lines.push(format!("Microphone: {:?}", permissions.microphone));
+        lines.push(format!("Call audio for meetings: {}", if permissions.system_audio { "available" } else { "needs macOS 14.2" }));
     }
     if let Some(error) = hotkey_error {
         lines.push(format!("Shortcut error: {error}"));
@@ -396,8 +488,13 @@ pub fn open_permission_settings(kind: String) {
 pub struct StyleInfo {
     id: Style,
     label: &'static str,
-    prompt: &'static str,
+    prompt: String,
     polish: bool,
+}
+
+#[tauri::command]
+pub fn rules_version() -> u64 {
+    crate::rules::version()
 }
 
 #[tauri::command]

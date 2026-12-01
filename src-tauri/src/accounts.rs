@@ -9,6 +9,7 @@ use tokio::sync::Notify;
 use crate::account::{self, Account, AccountState, ThisDevice};
 use crate::error::{AppError, AppResult};
 use crate::google;
+use crate::rules;
 use crate::settings::SecretCache;
 use crate::state::AppState;
 use crate::store::Store;
@@ -47,6 +48,9 @@ fn this_device() -> ThisDevice {
 
 /// Loads the account, tells the window about changes and keeps it up to date.
 pub fn start(app: &AppHandle, store: Arc<Store>, secrets: Arc<SecretCache>) -> AppResult<Arc<AccountState>> {
+    // The writing rules come from the same server, signed in or not.
+    rules::load_cached(&store);
+    tauri::async_runtime::spawn(rules::keep_fresh(account::api_url(), Some(Arc::clone(&store))));
     let state = AccountState::load(store, secrets, this_device(), account::api_url())?;
     let (handle, weak) = (app.clone(), Arc::downgrade(&state));
     state.on_change(move || {

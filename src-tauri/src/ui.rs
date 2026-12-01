@@ -3,7 +3,7 @@
 use parking_lot::Mutex;
 use tauri::{AppHandle, Emitter};
 
-use crate::controller::{Status, Ui};
+use crate::controller::{Kind, Phase, Status, Ui};
 use crate::overlay;
 
 pub struct TauriUi {
@@ -19,6 +19,11 @@ impl TauriUi {
     pub fn last(&self) -> Status {
         self.last.lock().clone()
     }
+
+    fn recording_note(&self) -> bool {
+        let last = self.last.lock();
+        last.kind == Kind::Note && last.phase == Phase::Recording
+    }
 }
 
 impl Ui for TauriUi {
@@ -30,6 +35,14 @@ impl Ui for TauriUi {
 
     fn level(&self, level: f32) {
         let _ = self.app.emit_to(overlay::LABEL, "level", level);
+        // The Notes screen shows a meter while a note records.
+        if self.recording_note() {
+            let _ = self.app.emit_to("main", "level", level);
+        }
+    }
+
+    fn system_level(&self, level: f32) {
+        let _ = self.app.emit_to("main", "system-level", level);
     }
 
     fn sign_in_needed(&self) {

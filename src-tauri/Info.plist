@@ -5,6 +5,8 @@
   <!-- Adaptive (light / dark / tinted / clear) icon compiled into Assets.car by scripts/build-icon.sh -->
   <key>CFBundleIconName</key>
   <string>Hams</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Hams records call audio only while you record a meeting note, so the other people are in the transcript.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Hams uses your microphone only while you dictate and transcribes your voice on this Mac.</string>
 </dict>

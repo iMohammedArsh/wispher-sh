@@ -17,7 +17,7 @@ mod updater;
 
 // The engine lives in hams-core (shared with the mobile apps); re-exported so
 // desktop code keeps using `crate::controller`, `crate::settings` and so on.
-pub(crate) use hams_core::{account, controller, error, input, llm, paths, settings, store, stt, text};
+pub(crate) use hams_core::{notes, account, controller, error, input, llm, paths, rules, settings, store, stt, text};
 
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
@@ -25,10 +25,10 @@ use std::sync::{Arc, OnceLock};
 use parking_lot::Mutex;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 
 use controller::{Controller, Deps, Input};
-use input::Matcher;
+use input::{HotkeyAction, Matcher};
 use settings::{SecretCache, SettingsStore};
 use state::AppState;
 use store::Store;
@@ -120,10 +120,19 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         }
     };
     {
-        let controller = controller.clone();
+        let (controller, app) = (controller.clone(), handle.clone());
         tauri::async_runtime::spawn(async move {
             while let Some(action) = hotkey_rx.recv().await {
-                controller.send(Input::Hotkey(action));
+                // The shortcut recorder talks to the window, not the controller.
+                let _ = match action {
+                    HotkeyAction::Captured(shortcut) => app.emit_to("main", "shortcut-captured", Some(shortcut.to_string())),
+                    HotkeyAction::CaptureCancelled => app.emit_to("main", "shortcut-captured", None::<String>),
+                    HotkeyAction::Probe(down) => app.emit_to("main", "shortcut-probe", down),
+                    action => {
+                        controller.send(Input::Hotkey(action));
+                        Ok(())
+                    }
+                };
             }
         });
     }
@@ -152,7 +161,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // Menu-bar / tray menu.
     let show = MenuItem::with_id(app, "show", "Open Hams", true, None::<&str>)?;
     let paste = MenuItem::with_id(app, "paste_last", "Paste Last Dictation", true, None::<&str>)?;
-    let note = MenuItem::with_id(app, "note", "Start or Finish a Voice Note", true, None::<&str>)?;
+    let note = MenuItem::with_id(app, "note", "Start or Finish a Note", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Hams", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(app, &[&show, &note, &paste, &separator, &quit])?;
@@ -170,7 +179,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     tray.on_menu_event(|app, event| match event.id.as_ref() {
         "show" => show_main(app),
         "paste_last" => app.state::<AppState>().controller.send(Input::PasteLast),
-        "note" => app.state::<AppState>().controller.send(Input::Note),
+        "note" => app.state::<AppState>().controller.send(Input::Note(None)),
         "quit" => app.exit(0),
         _ => {}
     })
@@ -224,6 +233,9 @@ pub fn run() {
             accounts::account_delete,
             commands::get_settings,
             commands::save_settings,
+            commands::shortcut_capture_start,
+            commands::shortcut_probe_start,
+            commands::shortcut_capture_stop,
             commands::set_api_key,
             commands::get_status,
             commands::dictation_toggle,
@@ -232,6 +244,14 @@ pub fn run() {
             commands::notes,
             commands::note_rename,
             commands::note_delete,
+            commands::note_options,
+            commands::system_audio_available,
+            commands::note_set_project,
+            commands::note_summarize,
+            commands::projects,
+            commands::project_add,
+            commands::project_rename,
+            commands::project_delete,
             commands::dictation_cancel,
             commands::list_microphones,
             commands::list_models,
@@ -263,6 +283,7 @@ pub fn run() {
             commands::restart_app,
             commands::diagnostic_report,
             commands::open_permission_settings,
+            commands::rules_version,
             commands::styles,
             commands::recent_apps,
             commands::default_ai_model,

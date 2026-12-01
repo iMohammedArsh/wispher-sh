@@ -21,6 +21,7 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use hams_core::audio::dsp;
+use hams_core::{account, rules};
 use hams_core::stt::{self, models, SttRequest, Transcriber};
 use serde_json::json;
 use tokio::sync::Semaphore;
@@ -240,6 +241,8 @@ async fn main() {
         }
     }
     let app = App { stt: engine, token: token.map(Arc::new), model: Arc::new(model), gate: Arc::new(Semaphore::new(1)) };
+    // Newer lists of invented phrases reach the engine without a rebuild.
+    tokio::spawn(rules::keep_fresh(account::api_url(), None));
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap_or_else(|e| {
         eprintln!("can't listen on {addr}: {e}");
         std::process::exit(1);

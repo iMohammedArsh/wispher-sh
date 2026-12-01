@@ -22,7 +22,9 @@ export type Settings = Rust.Settings_Serialize;
 export type SettingsView = Rust.SettingsView_Serialize;
 export type HistoryItem = Rust.HistoryItem;
 export type Stats = Rust.Stats;
-export type Note = Rust.Note;
+export type Note = Rust.Note_Serialize;
+export type NoteOptions = Rust.NoteOptions_Serialize;
+export type Project = Rust.Project;
 export type DictionaryEntry = Rust.DictionaryEntry_Serialize;
 export type Snippet = Rust.Snippet;
 export type Suggestion = Rust.Suggestion;
@@ -62,11 +64,26 @@ export const api = {
   accountDelete: () => call<void>("account_delete"),
   getSettings: () => call<SettingsView>("get_settings"),
   saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
+  /** The next key or combination arrives as a `shortcut-captured` event (null: cancelled). */
+  shortcutCaptureStart: () => call<void>("shortcut_capture_start"),
+  /** The dictation shortcut arrives as `shortcut-probe` (held or not); nothing is recorded. */
+  shortcutProbeStart: () => call<void>("shortcut_probe_start"),
+  shortcutCaptureStop: () => call<void>("shortcut_capture_stop"),
   setApiKey: (provider: AiProvider, key: string) => call<void>("set_api_key", { provider, key }),
   getStatus: () => call<Status>("get_status"),
   toggle: () => call<void>("dictation_toggle"),
   stop: () => call<void>("dictation_stop"),
-  noteToggle: () => call<void>("note_toggle"),
+  /** Starts a note or finishes the one being recorded. Without options, one like the last. */
+  noteToggle: (options?: NoteOptions) => call<void>("note_toggle", { options: options ?? null }),
+  /** Whether this computer can record what it plays, for meetings (macOS 14.2+). */
+  systemAudioAvailable: () => call<boolean>("system_audio_available"),
+  noteOptions: () => call<NoteOptions>("note_options"),
+  noteSetProject: (id: number, projectId: number | null) => call<void>("note_set_project", { id, projectId }),
+  noteSummarize: (id: number) => call<void>("note_summarize", { id }),
+  projects: () => call<Project[]>("projects"),
+  projectAdd: (name: string) => call<number>("project_add", { name }),
+  projectRename: (id: number, name: string) => call<void>("project_rename", { id, name }),
+  projectDelete: (id: number) => call<void>("project_delete", { id }),
   notes: (query = "") => call<Note[]>("notes", { query }),
   noteRename: (id: number, title: string) => call<void>("note_rename", { id, title }),
   noteDelete: (id: number) => call<void>("note_delete", { id }),
@@ -118,12 +135,17 @@ export const api = {
   autostartEnabled: () => call<boolean>("autostart_enabled"),
   setAutostart: (enabled: boolean) => call<void>("set_autostart", { enabled }),
   appVersion: () => call<string>("app_version"),
+  /** The version of the writing rules in force (emoji names, voice commands, prompts). */
+  rulesVersion: () => call<number>("rules_version"),
   updateCheck: () => call<UpdateInfo | null>("update_check"),
   updateInstall: () => call<void>("update_install"),
 };
 
 export function on<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
-  if (!inTauri) return Promise.resolve(() => {});
+  if (!inTauri) {
+    if (import.meta.env.DEV) return import("./mock").then((m) => m.mockOn(event, handler as (payload: unknown) => void));
+    return Promise.resolve(() => {});
+  }
   return listen<T>(event, (e) => handler(e.payload));
 }
 

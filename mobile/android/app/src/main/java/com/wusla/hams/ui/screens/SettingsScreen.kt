@@ -79,6 +79,9 @@ fun SettingsScreen(model: AppModel, area: String?, requestMic: ((Boolean) -> Uni
                     "setup" -> {
                         ScreenTitle("Setup check", "Everything Hams needs to type for you. Tap a row that isn't done to fix it.")
                         SetupChecklist(model, requestMic, openArea = { setArea(it) })
+                        if (model.rulesVersion > 0) {
+                            Muted("Writing rules ${model.rulesVersion}. Hams fetches newer emoji names and voice commands by itself.")
+                        }
                     }
                 }
             }
@@ -154,7 +157,7 @@ private fun CleanUpArea(model: AppModel) {
     Panel {
         SwitchRow("Remove filler words", "um, uh, you know, repeated words", s.removeFillers, { v -> model.save { edit { put("remove_fillers", v) } } })
         Rule()
-        SwitchRow("Voice commands", "\"new line\", \"new paragraph\", \"scratch that\"", s.voiceCommands, { v -> model.save { edit { put("voice_commands", v) } } })
+        SwitchRow("Voice commands", "\"new line\", \"new paragraph\", \"scratch that\", \"fire emoji\" → 🔥", s.voiceCommands, { v -> model.save { edit { put("voice_commands", v) } } })
         Rule()
         SwitchRow("Live preview", "Show words while you speak (uses more battery)", s.livePreview, { v -> model.save { edit { put("live_preview", v) } } })
         Rule()

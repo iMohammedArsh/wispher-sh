@@ -1995,6 +1995,7 @@ dependencies = [
  "arboard",
  "base64 0.22.1",
  "block2",
+ "cc",
  "core-foundation 0.10.1",
  "core-graphics",
  "cpal",
@@ -2039,9 +2040,11 @@ dependencies = [
 name = "hams-core"
 version = "0.2.0"
 dependencies = [
+ "base64 0.22.1",
  "dirs 7.0.0",
  "futures-util",
  "getrandom 0.3.4",
+ "minisign-verify",
  "ort",
  "parking_lot",
  "realfft",

@@ -1,7 +1,7 @@
 // Sample data for `vite dev` in a plain browser (no Tauri). Never bundled in
 // production: ipc.ts only imports this behind `import.meta.env.DEV`.
 // Totals are computed from the rows, so the screens show figures that add up.
-import type { Account, DictionaryEntry, HistoryItem, ModelStatus, Note, Settings, SettingsView, Snippet, Stats, StyleInfo, Suggestion } from "./ipc";
+import type { Account, DictionaryEntry, HistoryItem, ModelStatus, Note, NoteOptions, Project, Status, Settings, SettingsView, Snippet, Stats, StyleInfo, Suggestion } from "./ipc";
 
 const DAY = 86_400_000;
 const now = Date.now();
@@ -14,9 +14,11 @@ const at = (daysAgo: number, hour: number, minute = 0) => {
 };
 
 const settings: Settings = {
-  dictate_shortcut: "Meta+Shift+Space",
+  dictate_shortcut: "RightAlt",
   command_shortcut: "Ctrl+Shift+Space",
   paste_last_shortcut: "Meta+Alt+Shift+V",
+  hands_free_shortcut: "",
+  note_shortcut: "",
   double_tap_lock: true,
   microphone: null,
   language: "auto",
@@ -105,8 +107,12 @@ let notes: Note[] = [
     transcript:
       "Okay, so the main thing for Thursday is that the overlay has to feel finished. Right now the pill jumps when the preview turns on, and that's the first thing people will notice.\n\nSecond, the onboarding. Priya said the permissions step is confusing because macOS only asks for the microphone on first use, so the screen looks stuck. We should say that in words.\n\nThird, pricing isn't part of this release. We keep it free while it's local only. I'll write the release notes tonight and send the build to the testers on Wednesday.",
     summary:
-      "- The overlay must feel finished: the pill jumps when live preview turns on\n- Onboarding: explain that macOS asks for the microphone on first use\n- Pricing stays out of this release; Hams stays free while it's local only\nAction items\n- Write the release notes tonight\n- Send the build to testers on Wednesday",
+      "Overview\nWhat has to be finished before Thursday's launch review.\nDecisions\n- Pricing stays out of this release; Hams stays free while it's local only\nAction items\n- Arsh: write the release notes tonight\n- Arsh: send the build to testers on Wednesday\nOpen questions\n- How should onboarding explain that macOS asks for the microphone on first use?",
     words: 98,
+    project_id: 1,
+    kind: "meeting",
+    suggested_project: "",
+    audio_sources: "mic+system",
   },
   {
     id: 2,
@@ -118,6 +124,10 @@ let notes: Note[] = [
     summary:
       "- The Fourier transform is the limit of the Fourier series as the period goes to infinity\n- The spectrum becomes continuous instead of discrete lines\n- Convolution in time equals multiplication in frequency\n- So filtering long signals is cheaper in the frequency domain",
     words: 64,
+    project_id: null,
+    kind: "voice",
+    suggested_project: "Signals course",
+    audio_sources: "mic",
   },
   {
     id: 1,
@@ -127,8 +137,76 @@ let notes: Note[] = [
     transcript: "Maybe the dictionary should show where each word came from, like whether I added it or it was learned from an edit. And the suggestions should be the first thing on the screen because they need a decision.",
     summary: "",
     words: 41,
+    project_id: null,
+    kind: "voice",
+    suggested_project: "",
+    audio_sources: "mic",
   },
 ];
+
+let projectRows: { id: number; name: string }[] = [{ id: 1, name: "Hams launch" }, { id: 2, name: "Hiring" }];
+const projectList = (): Project[] => projectRows.map((p) => ({ ...p, notes: notes.filter((n) => n.project_id === p.id).length }));
+function addProject(name: string) {
+  const found = projectRows.find((p) => p.name.toLowerCase() === name.trim().toLowerCase());
+  if (found) return found.id;
+  const id = Date.now();
+  projectRows = [...projectRows, { id, name: name.trim() }].sort((a, b) => a.name.localeCompare(b.name));
+  return id;
+}
+
+// Events, so a recording can be watched in the browser.
+const listeners = new Map<string, Set<(payload: unknown) => void>>();
+export function mockOn(event: string, handler: (payload: unknown) => void): () => void {
+  const set = listeners.get(event) ?? new Set();
+  listeners.set(event, set.add(handler));
+  return () => void set.delete(handler);
+}
+const emit = (event: string, payload?: unknown) => listeners.get(event)?.forEach((h) => h(payload));
+
+let options: NoteOptions = { project_id: null, meeting: true, system_audio: true };
+let recording: { started: number; timer: ReturnType<typeof setInterval> } | null = null;
+const SAID = [
+  "Okay, let's start with where the release stands.",
+  "The build is ready for testers. I'll send it on Wednesday.",
+  "We decided to keep pricing out of this one.",
+];
+const status = (phase: Status["phase"], started_at = 0): Status => ({
+  phase, kind: "note", locked: true, started_at, message: null, text: null, app: null, preview: false,
+  meeting: options.meeting, system_audio: options.system_audio,
+});
+
+function finishMockNote(save: boolean) {
+  if (!recording) return;
+  clearInterval(recording.timer);
+  const length = Date.now() - recording.started;
+  recording = null;
+  if (save) {
+    const transcript = SAID.join("\n\n");
+    notes = [{
+      id: Date.now(), created_at: Date.now(), duration_ms: length, title: "Release check-in", transcript,
+      summary: "Decisions\n- Pricing stays out of this release\nAction items\n- Send the build to testers on Wednesday",
+      words: transcript.split(/\s+/).length, project_id: options.project_id, kind: options.meeting ? "meeting" : "voice",
+      suggested_project: options.project_id === null ? "Hams launch" : "", audio_sources: options.system_audio ? "mic+system" : "mic",
+    }, ...notes];
+  }
+  emit("status", status(save ? "done" : "idle"));
+  emit("data-changed");
+}
+
+function toggleMockNote(next: NoteOptions | null) {
+  if (recording) return finishMockNote(true);
+  options = next ?? options;
+  const started = Date.now();
+  let ticks = 0;
+  const timer = setInterval(() => {
+    ticks++;
+    emit("level", 0.25 + Math.random() * 0.5);
+    if (options.system_audio) emit("system-level", Math.random() * 0.6);
+    if (ticks % 20 === 0) emit("note-progress", SAID.slice(0, ticks / 20).join("\n\n"));
+  }, 150);
+  recording = { started, timer };
+  emit("status", status("recording", started));
+}
 
 let dictionary: DictionaryEntry[] = [
   { id: 1, term: "Hams", replacement: null, source: "user" },
@@ -203,7 +281,7 @@ export function mockCall(command: string, args: Record<string, unknown> = {}): u
   switch (command) {
     case "get_settings": return structuredClone(view);
     case "save_settings": view = { ...view, settings: args.settings as Settings }; return;
-    case "get_status": return { phase: "idle", kind: "dictate", locked: false, started_at: 0, message: null, text: history[0]?.text ?? null, app: null, preview: false };
+    case "get_status": return { phase: "idle", kind: "dictate", locked: false, started_at: 0, message: null, text: history[0]?.text ?? null, app: null, preview: false, meeting: false, system_audio: false };
     case "stats": return stats();
     case "history": {
       const q = String(args.query ?? "").toLowerCase();
@@ -222,8 +300,18 @@ export function mockCall(command: string, args: Record<string, unknown> = {}): u
     case "history_clear": history = history.filter((h) => h.pinned); return;
     case "notes": {
       const q = String(args.query ?? "").toLowerCase();
-      return notes.filter((n) => !q || `${n.title} ${n.transcript}`.toLowerCase().includes(q));
+      return notes.filter((n) => !q || `${n.title} ${n.transcript} ${n.summary}`.toLowerCase().includes(q));
     }
+    case "note_toggle": return toggleMockNote(args.options as NoteOptions | null);
+    case "dictation_cancel": return finishMockNote(false);
+    case "note_options": return options;
+    case "system_audio_available": return true;
+    case "note_set_project": notes = notes.map((n) => (n.id === args.id ? { ...n, project_id: args.projectId as number | null, suggested_project: "" } : n)); return;
+    case "note_summarize": notes = notes.map((n) => (n.id === args.id ? { ...n, summary: "- A fresh summary of this note", suggested_project: "" } : n)); return;
+    case "projects": return projectList();
+    case "project_add": return addProject(String(args.name));
+    case "project_rename": projectRows = projectRows.map((p) => (p.id === args.id ? { ...p, name: String(args.name).trim() } : p)); return;
+    case "project_delete": projectRows = projectRows.filter((p) => p.id !== args.id); notes = notes.map((n) => (n.project_id === args.id ? { ...n, project_id: null } : n)); return;
     case "note_rename": notes = notes.map((n) => (n.id === args.id ? { ...n, title: String(args.title) } : n)); return;
     case "note_delete": notes = notes.filter((n) => n.id !== args.id); return;
     case "dictionary": return dictionary;
@@ -236,7 +324,7 @@ export function mockCall(command: string, args: Record<string, unknown> = {}): u
     case "snippet_upsert": snippets = [...snippets, { id: Date.now(), trigger: String(args.trigger), expansion: String(args.expansion) }]; return;
     case "list_models": return models;
     case "list_microphones": return ["MacBook Pro Microphone", "AirPods Pro"];
-    case "permissions": return { accessibility: access, microphone: mic, hotkeys: access ? "active" : "listen_only", applicable: true };
+    case "permissions": return { accessibility: access, microphone: mic, hotkeys: access ? "active" : "listen_only", applicable: true, system_audio: true };
     case "request_accessibility": access = true; return true;
     case "request_microphone": mic = "granted"; return;
     case "download_model": return new Promise<void>((done) => setTimeout(() => { const m = models.find((x) => x.id === args.id); if (m) m.installed = true; done(); }, 800));
@@ -252,6 +340,7 @@ export function mockCall(command: string, args: Record<string, unknown> = {}): u
     case "ollama_models": return ["llama3.2:latest", "qwen2.5:7b"];
     case "autostart_enabled": return true;
     case "app_version": return "0.2.0";
+    case "rules_version": return 2026120100;
     case "update_check": return { version: "0.3.0", current_version: "0.2.0", notes: "Rewrite past dictations in another style." };
     case "history_restyle": {
       const item = history.find((h) => h.id === args.id);
