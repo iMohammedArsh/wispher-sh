@@ -42,3 +42,6 @@ bench-results/
 # Worker local secrets and state
 .dev.vars
 .wrangler/
+
+# Marketing material
+marketing/
