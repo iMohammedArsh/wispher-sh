@@ -36,6 +36,8 @@ run OPTIONS
   --detect            ignore clip languages; let the engine detect (with --languages ml,en to restrict)
   --languages LIST    comma-separated allowed languages for --detect
   --pipeline dsp|raw  dsp (default): Hams' audio clean-up first, like a real dictation; raw: the model alone
+  --pieces SPEC       transcribe in pieces cut at pauses, replayed as a live recording:
+                      default, or first_s,min_s,pause_ms[,max_s] (30,30,60000 is the plain 30 s chunks)
   --conditions SPEC   clean (default), -30dB, fan, office, -30dB+fan, quiet-matrix; comma-separated
   --tag key:value     only clips with this tag (repeatable)
   --only-lang CODE    only clips in this language
@@ -84,6 +86,20 @@ fn load_run(path: &str) -> Result<run::Run, String> {
     serde_json::from_str(&text).map_err(|e| format!("{path}: not a hams-bench results file ({e})"))
 }
 
+fn piece_rules(spec: &str) -> Result<hams_core::audio::dsp::PieceRules, String> {
+    let default = hams_core::audio::dsp::PieceRules::default();
+    if spec == "default" {
+        return Ok(default);
+    }
+    let bad = || format!("--pieces {spec}: expected default or first_s,min_s,pause_ms[,max_s]");
+    let numbers: Vec<f32> = spec.split(',').map(|n| n.trim().parse().map_err(|_| bad())).collect::<Result<_, _>>()?;
+    match numbers[..] {
+        [first_min_s, min_s, pause_ms] => Ok(hams_core::audio::dsp::PieceRules { first_min_s, min_s, pause_ms: pause_ms as u32, ..default }),
+        [first_min_s, min_s, pause_ms, max_s] => Ok(hams_core::audio::dsp::PieceRules { first_min_s, min_s, pause_ms: pause_ms as u32, max_s: max_s as u32 }),
+        _ => Err(bad()),
+    }
+}
+
 fn command_run(args: &Args) -> Result<ExitCode, String> {
     let dir = args.get("corpus").ok_or("--corpus is required")?;
     let spec = args.get("engine").ok_or("--engine is required (e.g. whisper:small)")?;
@@ -103,6 +119,7 @@ fn command_run(args: &Args) -> Result<ExitCode, String> {
         detect: args.has("detect"),
         languages: args.get("languages").map(|l| l.split(',').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect()).unwrap_or_default(),
         verbose: args.has("verbose"),
+        pieces: args.get("pieces").map(piece_rules).transpose()?,
     };
     eprintln!("{} clips × {} condition(s) with {} ({} pipeline)", clips.len(), options.conditions.len(), engine.label(), pipeline.name());
     let result = run::run(&*engine, &clips, dir, &options)?;

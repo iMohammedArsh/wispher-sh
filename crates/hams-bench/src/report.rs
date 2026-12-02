@@ -135,6 +135,19 @@ pub fn print_summary(run: &Run) {
         );
     }
     println!("\nWER = (substitutions + deletions + insertions) / reference words over the whole corpus. RTF = processing time / audio time.");
+    let waits = waits(&run.clips);
+    if let Some((median, worst)) = waits {
+        let pieces: u32 = run.clips.iter().map(|c| c.pieces).sum();
+        let work: u64 = run.clips.iter().map(|c| c.work_ms).sum();
+        println!("Wait after release: median {median} ms, 90th percentile {worst} ms. {pieces} pieces, {:.1} s of processing.", work as f64 / 1000.0);
+    }
+}
+
+/// Median and 90th percentile of what the user waits for after letting go.
+fn waits(clips: &[ClipResult]) -> Option<(u64, u64)> {
+    let mut ms: Vec<u64> = clips.iter().map(|c| c.ms).collect();
+    ms.sort_unstable();
+    (!ms.is_empty()).then(|| (ms[ms.len() / 2], ms[(ms.len() * 9 / 10).min(ms.len() - 1)]))
 }
 
 fn trunc(s: &str, n: usize) -> String {
@@ -252,7 +265,7 @@ mod tests {
 
     fn clip(id: &str, condition: &str, lang: &str, reference: &str, hypothesis: &str) -> ClipResult {
         let (words, chars) = score(reference, hypothesis);
-        ClipResult { id: id.into(), lang: lang.into(), tags: vec!["accent:in".into()], condition: condition.into(), reference: reference.into(), hypothesis: hypothesis.into(), words, chars, ms: 500, audio_ms: 2_000, no_speech: false, error: None }
+        ClipResult { work_ms: 0, pieces: 1, id: id.into(), lang: lang.into(), tags: vec!["accent:in".into()], condition: condition.into(), reference: reference.into(), hypothesis: hypothesis.into(), words, chars, ms: 500, audio_ms: 2_000, no_speech: false, error: None }
     }
 
     fn run(engine: &str, clips: Vec<ClipResult>) -> Run {

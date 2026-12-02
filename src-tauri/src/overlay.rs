@@ -1,7 +1,7 @@
 //! The small always-on-top status pill. It never takes keyboard focus, so the
 //! app you're dictating into stays focused while you speak.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -11,6 +11,8 @@ use crate::controller::{Phase, Status};
 pub const LABEL: &str = "overlay";
 
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// A dictation written in pieces has text to show (its first sentence is done), so the window is the larger one.
+static CAPTION: AtomicBool = AtomicBool::new(false);
 
 pub fn create(app: &AppHandle) {
     if app.get_webview_window(LABEL).is_some() {
@@ -37,11 +39,12 @@ pub fn create(app: &AppHandle) {
 /// The pill keeps one size through recording, working and done, so it never
 /// jumps between phases. The live caption and errors need more room.
 const PILL: (f64, f64) = (232.0, 48.0);
+const CAPTIONED: (f64, f64) = (440.0, 112.0);
 
-fn size_for(status: &Status) -> Option<(f64, f64)> {
+fn size_for(status: &Status, caption: bool) -> Option<(f64, f64)> {
     match status.phase {
         Phase::Idle => None,
-        Phase::Recording if status.preview => Some((440.0, 112.0)),
+        Phase::Recording if status.preview || caption => Some(CAPTIONED),
         Phase::Recording | Phase::Transcribing | Phase::Polishing | Phase::Delivering | Phase::Done => Some(PILL),
         Phase::Error => Some((380.0, 64.0)),
     }
@@ -52,7 +55,10 @@ fn size_for(status: &Status) -> Option<(f64, f64)> {
 pub fn present(app: &AppHandle, status: &Status) {
     let Some(window) = app.get_webview_window(LABEL) else { return };
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
-    let Some((width, height)) = size_for(status) else {
+    if status.phase != Phase::Recording {
+        CAPTION.store(false, Ordering::SeqCst);
+    }
+    let Some((width, height)) = size_for(status, CAPTION.load(Ordering::SeqCst)) else {
         let _ = window.hide();
         return;
     };
@@ -73,6 +79,17 @@ pub fn present(app: &AppHandle, status: &Status) {
                 let _ = window.hide();
             }
         });
+    }
+}
+
+/// Make room for the first sentence of a dictation written in pieces. Only once a
+/// recording, so the window doesn't follow the mouse to another screen later.
+pub fn grow(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(LABEL) else { return };
+    if !CAPTION.swap(true, Ordering::SeqCst) {
+        let (width, height) = CAPTIONED;
+        let _ = window.set_size(LogicalSize::new(width, height));
+        position(app, &window, width, height);
     }
 }
 

@@ -154,6 +154,11 @@ pub struct Settings {
     pub voice_commands: bool,
     /// Show a live transcript in the overlay while recording (uses extra CPU/GPU).
     pub live_preview: bool,
+    /// Transcribe each sentence when the speaker pauses and show it in the overlay,
+    /// so little is left to do after release. The text is still pasted once. `None`
+    /// is automatic: on when speech goes to a Hams server (where it measured better
+    /// on long dictations), off otherwise (more passes for little gain).
+    pub pause_pieces: Option<bool>,
     pub app_styles: bool,
     /// Per-style edits to the built-in prompt and AI on/off.
     pub style_overrides: BTreeMap<Style, StyleOverride>,
@@ -188,6 +193,7 @@ impl Default for Settings {
             remove_fillers: true,
             voice_commands: true,
             live_preview: false,
+            pause_pieces: None,
             app_styles: true,
             style_overrides: BTreeMap::new(),
             app_rules: Vec::new(),

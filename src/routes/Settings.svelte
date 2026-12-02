@@ -491,6 +491,15 @@
           </section>
         {/if}
         <div class="panel">
+          <label class="field">
+            <span>Write while I speak</span>
+            <select value={s.pause_pieces == null ? "auto" : s.pause_pieces ? "on" : "off"} onchange={(e) => app.save({ pause_pieces: e.currentTarget.value === "auto" ? null : e.currentTarget.value === "on" })}>
+              <option value="auto">Automatic (on with a Hams server)</option>
+              <option value="on">On</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+          <p class="small muted">Writes each sentence when you pause and shows it, so there's less to wait for at the end. The text is still pasted once. On this computer's own engine it adds work for little gain.</p>
           {@render toggle("Live preview", remote ? "Not available with a hosted engine." : "Shows your words in the overlay while you speak. Uses more battery.", s.live_preview && !remote, (v) => app.save({ live_preview: v }), remote)}
         </div>
 
@@ -743,6 +752,8 @@
   .chip { height: 26px; padding: 0 10px; border-radius: 999px; font-size: 13px; font-weight: 400; color: var(--muted); border-color: var(--border); }
   .chip.on { background: var(--active); border-color: var(--active); color: var(--text); font-weight: 500; }
   .main-language { max-width: 240px; }
+  .panel > .field { max-width: 340px; }
+  .panel > .field + p { margin: 6px 0 14px; }
   .does { margin: 0; display: flex; flex-direction: column; gap: 6px; }
   .does div { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 12px; align-items: baseline; font-size: 13px; }
   .does dt { color: var(--text); }

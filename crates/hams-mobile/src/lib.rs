@@ -404,6 +404,8 @@ fn phone_defaults(mut settings: Settings) -> Settings {
     }
     // Paste/clipboard modes don't apply: the keyboard inserts directly.
     settings.delivery = DeliveryMode::Paste;
+    // Not until pieces have been timed on a real phone: more passes, more battery.
+    settings.pause_pieces = Some(false);
     settings
 }
 

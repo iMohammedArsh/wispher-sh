@@ -50,6 +50,14 @@ impl Ui for TauriUi {
     }
 
     fn partial(&self, text: &str) {
+        let first_words = {
+            let last = self.last.lock();
+            !text.is_empty() && last.phase == Phase::Recording && !last.preview
+        };
+        // Not while holding the lock: sizing a window waits for the main thread.
+        if first_words {
+            overlay::grow(&self.app);
+        }
         let _ = self.app.emit_to(overlay::LABEL, "partial", text);
     }
 

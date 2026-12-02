@@ -21,6 +21,11 @@ pub trait Engine {
         Ok(())
     }
     fn transcribe(&self, samples: &[f32], request: &Request) -> Result<String, String>;
+    /// The language this audio would be written in, so `--pieces` can keep one
+    /// language for a whole clip. "auto" if the engine decides each time.
+    fn resolve_language(&self, _samples: &[f32], request: &Request) -> String {
+        request.lang.to_string()
+    }
 }
 
 /// `whisper:<model id>`, a server address (`https://host`, `http://127.0.0.1:8080`: the
@@ -112,6 +117,18 @@ impl Engine for Whisper {
         use hams_core::stt::Transcriber;
         let request = hams_core::stt::SttRequest { language: "en".into(), model: self.model.clone(), ..Default::default() };
         self.engine.transcribe(&vec![0.0; 16_000], &request).map(|_| ()).map_err(|e| e.to_string())
+    }
+
+    fn resolve_language(&self, samples: &[f32], request: &Request) -> String {
+        use hams_core::stt::Transcriber;
+        let stt = hams_core::stt::SttRequest {
+            language: request.lang.to_string(),
+            languages: request.languages.to_vec(),
+            model: self.model.clone(),
+            quiet: request.quiet,
+            ..Default::default()
+        };
+        self.engine.resolve_language(samples, &stt)
     }
 
     fn transcribe(&self, samples: &[f32], request: &Request) -> Result<String, String> {

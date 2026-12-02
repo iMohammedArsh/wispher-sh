@@ -15,7 +15,8 @@ use std::time::Duration;
 use parking_lot::Mutex;
 
 use super::mix::Mixer;
-use super::{dsp, Captured, RawAudio};
+use super::dsp::{self, PieceRules};
+use super::{Captured, RawAudio};
 use crate::controller::{Recorder, PREVIEW_WINDOW_SECONDS};
 use crate::error::AppResult;
 
@@ -183,10 +184,36 @@ impl Recorder for PushRecorder {
     fn drain(&self, min_seconds: u32) -> Option<Captured> {
         let rate = self.rate.load(Ordering::Relaxed);
         let chunk = dsp::take_chunk(&mut self.samples.lock(), rate, min_seconds)?;
-        let mut captured = dsp::prepare(&chunk, rate);
-        captured.raw = Some(Arc::new(RawAudio { samples: chunk, rate }));
-        Some(captured)
+        Some(prepared(chunk, rate))
     }
+
+    fn drain_at_pause(&self, rules: &PieceRules, first: bool) -> Option<Captured> {
+        let rate = self.rate.load(Ordering::Relaxed);
+        // Look for the pause in a copy: the capture thread must never wait for it.
+        let so_far = {
+            let samples = self.samples.lock();
+            let enough = rate as usize * (rules.max_s as usize + 3);
+            samples[..enough.min(samples.len())].to_vec()
+        };
+        let cut = dsp::pause_cut(&so_far, rate, rules, first)?;
+        let chunk: Vec<f32> = {
+            let mut samples = self.samples.lock();
+            // Frames are only ever added at the end, so the cut still holds, unless
+            // the recording was stopped meanwhile or the microphone changed rate.
+            if self.rate.load(Ordering::Relaxed) != rate || samples.len() < cut {
+                return None;
+            }
+            samples.drain(..cut).collect()
+        };
+        Some(prepared(chunk, rate))
+    }
+}
+
+/// A piece of a recording still going on, ready for speech-to-text.
+fn prepared(chunk: Vec<f32>, rate: u32) -> Captured {
+    let mut captured = dsp::prepare(&chunk, rate);
+    captured.raw = Some(Arc::new(RawAudio { samples: chunk, rate }));
+    captured
 }
 
 #[cfg(test)]
@@ -326,6 +353,24 @@ mod tests {
         assert!(recorder.drain(10).is_none());
         recorder.push(&tone(6.0, 16_000), 16_000);
         assert!(recorder.drain(10).is_some());
+        assert!(recorder.is_capturing());
+    }
+
+    #[test]
+    fn a_piece_is_taken_at_a_pause_and_recording_goes_on() {
+        let (_mic, recorder) = recorder();
+        let rules = PieceRules::default();
+        recorder.start(None).unwrap();
+        recorder.push(&tone(7.0, 16_000), 16_000);
+        assert!(recorder.drain_at_pause(&rules, true).is_none(), "still talking");
+        recorder.push(&vec![0.0; 16_000], 16_000);
+        let piece = recorder.drain_at_pause(&rules, true).unwrap();
+        assert!(piece.has_speech);
+        let taken = piece.raw.unwrap().samples.len();
+        assert!((7 * 16_000..8 * 16_000).contains(&taken), "took {taken}");
+        // What is left is the rest of the pause, still being recorded.
+        assert_eq!(recorder.samples.lock().len(), 8 * 16_000 - taken);
+        assert!(recorder.drain_at_pause(&rules, false).is_none());
         assert!(recorder.is_capturing());
     }
 }

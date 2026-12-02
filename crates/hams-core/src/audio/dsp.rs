@@ -32,7 +32,7 @@ pub fn prepare(raw: &[f32], rate: u32) -> Captured {
     let mut samples = resample(raw, rate, TARGET_RATE);
     remove_rumble(&mut samples);
 
-    let band = band_pass(&samples);
+    let band = band_pass(&samples, TARGET_RATE);
     if let Some(vad) = analyze(&band, true).filter(|vad| vad.speech_db < QUIET_DB) {
         return prepare_quiet(&samples, &vad, duration_ms);
     }
@@ -187,8 +187,22 @@ fn analyze(samples: &[f32], adaptive: bool) -> Option<Vad> {
     }
     let mut sorted = levels.clone();
     sorted.sort_by(|a, b| a.total_cmp(b));
-    let noise_floor = sorted[sorted.len() / 10];
-    let loudest = sorted[sorted.len() - 1];
+    let voiced = voiced_frames(&levels, sorted[sorted.len() / 10], sorted[sorted.len() - 1], adaptive)?;
+    let count = voiced.iter().filter(|&&v| v).count();
+    let first = voiced.iter().position(|&v| v)?;
+    let last = voiced.iter().rposition(|&v| v)?;
+    let pad_before = 200 * TARGET_RATE as usize / 1000;
+    let pad_after = 350 * TARGET_RATE as usize / 1000;
+    let start = (first * FRAME).saturating_sub(pad_before);
+    let end = ((last + 1) * FRAME + pad_after).min(samples.len());
+    let power: f32 = levels.iter().zip(&voiced).filter(|(_, &v)| v).map(|(&db, _)| 10f32.powf(db / 10.0)).sum();
+    let speech_db = 10.0 * (power / count as f32).max(1e-12).log10();
+    Some(Vad { start, end, voiced, levels, speech_db })
+}
+
+/// Which 30 ms frames are speech, from their levels and the noise floor the caller
+/// measured. None if the whole stretch has no speech in it.
+fn voiced_frames(levels: &[f32], noise_floor: f32, loudest: f32, adaptive: bool) -> Option<Vec<bool>> {
     if loudest < -75.0 {
         return None;
     }
@@ -203,19 +217,81 @@ fn analyze(samples: &[f32], adaptive: bool) -> Option<Vad> {
     let threshold = (noise_floor + margin).max(-75.0).min(loudest - 3.0);
     let voiced: Vec<bool> = levels.iter().map(|&db| db > threshold).collect();
     // Require ~150 ms of voiced frames in total, so clicks and bumps don't count.
-    let count = voiced.iter().filter(|&&v| v).count();
-    if count < 5 {
-        return None;
+    (voiced.iter().filter(|&&v| v).count() >= 5).then_some(voiced)
+}
+
+/// Where a long dictation may be cut into pieces that are transcribed while the
+/// user is still talking.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PieceRules {
+    /// Seconds of speech before the first cut. The first piece fixes the language,
+    /// so it has to be long enough to detect it.
+    pub first_min_s: f32,
+    /// Seconds of speech before every later cut. Whisper does badly on scraps.
+    pub min_s: f32,
+    /// How long the speaker has to stop for.
+    pub pause_ms: u32,
+    /// With no pause this long into a piece, cut at the quietest moment instead.
+    pub max_s: u32,
+}
+
+impl Default for PieceRules {
+    fn default() -> Self {
+        Self { first_min_s: 6.0, min_s: 3.0, pause_ms: 600, max_s: 30 }
     }
-    let first = voiced.iter().position(|&v| v)?;
-    let last = voiced.iter().rposition(|&v| v)?;
-    let pad_before = 200 * TARGET_RATE as usize / 1000;
-    let pad_after = 350 * TARGET_RATE as usize / 1000;
-    let start = (first * FRAME).saturating_sub(pad_before);
-    let end = ((last + 1) * FRAME + pad_after).min(samples.len());
-    let power: f32 = levels.iter().zip(&voiced).filter(|(_, &v)| v).map(|(&db, _)| 10f32.powf(db / 10.0)).sum();
-    let speech_db = 10.0 * (power / count as f32).max(1e-12).log10();
-    Some(Vad { start, end, voiced, levels, speech_db })
+}
+
+/// How many samples of `buffer` (the recording not yet transcribed) make the next
+/// piece, or None to keep listening. The cut is in the middle of the latest pause
+/// with enough speech before it, so both sides keep some silence and no word is
+/// touched. `first` is set until a piece with words has been taken.
+pub fn pause_cut(buffer: &[f32], rate: u32, rules: &PieceRules, first: bool) -> Option<usize> {
+    let frame = (rate as usize * 30 / 1000).max(1);
+    let longest = rate as usize * rules.max_s as usize;
+    let window = &buffer[..buffer.len().min(longest)];
+    let min_speech = if first { rules.first_min_s } else { rules.min_s };
+    let need = ((min_speech * 1000.0 / 30.0).ceil() as usize).max(1);
+    let pause = (rules.pause_ms as usize).div_ceil(30).max(1);
+
+    let mut cut = None;
+    if window.len() >= (need + pause) * frame {
+        // The voice band only, so a fan or a hum doesn't count as someone speaking.
+        let levels: Vec<f32> = band_pass(window, rate).chunks_exact(frame).map(frame_db).collect();
+        // The floor comes from the quietest 2%, not `prepare`'s 10%: in half a minute
+        // of talking, a single pause is much less than a tenth of the audio. Exact
+        // digital silence (a mic starting up) says nothing about the room.
+        let mut sorted: Vec<f32> = levels.iter().copied().filter(|&db| db > -100.0).collect();
+        sorted.sort_by(|a, b| a.total_cmp(b));
+        let voiced = sorted.last().and_then(|&loudest| voiced_frames(&levels, sorted[sorted.len() / 50], loudest, true));
+        if let Some(voiced) = voiced {
+            let (mut speech, mut quiet) = (0, 0);
+            for (i, &is_speech) in voiced.iter().enumerate() {
+                if is_speech {
+                    speech += 1;
+                    quiet = 0;
+                    continue;
+                }
+                quiet += 1;
+                if quiet >= pause && speech >= need {
+                    let began = i + 1 - quiet;
+                    cut = Some(began * frame + quiet * frame / 2);
+                }
+            }
+        }
+    }
+    if cut.is_some() || buffer.len() < longest {
+        return cut;
+    }
+    // Someone who never pauses: the same cut a voice note would make.
+    let end = buffer.len().min(rate as usize * (rules.max_s as usize + 3));
+    Some(quiet_split(&buffer[..end], rate, rate as usize * 3))
+}
+
+/// The loudest 30 ms of the voice band, in dBFS: how loud the speaking in a stretch
+/// of audio was.
+pub fn peak_voice_db(samples: &[f32], rate: u32) -> f32 {
+    let frame = (rate as usize * 30 / 1000).max(1);
+    band_pass(samples, rate).chunks(frame).map(frame_db).fold(-120.0, f32::max)
 }
 
 /// One second-order filter section (RBJ cookbook, Butterworth Q).
@@ -249,9 +325,11 @@ impl Biquad {
 
 /// A copy of the audio limited to the voice band (300 Hz to 5 kHz). Whispers
 /// are all breath and consonants in that band; fans, hum and rumble are not.
-fn band_pass(samples: &[f32]) -> Vec<f32> {
-    let rate = TARGET_RATE as f32;
-    let (mut high, mut low) = (Biquad::new(false, 300.0, rate), Biquad::new(true, 5_000.0, rate));
+fn band_pass(samples: &[f32], rate: u32) -> Vec<f32> {
+    let rate = rate as f32;
+    // An 8 kHz headset has nothing above 4 kHz, and a filter can't be set past that.
+    let top = 5_000.0_f32.min(rate * 0.45);
+    let (mut high, mut low) = (Biquad::new(false, 300.0, rate), Biquad::new(true, top, rate));
     samples.iter().map(|&s| low.process(high.process(s))).collect()
 }
 
@@ -459,6 +537,110 @@ mod tests {
             .collect()
     }
 
+    /// Speech-like audio: bursts at syllable rate, so there is something for the
+    /// detector to compare against.
+    fn talk(rate: u32, seconds: f32, amplitude: f32) -> Vec<f32> {
+        (0..(rate as f32 * seconds) as usize)
+            .map(|i| {
+                let t = i as f32 / rate as f32;
+                let envelope = 0.6 + 0.4 * (2.0 * std::f32::consts::PI * 4.0 * t).sin();
+                amplitude * envelope * (2.0 * std::f32::consts::PI * 700.0 * t).sin()
+            })
+            .collect()
+    }
+
+    /// A quiet room: faint pseudo-random noise.
+    fn hush(rate: u32, seconds: f32) -> Vec<f32> {
+        let mut state = 0x2545_f491_u32;
+        (0..(rate as f32 * seconds) as usize)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                (state as f32 / u32::MAX as f32 - 0.5) * 0.001
+            })
+            .collect()
+    }
+
+    fn join(parts: &[Vec<f32>]) -> Vec<f32> {
+        parts.concat()
+    }
+
+    fn seconds(cut: usize, rate: u32) -> f32 {
+        cut as f32 / rate as f32
+    }
+
+    #[test]
+    fn a_piece_is_cut_inside_a_pause() {
+        let rate = 48_000;
+        let audio = join(&[talk(rate, 7.0, 0.2), hush(rate, 0.8), talk(rate, 1.0, 0.2)]);
+        let cut = pause_cut(&audio, rate, &PieceRules::default(), true).unwrap();
+        assert!((7.2..7.6).contains(&seconds(cut, rate)), "cut at {}", seconds(cut, rate));
+    }
+
+    #[test]
+    fn a_pause_still_going_on_is_cut_as_soon_as_it_is_long_enough() {
+        let rate = 16_000;
+        let audio = join(&[talk(rate, 7.0, 0.2), hush(rate, 0.5)]);
+        assert_eq!(pause_cut(&audio, rate, &PieceRules::default(), true), None);
+        let audio = join(&[talk(rate, 7.0, 0.2), hush(rate, 0.7)]);
+        let cut = pause_cut(&audio, rate, &PieceRules::default(), true).unwrap();
+        assert!((7.2..7.5).contains(&seconds(cut, rate)), "cut at {}", seconds(cut, rate));
+    }
+
+    #[test]
+    fn the_first_piece_needs_more_speech_than_later_ones() {
+        let rate = 16_000;
+        let audio = join(&[talk(rate, 4.0, 0.2), hush(rate, 0.8)]);
+        assert_eq!(pause_cut(&audio, rate, &PieceRules::default(), true), None);
+        assert!(pause_cut(&audio, rate, &PieceRules::default(), false).is_some());
+    }
+
+    #[test]
+    fn short_gaps_inside_speech_are_not_pauses() {
+        let rate = 16_000;
+        // A silent stop consonant, then a gap shorter than a pause.
+        let audio = join(&[talk(rate, 4.0, 0.2), hush(rate, 0.04), talk(rate, 4.0, 0.2), hush(rate, 0.35), talk(rate, 2.0, 0.2)]);
+        assert_eq!(pause_cut(&audio, rate, &PieceRules::default(), true), None);
+    }
+
+    #[test]
+    fn the_latest_pause_wins_when_transcription_has_fallen_behind() {
+        let rate = 16_000;
+        let audio = join(&[talk(rate, 7.0, 0.2), hush(rate, 0.8), talk(rate, 5.0, 0.2), hush(rate, 0.8), talk(rate, 1.0, 0.2)]);
+        let cut = pause_cut(&audio, rate, &PieceRules::default(), true).unwrap();
+        assert!((13.0..13.4).contains(&seconds(cut, rate)), "cut at {}", seconds(cut, rate));
+    }
+
+    #[test]
+    fn a_whisper_with_pauses_is_cut_too() {
+        let rate = 16_000;
+        let audio = join(&[talk(rate, 7.0, 0.008), hush(rate, 0.8), talk(rate, 1.0, 0.008)]);
+        assert!(pause_cut(&audio, rate, &PieceRules::default(), true).is_some());
+    }
+
+    #[test]
+    fn a_room_with_nobody_speaking_is_not_cut() {
+        let rate = 16_000;
+        assert_eq!(pause_cut(&hush(rate, 20.0), rate, &PieceRules::default(), true), None);
+    }
+
+    #[test]
+    fn eight_khz_headsets_work() {
+        let rate = 8_000;
+        let audio = join(&[talk(rate, 7.0, 0.2), hush(rate, 0.8)]);
+        assert!(pause_cut(&audio, rate, &PieceRules::default(), true).is_some());
+    }
+
+    #[test]
+    fn someone_who_never_pauses_is_cut_at_the_longest_piece() {
+        let rate = 16_000;
+        let rules = PieceRules::default();
+        assert_eq!(pause_cut(&talk(rate, 29.0, 0.2), rate, &rules, true), None);
+        let cut = pause_cut(&talk(rate, 31.0, 0.2), rate, &rules, true).unwrap();
+        assert!((27.0..=31.0).contains(&seconds(cut, rate)), "cut at {}", seconds(cut, rate));
+    }
+
     #[test]
     fn resample_keeps_duration_and_frequency() {
         let input = tone(48_000, 2.0, 440.0, 0.5);
@@ -566,7 +748,7 @@ mod tests {
             out.extend(burst);
             out.extend(vec![0.0; 2_400]);
         }
-        let mut shaped = band_pass(&out);
+        let mut shaped = band_pass(&out, TARGET_RATE);
         let active: Vec<f32> = shaped.iter().copied().filter(|s| s.abs() > 1e-9).collect();
         let gain = 10f32.powf((dbfs - rms_db(&active)) / 20.0);
         shaped.iter_mut().for_each(|s| *s *= gain);

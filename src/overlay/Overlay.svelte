@@ -32,6 +32,8 @@
   });
 
   const phase = $derived(status?.phase ?? "idle");
+  /** Live preview always makes room; a dictation written in pieces only once it has words. */
+  const captioned = $derived(phase === "recording" && !!(status?.preview || partial));
   const working = $derived(phase === "transcribing" || phase === "polishing" || phase === "delivering");
   const note = $derived(status?.kind === "note");
   const command = $derived(status?.kind === "command");
@@ -43,13 +45,15 @@
   );
 </script>
 
-{#if phase === "recording" && status?.preview}
+{#if captioned}
   <div class="caption" aria-live="polite">
-    {#if partial}<p>{partial}</p>{:else}<p class="hint">Listening…</p>{/if}
+    <div class="lines">
+      {#if partial}<p>{partial}</p>{:else}<p class="hint">Listening…</p>{/if}
+    </div>
   </div>
 {/if}
 
-<div class="pill {phase}" class:below={phase === "recording" && status?.preview}>
+<div class="pill {phase}" class:below={captioned}>
   {#if phase === "recording"}
     {#if note}
       <!-- A long note is never one click from being thrown away; discard it from the Notes screen. -->
@@ -104,7 +108,9 @@
     box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.2), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
     -webkit-user-select: none; user-select: none;
   }
-  .caption p { margin: 0; font-size: 13px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  /* Two lines, filled from the bottom: when the text is longer, the newest words stay. */
+  .lines { display: flex; flex-direction: column; justify-content: flex-end; max-height: 2.7em; overflow: hidden; line-height: 1.35; }
+  .caption p { margin: 0; flex: none; }
   .caption .hint { opacity: 0.55; }
   .pill.error { border-radius: 16px; padding: 0 16px; justify-content: flex-start; }
 

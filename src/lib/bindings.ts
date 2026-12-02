@@ -301,6 +301,13 @@ export type Settings_Deserialize = {
 	voice_commands?: boolean,
 	/**  Show a live transcript in the overlay while recording (uses extra CPU/GPU). */
 	live_preview?: boolean,
+	/**
+	 *  Transcribe each sentence when the speaker pauses and show it in the overlay,
+	 *  so little is left to do after release. The text is still pasted once. `None`
+	 *  is automatic: on when speech goes to a Hams server (where it measured better
+	 *  on long dictations), off otherwise (more passes for little gain).
+	 */
+	pause_pieces?: boolean | null,
 	app_styles?: boolean,
 	/**  Per-style edits to the built-in prompt and AI on/off. */
 	style_overrides?: Partial<{ [key in Style]: StyleOverride_Deserialize }>,
@@ -343,6 +350,13 @@ export type Settings_Serialize = {
 	voice_commands: boolean,
 	/**  Show a live transcript in the overlay while recording (uses extra CPU/GPU). */
 	live_preview: boolean,
+	/**
+	 *  Transcribe each sentence when the speaker pauses and show it in the overlay,
+	 *  so little is left to do after release. The text is still pasted once. `None`
+	 *  is automatic: on when speech goes to a Hams server (where it measured better
+	 *  on long dictations), off otherwise (more passes for little gain).
+	 */
+	pause_pieces: boolean | null,
 	app_styles: boolean,
 	/**  Per-style edits to the built-in prompt and AI on/off. */
 	style_overrides: Partial<{ [key in Style]: StyleOverride_Serialize }>,

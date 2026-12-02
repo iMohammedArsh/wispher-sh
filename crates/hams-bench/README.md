@@ -54,6 +54,13 @@ go in the same layout. Under about 1,000 reference words, small differences are 
 - `--conditions clean,-30dB+fan` or `quiet-matrix`: quieter audio and room noise, deterministic.
 - `--detect --languages ml,en`: ignore clip languages and measure language detection too.
 - `--tag accent:kerala`, `--only-lang ml`, `--limit 20`: subsets.
+- `--pieces default` (or `first_s,min_s,pause_ms[,max_s]`): replay each clip as a live recording, cut at pauses
+  the way "Write while I speak" does, and report the wait after release (what is left to do when the clip ends,
+  counting a piece still being transcribed) next to WER. `--pieces 30,30,60000` is the plain 30 s chunks the app
+  uses without that setting, so `compare` of the two is the honest before/after. For long dictations build clips
+  by joining sentences with 0.3 to 1.2 s of faint noise between them; one-sentence clips never reach a cut.
+  The Mac app has no IndicConformer: to score its Malayalam, run with a `HOME` whose `Library/Application
+  Support/Hams/models` links only the Whisper files (the bench otherwise uses the Conformer when it is installed).
 - Results go to `bench-results/` (git-ignored). Keep baselines you want to gate on in `bench/baselines/`.
 
 ## Not covered yet
