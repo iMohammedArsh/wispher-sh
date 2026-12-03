@@ -49,6 +49,9 @@ export const FRAMES: Frame[] = [
   },
 ];
 
+/** Apps named in the strip under the hero. Hams pastes at the cursor, so any app works. */
+export const APPS = ["Slack", "Mail", "Messages", "Notion", "Cursor", "Linear", "WhatsApp", "Notes"];
+
 export const EXAMPLES = [
   { label: "“…new paragraph…”", text: "Hi Priya new paragraph uh thanks for the notes, I'll send the draft tonight." },
   { label: "“Uh, can you grab um milk…”", text: "Uh, can you grab um milk and bread on the way home?" },
@@ -119,7 +122,7 @@ export const SWITCHES: Switch[] = [
 /** Everything Hams sends over the network, and when. */
 export const LEDGER = [
   { what: "Your voice", where: "Stays on this Mac, unless you choose Hams cloud", local: true },
-  { what: "Speech model", where: "Downloaded once, 466 MB", local: false },
+  { what: "Speech model", where: "Downloaded once, then used offline", local: false },
   { what: "Update check", where: "GitHub, every 6 hours", local: false },
   { what: "Account", where: "Your email and devices. Nothing you say", local: false },
 ];
@@ -155,7 +158,7 @@ export const FAQ: { q: string; a: string[] }[] = [
     q: "How do I install it?",
     a: [
       "The quickest way is the one line for Terminal under “Ready to talk?” below. It downloads Hams, puts it in Applications and opens it, with no warnings.",
-      "Or download the DMG and drag Hams into Applications. Because Hams isn’t registered with Apple, macOS says it can’t check the app the first time you open it. Open System Settings → Privacy & Security, scroll down and click Open Anyway. You do this once; updates install from inside Hams.",
+      "Or download the DMG and drag Hams into Applications. Because Hams isn’t registered with Apple, macOS says it can’t check the app the first time you open it. Open System Settings → Privacy & Security, scroll down and click Open Anyway. You do this once; updates install from inside Hams. A step-by-step guide is at hams.wusla.co/install-guide.",
     ],
   },
   {
@@ -176,7 +179,7 @@ export const FAQ: { q: string; a: string[] }[] = [
   },
   {
     q: "Which Macs does it run on?",
-    a: ["Any Mac on macOS 12 Monterey or later, Apple Silicon or Intel. On first launch Hams downloads its speech model (466 MB for the recommended one), or you can choose Hams cloud and skip the download. A Windows version is in progress."],
+    a: ["Any Mac on macOS 12 Monterey or later, Apple Silicon or Intel. On first launch Hams downloads its speech model, or you can choose Hams cloud and skip the download. A Windows version is in progress."],
   },
   {
     q: "What permissions does it ask for?",

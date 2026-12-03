@@ -1,56 +1,113 @@
 <script lang="ts">
-  // "You talk. … Hams types." with real dictations passing between the two
-  // halves. The stage is sticky; scrolling through the section moves the reel
-  // one dictation at a time. The first frame only shows as the strip's top edge.
-  import { DMG, FRAMES } from "../lib/content";
-  import AppFrame from "./AppFrame.svelte";
+  // The first screen: a very large headline, then the plain words and the download on the left
+  // and a Mac on the right that dictates the same few messages over and over, pill and all.
+  import { DMG, FRAMES, type Frame, type PillState } from "../lib/content";
+  import { reduced } from "../lib/motion";
+  import Pair from "./Pair.svelte";
+  import Pill from "./Pill.svelte";
 
-  let hero: HTMLElement;
-  let index = $state(1);
+  type Spoken = Extract<Frame, { raw: string }>;
+  const pick = (app: string) => FRAMES.find((f): f is Spoken => "raw" in f && f.app.startsWith(app))!;
+  const frames = [pick("Mail"), pick("Slack"), pick("Messages")];
+  const CTX: Record<string, string> = { Mail: "To: Priya", Slack: "Message #design", Messages: "iMessage" };
 
+  let index = $state(0);
+  let phase = $state<"recording" | "working" | "done">("done");
+  let working = $state("Hearing");
+  let said = $state(0);
+  let stage: HTMLElement;
+
+  const frame = $derived(frames[index]);
+  const words = $derived(frame.raw.split(/\s+/));
+  const pill = $derived<PillState>(
+    phase === "recording"
+      ? { kind: "recording", time: `0:0${Math.min(9, Math.max(1, Math.ceil(said / 3)))}` }
+      : phase === "working"
+        ? { kind: "working", label: working }
+        : frame.pill,
+  );
+
+  // Record, hear, polish, paste. The first message is already pasted, so the page reads
+  // as finished with no script, and with reduced motion it stays that way.
   $effect(() => {
-    let queued = false;
-    const step = () => {
-      queued = false;
-      const travel = hero.offsetHeight - innerHeight;
-      const progress = travel > 0 ? Math.min(1, Math.max(0, -hero.getBoundingClientRect().top / travel)) : 0;
-      const steps = FRAMES.length - 1;
-      index = 1 + Math.min(steps - 1, Math.floor(progress * steps));
-      hero.style.setProperty("--p", progress.toFixed(3));
+    if (reduced()) return;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    let tick: ReturnType<typeof setInterval> | undefined;
+    const later = (fn: () => void, ms: number) => timers.push(setTimeout(fn, ms));
+    const cycle = (next: number) => {
+      const count = frames[next].raw.split(/\s+/).length;
+      index = next;
+      phase = "recording";
+      said = 0;
+      tick = setInterval(() => {
+        said += 1;
+        if (said >= count) clearInterval(tick);
+      }, 190);
+      const rec = count * 190 + 500;
+      later(() => ((phase = "working"), (working = "Hearing")), rec);
+      later(() => (working = "Polishing"), rec + 700);
+      later(() => (phase = "done"), rec + 1400);
+      later(() => cycle((next + 1) % frames.length), rec + 1400 + 4500);
     };
-    const onScroll = () => {
-      if (queued) return;
-      queued = true;
-      requestAnimationFrame(step);
-    };
-    step();
-    addEventListener("scroll", onScroll, { passive: true });
-    addEventListener("resize", onScroll);
+    later(() => cycle(1), 4200);
     return () => {
-      removeEventListener("scroll", onScroll);
-      removeEventListener("resize", onScroll);
+      timers.forEach(clearTimeout);
+      clearInterval(tick);
+    };
+  });
+
+  // The window leans a few degrees toward the pointer.
+  $effect(() => {
+    if (!document.documentElement.classList.contains("anim") || !matchMedia("(hover: hover)").matches) return;
+    const move = (e: PointerEvent) => {
+      const r = stage.getBoundingClientRect();
+      stage.style.setProperty("--ry", `${(((e.clientX - r.left) / r.width - 0.5) * 5).toFixed(2)}deg`);
+      stage.style.setProperty("--rx", `${((0.5 - (e.clientY - r.top) / r.height) * 4).toFixed(2)}deg`);
+    };
+    const leave = () => {
+      stage.style.setProperty("--ry", "0deg");
+      stage.style.setProperty("--rx", "0deg");
+    };
+    stage.addEventListener("pointermove", move);
+    stage.addEventListener("pointerleave", leave);
+    return () => {
+      stage.removeEventListener("pointermove", move);
+      stage.removeEventListener("pointerleave", leave);
     };
   });
 </script>
 
-<section class="hero" aria-labelledby="hero-title" bind:this={hero}>
-  <div class="hero-stage">
-    <h1 id="hero-title" class="hero-title">
-      <span class="half line"><span>You talk.</span></span>
-      <span class="half second line"><span>Hams types.</span></span>
+<section class="hero" aria-labelledby="hero-title">
+  <div class="wrap">
+    <span class="eyebrow">Voice typing for Mac</span>
+    <h1 id="hero-title">
+      <span class="ln"><span class="w" style="--i:0">Hold</span> <span class="w" style="--i:1">a</span> <span class="w" style="--i:2">key</span> <span class="w" style="--i:3">and</span> <span class="w" style="--i:4">talk.</span></span>
+      <span class="ln"><span class="w" style="--i:5">Hams</span> <span class="w" style="--i:6">types</span> <span class="w" style="--i:7">it,</span> <span class="w mk" style="--i:8">clean.</span></span>
     </h1>
-    <div class="reel-window">
-      <div class="reel" style:--i={index}>
-        {#each FRAMES as frame, i (i)}
-          <AppFrame {frame} on={i === index} />
-        {/each}
+    <div class="hero-grid">
+      <div class="hero-copy">
+        <p class="lead">Your words go to the app you were in, without the ums and the false starts. The speech model runs on your Mac, so your voice stays with you.</p>
+        <div class="cta-row">
+          <a class="btn primary" href={DMG}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11" /><path d="m7 11 5 5 5-5" /><path d="M5 20h14" /></svg>
+            Download for Mac
+          </a>
+          <a class="btn ghost" href="#try">Try it in your browser</a>
+        </div>
+        <p class="fine">Free. macOS 12 or later, Apple Silicon and Intel. <a href="#get">Install with one line</a> instead.</p>
       </div>
-    </div>
-    <div class="hero-foot">
-      <p>Hams is a free Mac app. Hold <kbd>Right ⌥</kbd> in any app, speak, let go, and clean text appears at your cursor.</p>
-      <div class="hero-actions">
-        <a class="button voice" href={DMG}>Download for Mac</a>
-        <a class="link" href="#get">or install with one line</a>
+
+      <div class="stage" bind:this={stage} data-state={phase} role="img" aria-label="Hams turning a spoken sentence into a clean message in {frame.app.split(' · ')[0]}">
+        <div class="win">
+          <div class="win-bar"><i></i><i></i><i></i><b>{frame.app}</b></div>
+          <div class="compose">
+            <div class="ctx">{CTX[frame.app.split(" · ")[0]]}</div>
+            <div class="body">{#if phase === "done"}{frame.text}{:else}<span class="caret"></span>{/if}</div>
+          </div>
+        </div>
+        <div class="live" aria-hidden="true">{words.slice(0, said).join(" ")}</div>
+        <div class="stage-hw" data-hidden={phase !== "done"}><Pair raw={frame.raw} text={frame.text} /></div>
+        <div class="stage-pill"><Pill state={pill} /></div>
       </div>
     </div>
   </div>

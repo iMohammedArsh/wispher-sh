@@ -1,38 +1,63 @@
 <script lang="ts">
-  // The closing choice: the DMG, or one line in Terminal that installs Hams
-  // without the "can't be checked" warning.
-  import { DMG, INSTALL_COMMAND, REPO } from "../lib/content";
-  import { lines, onceInView, stagger, typeOut } from "../lib/motion";
+  // The closing choice: the DMG, or one line in Terminal that installs Hams without the
+  // "can't be checked" warning. The equaliser is the app's pill, turned into a skyline.
+  import { DMG, INSTALL_COMMAND, SITE } from "../lib/content";
+  import Words from "./Words.svelte";
 
-  // The Terminal line types itself out once, the first time it's on screen.
-  let shown = $state(INSTALL_COMMAND);
-  let line: HTMLElement;
-  $effect(() => onceInView(line, () => typeOut(INSTALL_COMMAND, (s) => (shown = s), { speed: 26 })));
+  let copied = $state<"" | "Copied" | "Press ⌘C">("");
+  let code: HTMLElement;
 
-  let copied = $state(false);
   async function copy() {
     try {
       await navigator.clipboard.writeText(INSTALL_COMMAND);
-      copied = true;
-      setTimeout(() => (copied = false), 2000);
+      copied = "Copied";
     } catch {
-      // No clipboard access: the line is selectable text anyway.
+      // No clipboard access: select the line so ⌘C works.
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      const selection = getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      copied = "Press ⌘C";
     }
+    setTimeout(() => (copied = ""), 2000);
   }
+
+  const bars = Array.from({ length: 96 }, (_, q) => 24 + Math.round(Math.abs(Math.sin(q * 0.7) * Math.cos(q * 0.23)) * 52));
 </script>
 
-<section id="get" class="cta" aria-labelledby="cta-title">
-  <h2 id="cta-title" class="display cta-title" use:lines={{ gap: 160 }}><span class="line"><span>Ready</span></span> <span class="line"><span>to talk?</span></span></h2>
-  <div class="cta-choice" use:stagger={{ gap: 90, from: 2 }}>
-    <div class="cta-row">
-      <a class="button" href={DMG}>Download for Mac</a>
-      <span class="or">or</span>
-      <button type="button" class="button light" onclick={copy}>{copied ? "Copied" : "Copy the Terminal line"}</button>
+<section class="get" id="get" aria-labelledby="get-title">
+  <div class="wrap">
+    <div class="get-grid">
+      <div>
+        <span class="eyebrow" data-reveal>Download</span>
+        <h2 id="get-title"><Words text="Ready to talk?" /></h2>
+        <p class="lead" data-reveal>Hams is free. Download it, hold the key, say something.</p>
+        <div class="cta-row" data-reveal>
+          <a class="btn primary" href={DMG}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11" /><path d="m7 11 5 5 5-5" /><path d="M5 20h14" /></svg>
+            Download for Mac
+          </a>
+          <a class="btn ghost" href="{SITE}/install-guide/">Install guide</a>
+        </div>
+        <p class="fine" data-reveal>Using Android? <a href="https://play.google.com/store/apps/details?id=com.wusla.hams">Get the voice keyboard on Google Play</a>.</p>
+      </div>
+      <div class="cmd" data-reveal>
+        <div class="lab">Or, in Terminal</div>
+        <p class="p">Skips the macOS warning. Downloads Hams, puts it in Applications and opens it.</p>
+        <div class="line">
+          <code bind:this={code}>{INSTALL_COMMAND}</code>
+          <button class="copy" type="button" onclick={copy}>{copied || "Copy"}</button>
+        </div>
+      </div>
     </div>
-    <pre class="install" bind:this={line} aria-label={INSTALL_COMMAND}><code>{shown}<span class="caret"></span></code></pre>
-    <p>
-      The Terminal line installs Hams into Applications and opens it, with no warning from macOS. Free, with a sign-in by email, for any Mac on macOS 12 or later.
-      <a class="link" href={REPO}>Read the code</a>.
-    </p>
+    <div class="eq" aria-hidden="true">{#each bars as h, i (i)}<span style:--i={i} style:height="{h}px"></span>{/each}</div>
+    <div class="reqs" data-reveal>
+      <span><b>macOS 12</b> or later</span>
+      <span><b>Apple Silicon</b> and Intel</span>
+      <span><b>Free</b>, with an email sign-in</span>
+      <span><b>Code</b> on GitHub</span>
+      <span><b>Windows</b> in progress</span>
+    </div>
   </div>
 </section>

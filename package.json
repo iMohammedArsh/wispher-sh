@@ -17,7 +17,8 @@
     "site:preview": "vite preview --config site/vite.config.ts --port 1432"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.12.4"
+    "@tauri-apps/api": "^2.12.4",
+    "gsap": "^3.12.5"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^6.2.4",

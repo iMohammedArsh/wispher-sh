@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Install Hams on your Mac in a minute, and what to do if macOS says it can't check the app." />
+    <meta name="theme-color" content="#090a0c" />
+    <title>Install Hams on your Mac</title>
+    <link rel="canonical" href="https://hams.wusla.co/install-guide/" />
+    <link rel="icon" href="/img/icon.png" />
+    <link rel="stylesheet" href="/privacy/policy.css" />
+  </head>
+  <body>
+    <header class="nav">
+      <a class="brand" href="/" aria-label="Hams home"><span class="brand-mark" aria-hidden="true"></span>Hams</a>
+      <a class="nav-link active" href="/install-guide/">Install</a>
+    </header>
+    <main class="policy">
+      <p class="eyebrow">HAMS FOR MAC · HELP</p>
+      <h1>Install Hams on your Mac</h1>
+      <p class="lede">Two ways, both take about a minute. Hams for Mac needs an Apple silicon or Intel Mac. The first time it opens, it asks for the microphone and Accessibility; it says why on screen.</p>
+
+      <section>
+        <h2>Option 1: one line in Terminal</h2>
+        <p>This is the quickest way, and macOS shows no warning.</p>
+        <ol>
+          <li>Open <strong>Terminal</strong> (press <kbd>⌘</kbd> <kbd>Space</kbd>, type “Terminal”, press Return).</li>
+          <li>Paste this line and press Return:<br /><code>curl -fsSL https://hams.wusla.co/install | bash</code></li>
+          <li>Hams is put in Applications and opens. The line checks that the app carries Hams’ signing certificate before it installs anything, and stops if it doesn’t.</li>
+        </ol>
+        <p>You can read the script first at <a href="/install">hams.wusla.co/install</a>.</p>
+      </section>
+
+      <section>
+        <h2>Option 2: download the DMG</h2>
+        <ol>
+          <li>Download <a href="/download">Hams-macOS.dmg</a>, open it and drag <strong>Hams</strong> into <strong>Applications</strong>.</li>
+          <li>Open Hams from Applications. macOS will say it can’t check the app for malware. That is expected: Hams isn’t registered with Apple yet. Click <strong>Done</strong> (or <strong>OK</strong>), not Move to Trash.</li>
+          <li>Open <strong>System Settings → Privacy &amp; Security</strong> and scroll down to the <em>Security</em> section.</li>
+          <li>You will see “Hams was blocked to protect your Mac.” Click <strong>Open Anyway</strong>.</li>
+          <li>Enter your password or use Touch ID, then click <strong>Open</strong> when macOS asks once more.</li>
+        </ol>
+        <p>You do this once. Updates install from inside Hams and don’t ask again. The steps are the same on macOS 14, 15 and 26; only the look of System Settings differs.</p>
+        <p><strong>No “Open Anyway” button?</strong> It appears for about an hour after you try to open the app. Open Hams once more, then go straight back to Privacy &amp; Security.</p>
+      </section>
+
+      <section>
+        <h2>Is it safe to click Open Anyway?</h2>
+        <p>Only for apps you trust and got from the place you expect. Hams is open source at <a href="/github">github.com/iMohammedArsh/wispher-sh</a>, and every update is signed with a key that stays offline; Hams checks that signature before installing one. We would rather join Apple’s developer program and remove this step, and we will once Hams can pay for it.</p>
+      </section>
+
+      <section>
+        <h2>First start</h2>
+        <ol>
+          <li>Sign in with the 6-digit code we email you, or with Google.</li>
+          <li>Allow the <strong>microphone</strong> and <strong>Accessibility</strong> when asked. Accessibility lets Hams watch for your shortcut and paste the text.</li>
+          <li>Hold <kbd>Right ⌥</kbd>, talk, and let go. Your words appear where you were typing.</li>
+        </ol>
+        <p>If something doesn’t work, open Hams → Settings → Health. It lists what is missing and how to fix it, and <em>Report a problem</em> writes an email you can read before sending.</p>
+      </section>
+    </main>
+  </body>
+</html>

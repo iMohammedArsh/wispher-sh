@@ -1,19 +1,28 @@
 <script lang="ts">
-  // The heading stays while the questions scroll past; one answer open at a time.
+  // One answer open at a time. The install guide's address in the first answer is a link.
   import { FAQ } from "../lib/content";
-  import { lines, stagger } from "../lib/motion";
+  import Words from "./Words.svelte";
+
+  const GUIDE = "hams.wusla.co/install-guide";
 </script>
 
-<section id="faq" class="faq" aria-labelledby="faq-title">
-  <div class="faq-side">
-    <h2 id="faq-title" class="head" use:lines><span class="line"><span>Before you install</span></span></h2>
-  </div>
-  <div class="tiles" use:stagger={{ gap: 60 }}>
-    {#each FAQ as item, i (item.q)}
-      <details name="faq" open={i === 0}>
-        <summary>{item.q}<span class="plus" aria-hidden="true"><i></i><i></i></span></summary>
-        <div class="answer-text">{#each item.a as paragraph (paragraph)}<p>{paragraph}</p>{/each}</div>
-      </details>
-    {/each}
+<section id="faq" aria-labelledby="faq-title">
+  <div class="wrap faq-grid">
+    <div>
+      <span class="eyebrow" data-reveal>Questions</span>
+      <h2 id="faq-title"><Words text="Before you install." /></h2>
+    </div>
+    <div class="faq">
+      {#each FAQ as item, i (item.q)}
+        <details name="faq" open={i === 0} data-reveal>
+          <summary>{item.q}</summary>
+          <div class="ans">
+            {#each item.a as paragraph (paragraph)}
+              <p>{#each paragraph.split(GUIDE) as part, p (p)}{#if p}<a href="https://{GUIDE}/">{GUIDE}</a>{/if}{part}{/each}</p>
+            {/each}
+          </div>
+        </details>
+      {/each}
+    </div>
   </div>
 </section>
