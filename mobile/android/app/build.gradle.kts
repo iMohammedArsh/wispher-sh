@@ -45,7 +45,9 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            // Never fall back to the debug key: without keystore.properties the release build
+            // stays unsigned, which Play and the installer both refuse.
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -99,6 +101,8 @@ dependencies {
     implementation("net.java.dev.jna:jna:5.17.0@aar")
 
     testImplementation("junit:junit:4.13.2")
+    // The real org.json: the Android jar's copy only has stubs that return defaults.
+    testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
 }

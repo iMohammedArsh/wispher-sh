@@ -34,7 +34,7 @@ import com.wusla.hams.ui.components.SwitchRow
 import com.wusla.hams.ui.theme.HamsType
 import com.wusla.hams.ui.theme.Tokens
 
-private val PLATFORMS = mapOf("macos" to "macOS", "windows" to "Windows", "linux" to "Linux", "android" to "Android", "ios" to "iOS")
+private val PLATFORMS = mapOf("macos" to "macOS", "windows" to "Windows", "linux" to "Linux", "android" to "Android", "ios" to "iOS", "web" to "Web browser")
 
 /** You → Account: who is signed in, on which devices, and the way out. */
 @Composable
@@ -42,6 +42,7 @@ fun AccountArea(model: AppModel) {
     val c = Tokens.colors
     val account = Hams.account.collectAsState().value ?: return
     var name by remember(account.name) { mutableStateOf(account.name) }
+    var wipeHistory by remember { mutableStateOf(false) }
     // Another device may have signed in or out; offline just shows what we last knew.
     LaunchedEffect(Unit) { io { accountRefresh() } }
 
@@ -71,7 +72,11 @@ fun AccountArea(model: AppModel) {
                 Column(Modifier.weight(1f)) {
                     Text(device.name, style = HamsType.written, color = c.text)
                     Text(
-                        "${PLATFORMS[device.platform] ?: device.platform} · Hams ${device.appVersion} · ${relativeTime(device.lastUsedAt * 1000)}",
+                        listOfNotNull(
+                            PLATFORMS[device.platform] ?: device.platform,
+                            "Hams ${device.appVersion}".takeIf { device.platform != "web" },
+                            relativeTime(device.lastUsedAt * 1000),
+                        ).joinToString(" · "),
                         style = HamsType.small, color = c.muted,
                     )
                 }
@@ -86,10 +91,11 @@ fun AccountArea(model: AppModel) {
 
     Spacer(Modifier.height(12.dp))
     Panel {
-        Muted("Signing out or deleting the account leaves your history, words and settings on this phone.")
+        Muted("Signing out or deleting the account leaves your history, words and settings on this phone, unless you tick the box below.")
+        SwitchRow("Also remove my history from this phone", "For a phone you share or are giving away.", wipeHistory, { wipeHistory = it })
         Spacer(Modifier.height(12.dp))
-        QuietButton("Sign out", { model.run("Signed out") { accountSignOut() } }, Modifier.fillMaxWidth())
+        QuietButton("Sign out", { model.run("Signed out") { accountSignOut(); if (wipeHistory) historyClearAll() } }, Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
-        ConfirmLink("Delete account", "Tap again to delete for good") { model.run("Account deleted") { accountDelete() } }
+        ConfirmLink("Delete account", "Tap again to delete for good") { model.run("Account deleted") { accountDelete(); if (wipeHistory) historyClearAll() } }
     }
 }

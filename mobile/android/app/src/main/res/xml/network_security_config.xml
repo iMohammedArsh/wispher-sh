@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hams talks to servers over https only. Android already blocks plain http for apps this new;
+     this file says so out loud and keeps it that way if the target SDK changes. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

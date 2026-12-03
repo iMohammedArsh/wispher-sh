@@ -76,6 +76,7 @@ fun SettingsScreen(model: AppModel, area: String?, requestMic: ((Boolean) -> Uni
                     "engine" -> EngineArea(model)
                     "styles" -> StylesArea(model)
                     "privacy" -> PrivacyArea(model)
+                    "help" -> HelpArea(model)
                     "setup" -> {
                         ScreenTitle("Setup check", "Everything Hams needs to type for you. Tap a row that isn't done to fix it.")
                         SetupChecklist(model, requestMic, openArea = { setArea(it) })
@@ -428,5 +429,74 @@ private fun PrivacyArea(model: AppModel) {
     Spacer(Modifier.height(12.dp))
     Panel {
         Muted("Full policy: hams.wusla.co/privacy")
+    }
+    YourDataSection(model)
+}
+
+private val KEEP_CHOICES = listOf<Pair<String, Int?>>("Forever" to null, "90 days" to 90, "30 days" to 30, "7 days" to 7, "Don't keep" to 0)
+
+/** Keep history for how long, take a copy, or delete everything. */
+@Composable
+private fun YourDataSection(model: AppModel) {
+    val s = model.settings ?: return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var exporting by remember { mutableStateOf(false) }
+    // Where the file goes is the person's choice: the system's "save as" screen, no storage permission.
+    fun write(json: Boolean, uri: android.net.Uri?) {
+        if (uri == null) return
+        exporting = true
+        scope.launch {
+            val done = io { exportData(json) }.mapCatching { text ->
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } ?: error("Couldn't save the file.")
+                }
+            }
+            model.message = if (done.isSuccess) "Exported" else (done.exceptionOrNull()?.message ?: "Couldn't export")
+            exporting = false
+        }
+    }
+    val saveMarkdown = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/markdown"),
+    ) { write(false, it) }
+    val saveJson = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
+    ) { write(true, it) }
+
+    SectionTitle("Your data")
+    Panel {
+        Text("Keep history", style = HamsType.written, color = Tokens.colors.text)
+        Spacer(Modifier.height(8.dp))
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            KEEP_CHOICES.forEach { (label, days) ->
+                Chip(label, { model.save { edit { put("keep_history_days", days ?: JSONObject.NULL) } } }, selected = s.keepHistoryDays == days)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Muted(
+            when (s.keepHistoryDays) {
+                null -> "Dictations stay until you delete them."
+                0 -> "Nothing is saved to History, and what is there now was deleted. Hams still types what you say."
+                else -> "Dictations older than ${s.keepHistoryDays} days are deleted. Pinned ones and notes stay."
+            },
+        )
+    }
+    Spacer(Modifier.height(12.dp))
+    Panel {
+        Muted("A copy of your dictations, notes, words and snippets. You choose where it is saved.")
+        Spacer(Modifier.height(10.dp))
+        QuietButton(if (exporting) "Exporting…" else "Export as text", {
+            scope.launch { saveMarkdown.launch("Hams export ${io { today() }.getOrDefault("")}.md") }
+        }, Modifier.fillMaxWidth(), enabled = !exporting)
+        Spacer(Modifier.height(8.dp))
+        QuietButton("Export as JSON", {
+            scope.launch { saveJson.launch("Hams export ${io { today() }.getOrDefault("")}.json") }
+        }, Modifier.fillMaxWidth(), enabled = !exporting)
+    }
+    Spacer(Modifier.height(12.dp))
+    Panel {
+        Muted("Delete everything on this phone: history, notes, words, snippets, saved keys and downloaded speech packs. Your settings and sign-in stay.")
+        Spacer(Modifier.height(10.dp))
+        ConfirmLink("Delete everything", "Tap again to delete for good") { model.run("Everything deleted") { eraseEverything() } }
     }
 }

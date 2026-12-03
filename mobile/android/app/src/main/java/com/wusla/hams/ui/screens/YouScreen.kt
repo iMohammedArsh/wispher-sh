@@ -86,7 +86,8 @@ fun YouIndex(model: AppModel, setArea: (String) -> Unit) {
             "Keyboard, mic and speech pack", icon = R.drawable.ic_shield,
         )
         ValueRow("Keyboard", "", { openKeyboardSettings(context) }, "Turn Hams on or off in Android settings", icon = R.drawable.ic_keyboard)
-        ValueRow("Privacy", "", { setArea("privacy") }, "What stays on this phone", icon = R.drawable.ic_shield)
+        ValueRow("Privacy", "", { setArea("privacy") }, "What stays on this phone, and your data", icon = R.drawable.ic_shield)
+        ValueRow("Help", "", { setArea("help") }, "Report a problem", icon = R.drawable.ic_sparkle)
     }
 
     Text(

@@ -4,6 +4,8 @@ import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import com.wusla.hams.core.FieldKind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FieldKindsTest {
@@ -33,6 +35,12 @@ class FieldKindsTest {
         assertEquals(FieldKind.SHORT_TEXT, FieldKinds.kindOf(text or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES))
         assertEquals(FieldKind.TEXT, FieldKinds.kindOf(text or InputType.TYPE_TEXT_FLAG_MULTI_LINE))
         assertEquals(FieldKind.TEXT, FieldKinds.kindOf(InputType.TYPE_NULL))
+    }
+
+    @Test
+    fun aFieldThatAsksNotToBeRememberedIsPrivate() {
+        assertTrue(FieldKinds.isPrivate(EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING))
+        assertFalse(FieldKinds.isPrivate(EditorInfo.IME_ACTION_GO))
     }
 
     @Test

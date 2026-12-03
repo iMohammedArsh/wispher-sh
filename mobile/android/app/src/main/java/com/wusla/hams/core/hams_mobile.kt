@@ -873,9 +873,15 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_download_model(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_erase_everything(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_export_data(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_google_client_id(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_history_clear(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_history_clear_all(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_history_delete(
     ): Int
@@ -958,6 +964,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hams_mobile_checksum_method_hamsengine_test_ai(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_test_speech_server(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_today(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_toggle(
     ): Int
@@ -1074,9 +1082,15 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_download_model(`ptr`: Long,`id`: RustBuffer.ByValue,`listener`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_erase_everything(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_export_data(`ptr`: Long,`json`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_google_client_id(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_history_clear(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_history_clear_all(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_history_delete(`ptr`: Long,`id`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1159,6 +1173,8 @@ internal object UniffiLib {
     external fun uniffi_hams_mobile_fn_method_hamsengine_test_ai(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_test_speech_server(`ptr`: Long,`url`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hams_mobile_fn_method_hamsengine_today(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_toggle(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1398,10 +1414,19 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_download_model() and 0xFFFF) != 48724) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_erase_everything() and 0xFFFF) != 32608) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_export_data() and 0xFFFF) != 38243) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_google_client_id() and 0xFFFF) != 18790) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_history_clear() and 0xFFFF) != 4673) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_history_clear_all() and 0xFFFF) != 8031) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_history_delete() and 0xFFFF) != 49218) {
@@ -1525,6 +1550,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_test_speech_server() and 0xFFFF) != 13876) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_today() and 0xFFFF) != 30807) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_toggle() and 0xFFFF) != 3774) {
@@ -2520,6 +2548,17 @@ public interface HamsEngineInterface {
     fun `downloadModel`(`id`: kotlin.String, `listener`: DownloadListener)
     
     /**
+     * "Delete everything on this phone": history, notes, words, snippets, saved keys and
+     * downloaded speech packs. Settings and the account stay.
+     */
+    fun `eraseEverything`()
+    
+    /**
+     * Everything Hams keeps of what the person said or wrote, as a Markdown or JSON file's text.
+     */
+    fun `exportData`(`json`: kotlin.Boolean): kotlin.String
+    
+    /**
      * The OAuth client id Android's Google sign-in asks a token for; empty when not set up.
      */
     fun `googleClientId`(): kotlin.String
@@ -2528,6 +2567,11 @@ public interface HamsEngineInterface {
      * Delete all history except pinned items.
      */
     fun `historyClear`()
+    
+    /**
+     * Delete every dictation, pinned ones too (the sign-out choice "also remove my history").
+     */
+    fun `historyClearAll`()
     
     fun `historyDelete`(`id`: kotlin.Long)
     
@@ -2733,6 +2777,11 @@ public interface HamsEngineInterface {
      * An empty `token` uses the saved one.
      */
     fun `testSpeechServer`(`url`: kotlin.String, `token`: kotlin.String): kotlin.String
+    
+    /**
+     * Today's date as `YYYY-MM-DD`, for the export's file name.
+     */
+    fun `today`(): kotlin.String
     
     /**
      * Start hands-free, or finish the current recording.
@@ -3163,6 +3212,41 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 
     
     /**
+     * "Delete everything on this phone": history, notes, words, snippets, saved keys and
+     * downloaded speech packs. Settings and the account stay.
+     */
+    @Throws(HamsException::class)override fun `eraseEverything`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_erase_everything(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Everything Hams keeps of what the person said or wrote, as a Markdown or JSON file's text.
+     */
+    @Throws(HamsException::class)override fun `exportData`(`json`: kotlin.Boolean): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_export_data(
+        it,
+        
+        FfiConverterBoolean.lower(`json`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * The OAuth client id Android's Google sign-in asks a token for; empty when not set up.
      */override fun `googleClientId`(): kotlin.String {
             return FfiConverterString.lift(
@@ -3186,6 +3270,22 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
     callWithHandle {
     uniffiRustCallWithError(HamsException) { _status ->
     UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_history_clear(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Delete every dictation, pinned ones too (the sign-out choice "also remove my history").
+     */
+    @Throws(HamsException::class)override fun `historyClearAll`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_history_clear_all(
         it,
         _status)
 }
@@ -3889,6 +3989,23 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
         
         FfiConverterString.lower(`url`),
         FfiConverterString.lower(`token`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Today's date as `YYYY-MM-DD`, for the export's file name.
+     */
+    @Throws(HamsException::class)override fun `today`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_today(
+        it,
+        _status)
 }
     }
     )
@@ -5350,6 +5467,12 @@ data class FieldInfo (
     var `appName`: kotlin.String
     , 
     var `kind`: FieldKind
+    , 
+    /**
+     * The field asked for nothing to be remembered (Android's "no personalized
+     * learning", set by private browser tabs).
+     */
+    var `private`: kotlin.Boolean = false 
     
 ){
     
@@ -5370,6 +5493,7 @@ public object FfiConverterTypeFieldInfo: FfiConverterRustBuffer<FieldInfo> {
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterTypeFieldKind.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -5377,7 +5501,8 @@ public object FfiConverterTypeFieldInfo: FfiConverterRustBuffer<FieldInfo> {
             FfiConverterULong.allocationSize(value.`token`) +
             FfiConverterString.allocationSize(value.`package`) +
             FfiConverterString.allocationSize(value.`appName`) +
-            FfiConverterTypeFieldKind.allocationSize(value.`kind`)
+            FfiConverterTypeFieldKind.allocationSize(value.`kind`) +
+            FfiConverterBoolean.allocationSize(value.`private`)
     )
 
     override fun write(value: FieldInfo, buf: ByteBuffer) {
@@ -5385,6 +5510,7 @@ public object FfiConverterTypeFieldInfo: FfiConverterRustBuffer<FieldInfo> {
             FfiConverterString.write(value.`package`, buf)
             FfiConverterString.write(value.`appName`, buf)
             FfiConverterTypeFieldKind.write(value.`kind`, buf)
+            FfiConverterBoolean.write(value.`private`, buf)
     }
 }
 

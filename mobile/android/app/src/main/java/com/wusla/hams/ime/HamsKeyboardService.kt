@@ -129,10 +129,12 @@ class HamsKeyboardService :
         val info = attribute ?: return
         val pkg = info.packageName.orEmpty()
         // Apps restart input on the same field (after a commit, on rotation); keep its token then.
-        val key = "$pkg:${info.fieldId}:${info.inputType}"
+        // A normal tab and a private one can look alike otherwise.
+        val private = FieldKinds.isPrivate(info.imeOptions)
+        val key = "$pkg:${info.fieldId}:${info.inputType}:$private"
         if (key != fieldKey || field.token == 0uL) {
             fieldKey = key
-            field = FieldInfo(nextToken++.toULong(), pkg, appLabel(pkg), FieldKinds.kindOf(info.inputType))
+            field = FieldInfo(nextToken++.toULong(), pkg, appLabel(pkg), FieldKinds.kindOf(info.inputType), private)
         }
         Hams.field = this
         _editor.value = _editor.value.copy(

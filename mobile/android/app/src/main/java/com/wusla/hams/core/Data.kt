@@ -180,6 +180,8 @@ class SettingsDoc(val json: JSONObject, val hasApiKey: Boolean) {
     val appStyles get() = json.optBoolean("app_styles", true)
     val learnFromEdits get() = json.optBoolean("learn_from_edits", true)
     val learnFromFields get() = json.optBoolean("learn_from_fields", false)
+    /** null keeps history forever, 0 saves none, otherwise the days dictations are kept. */
+    val keepHistoryDays: Int? get() = if (json.isNull("keep_history_days")) null else json.optInt("keep_history_days")
     val doubleTapLock get() = json.optBoolean("double_tap_lock", true)
     val onboardingDone get() = json.optBoolean("onboarding_done", false)
     val ai: JSONObject get() = json.optJSONObject("ai") ?: JSONObject()

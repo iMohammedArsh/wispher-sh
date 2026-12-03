@@ -26,6 +26,9 @@ object FieldKinds {
         }
     }
 
+    /** The field asks keyboards not to learn from it (private browser tabs do). */
+    fun isPrivate(imeOptions: Int): Boolean = imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
+
     enum class Enter { NEWLINE, GO, SEARCH, SEND, NEXT, DONE, PREVIOUS }
 
     /** What the Enter key does in this field. */
