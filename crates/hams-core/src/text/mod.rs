@@ -110,6 +110,21 @@ fn normalize_phrase(text: &str) -> String {
         .to_lowercase()
 }
 
+/// The last step before text is typed or pasted: only text and line breaks go through.
+/// Whatever the source (speech, AI, a snippet, a downloaded rule), an escape sequence or a
+/// carriage return must never reach a terminal. Tabs become a space.
+pub fn strip_controls(text: &str) -> String {
+    text.chars()
+        .filter_map(|c| match c {
+            '\n' => Some(c),
+            '\t' => Some(' '),
+            '\u{2028}' | '\u{2029}' => None,
+            c if c.is_control() => None,
+            c => Some(c),
+        })
+        .collect()
+}
+
 /// If the whole dictation is a snippet trigger (or "insert <trigger>"), return
 /// the expansion. Inline matches are not expanded, so saying "I changed my
 /// address" never inserts your address by accident.
@@ -277,6 +292,22 @@ pub fn learn_from_field(pasted: &str, before: &str, after: &str) -> Vec<(String,
     match after.strip_prefix(head).and_then(|rest| rest.strip_suffix(tail)) {
         Some(edited) => learn_corrections(pasted, edited),
         None => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod control_tests {
+    use super::strip_controls;
+
+    #[test]
+    fn only_text_and_line_breaks_reach_the_app() {
+        assert_eq!(strip_controls("one\ntwo\n\nthree"), "one\ntwo\n\nthree");
+        assert_eq!(strip_controls("a\u{1b}[31mred\u{1b}[0m"), "a[31mred[0m");
+        assert_eq!(strip_controls("a\rb\u{7}c\u{0}d"), "abcd");
+        assert_eq!(strip_controls("a\tb"), "a b");
+        assert_eq!(strip_controls("a\u{2028}b\u{2029}c"), "abc");
+        // Words from any language, emoji and punctuation are untouched.
+        assert_eq!(strip_controls("നമസ്കാരം 👋 café — “ok”"), "നമസ്കാരം 👋 café — “ok”");
     }
 }
 

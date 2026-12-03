@@ -17,6 +17,10 @@ pub struct AppTarget {
     /// Native window handle (Windows HWND). Not sent to the UI.
     #[serde(skip)]
     pub window: isize,
+    /// The field asked for nothing typed into it to be remembered (a private
+    /// browser tab, on phones): no history, nothing learned.
+    #[serde(skip)]
+    pub private: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -37,6 +41,11 @@ pub trait Desktop: Send + Sync {
     /// read the selection. Off for code editors, which copy the whole line when
     /// nothing is selected.
     fn selected_text(&self, target: Option<&AppTarget>, allow_copy_fallback: bool) -> Option<String>;
+    /// Whether the focused field in `target` is a password field, where Hams
+    /// neither listens nor types. False where the OS doesn't say.
+    fn secure_field(&self, _target: Option<&AppTarget>) -> bool {
+        false
+    }
     /// Full text of the focused field in `target` (for opt-in learning from edits).
     /// None when it can't be read or is a password field.
     fn field_text(&self, _target: &AppTarget) -> Option<String> {

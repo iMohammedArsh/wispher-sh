@@ -4,6 +4,7 @@ version = "0.2.0"
 description = "UniFFI bridge between the Hams engine (hams-core) and the Android and iOS apps."
 authors = ["Mohammed Arsh"]
 edition = "2021"
+publish = false
 
 [lib]
 name = "hams_mobile"

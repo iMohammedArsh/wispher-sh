@@ -5,10 +5,12 @@
 //! Because a single task processes inputs one at a time, overlapping recordings,
 //! double stops and state drift between components can't happen.
 
+use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::FutureExt;
 use parking_lot::Mutex;
 use serde::Serialize;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
@@ -114,6 +116,9 @@ pub trait Access: Send + Sync {
 }
 
 pub const SIGN_IN_FIRST: &str = "Sign in to Hams to dictate";
+const PASSWORD_FIELD: &str = "Hams doesn't listen in password boxes.";
+const RECOVERED: &str = "Hams hit a problem and recovered. Please try again.";
+const COPIED_FOR_PASSWORD: &str = "That's a password box, so the text was copied, not typed.";
 
 pub type PolisherFactory = Arc<dyn Fn(&Settings) -> Arc<dyn Polisher> + Send + Sync>;
 
@@ -342,8 +347,22 @@ struct Actor {
 impl Actor {
     async fn run(mut self, mut rx: UnboundedReceiver<Input>) {
         while let Some(input) = rx.recv().await {
-            self.handle(input).await;
+            // A bug in one input must not end the actor: with no actor every key press would be
+            // ignored for the rest of the session and nothing would say why.
+            if AssertUnwindSafe(self.handle(input)).catch_unwind().await.is_err() {
+                self.recover();
+            }
         }
+    }
+
+    /// After a panic in `handle`: close whatever was recording and say so. Never logs the
+    /// panic's message, which could hold words that were dictated.
+    fn recover(&mut self) {
+        tracing::error!("The controller hit a bug and recovered");
+        if matches!(self.state, State::Recording(_)) {
+            self.cancel();
+        }
+        self.deps.ui.status(&Status { phase: Phase::Error, message: Some(RECOVERED.into()), ..Status::default() });
     }
 
     async fn handle(&mut self, input: Input) {
@@ -508,23 +527,34 @@ impl Actor {
         let device = settings.microphone.clone();
         let pressed_at = Instant::now();
         let with_system = note.is_some_and(|n| n.system_audio);
+        // A note is never typed anywhere, so what is in front doesn't matter to it.
+        let types = kind != Kind::Note;
 
         let (target, started) = tokio::task::spawn_blocking(move || {
             let target = desktop.frontmost();
+            if types && desktop.secure_field(target.as_ref()) {
+                return (target, None);
+            }
             let started = if with_system {
                 recorder.start_with_system_audio(device.as_deref())
             } else {
                 recorder.start(device.as_deref()).map(|()| false)
             };
-            (target, started)
+            (target, Some(started))
         })
         .await
-        .unwrap_or_else(|e| (None, Err(AppError::Audio(e.to_string()))));
+        .unwrap_or_else(|e| (None, Some(Err(AppError::Audio(e.to_string())))));
 
+        // Checked before the mic opens: nothing said at a password box is recorded.
+        let Some(started) = started else {
+            self.deps.ui.status(&Status { phase: Phase::Error, kind, message: Some(PASSWORD_FIELD.into()), ..Status::default() });
+            self.deps.ui.status(&Status::default());
+            return;
+        };
         let system_audio = match started {
             Ok(system_audio) => system_audio,
             Err(error) => {
-                self.deps.ui.status(&Status { phase: Phase::Error, kind, message: Some(error.to_string()), ..Status::default() });
+                self.deps.ui.status(&Status { phase: Phase::Error, kind, message: Some(error.user_message()), ..Status::default() });
                 self.deps.ui.status(&Status::default());
                 return;
             }
@@ -606,9 +636,16 @@ impl Actor {
         let (deps, tx, session) = (self.deps.clone(), self.tx.clone(), rec.session);
         let job = Job { kind: rec.kind, locked: rec.mode == Mode::Locked, target: rec.target, started_at: rec.started_at, note: rec.note };
         tokio::spawn(async move {
-            match (job.kind, chunks) {
-                (Kind::Note, Some(chunks)) => process_note(&deps, job, chunks).await,
-                (_, chunks) => process(&deps, job, chunks).await,
+            let work = async {
+                match (job.kind, chunks) {
+                    (Kind::Note, Some(chunks)) => process_note(&deps, job, chunks).await,
+                    (_, chunks) => process(&deps, job, chunks).await,
+                }
+            };
+            // A bug while processing must still end the job, or Hams stays "busy" for good.
+            if AssertUnwindSafe(work).catch_unwind().await.is_err() {
+                tracing::error!("Processing a dictation hit a bug and recovered");
+                deps.ui.status(&Status { phase: Phase::Error, message: Some(RECOVERED.into()), ..Status::default() });
             }
             let _ = tx.send(Input::Finished(session));
         });
@@ -622,8 +659,14 @@ impl Actor {
         tokio::task::spawn_blocking(move || {
             let Ok(Some(text)) = deps.store.latest_text() else { return };
             let target = deps.desktop.frontmost();
-            if let Err(error) = deps.desktop.deliver(&text, target.as_ref(), deps.settings.get().delivery) {
-                deps.ui.status(&Status { phase: Phase::Error, message: Some(error.to_string()), ..Status::default() });
+            let into_self = target.as_ref().is_some_and(|t| t.pid == deps.own_pid);
+            let secure = !into_self && deps.desktop.secure_field(target.as_ref());
+            let mode = if secure { DeliveryMode::CopyOnly } else { deps.settings.get().delivery };
+            if secure {
+                deps.ui.status(&Status { phase: Phase::Done, message: Some(COPIED_FOR_PASSWORD.into()), ..Status::default() });
+            }
+            if let Err(error) = deps.desktop.deliver(&text, target.as_ref(), mode) {
+                deps.ui.status(&Status { phase: Phase::Error, message: Some(error.user_message()), ..Status::default() });
             }
         });
     }
@@ -905,7 +948,7 @@ async fn process_note(deps: &Deps, job: Job, note: ChunkTask) {
             }
             Err(error) if chunks.is_empty() => {
                 discard();
-                return deps.ui.status(&Status { message: Some(error.to_string()), ..status(Phase::Error) });
+                return deps.ui.status(&Status { message: Some(error.user_message()), ..status(Phase::Error) });
             }
             Err(error) => {
                 tracing::warn!("The end of a voice note couldn't be transcribed: {error}");
@@ -1050,13 +1093,15 @@ pub async fn restyle(
     let resolved = styles::configure(style, &settings.style_overrides);
     let polished = polisher.enabled() && resolved.polish;
     let text = if polished {
-        polisher
+        let reply = polisher
             .run(llm::Request {
-                task: Task::Polish { transcript: cleaned },
+                task: Task::Polish { transcript: cleaned.clone() },
                 style_prompt: resolved.prompt,
                 vocabulary: text::vocabulary(dictionary),
             })
-            .await?
+            .await?;
+        llm::prompts::vet_polish(&cleaned, &reply).map_err(|why| AppError::Polish(why.into()))?;
+        reply
     } else {
         cleaned
     };
@@ -1089,7 +1134,7 @@ async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>) {
     };
     let fail = |error: AppError| {
         tracing::warn!("Dictation failed: {error}");
-        deps.ui.status(&Status { message: Some(error.to_string()), ..status(Phase::Error) });
+        deps.ui.status(&Status { message: Some(error.user_message()), ..status(Phase::Error) });
     };
 
     deps.ui.status(&status(Phase::Transcribing));
@@ -1178,7 +1223,7 @@ async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>) {
     }
     let mut raw = pieces.join(" ");
     if stt::looks_invented(&raw, quiet) {
-        tracing::info!("Dropped a transcript Whisper likely made up from noise: {raw:?}");
+        tracing::info!("Dropped a transcript Whisper likely made up from noise ({} chars)", raw.chars().count());
         raw.clear();
     }
     let transcribed_in = released.elapsed();
@@ -1216,7 +1261,14 @@ async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>) {
                         vocabulary,
                     };
                     match polisher.run(request).await {
-                        Ok(text) => (text, None),
+                        // What you said goes to a model, so its reply is checked before it is typed.
+                        Ok(text) => match llm::prompts::vet_polish(&cleaned, &text) {
+                            Ok(()) => (text, None),
+                            Err(why) => {
+                                tracing::warn!("AI reply ignored: {why}");
+                                (cleaned.clone(), Some(format!("{why}. Pasted the plain transcript.")))
+                            }
+                        },
                         Err(error) => (cleaned.clone(), Some(format!("{error}. Pasted the plain transcript."))),
                     }
                 } else {
@@ -1252,11 +1304,22 @@ async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>) {
         }
     };
 
+    // Whatever produced it, only text and line breaks are typed into the user's app.
+    let final_text = text::strip_controls(&final_text);
     deps.ui.status(&status(Phase::Delivering));
     let into_self = job.target.as_ref().is_some_and(|t| t.pid == deps.own_pid);
+    let private = job.target.as_ref().is_some_and(|t| t.private);
     let mode = if into_self { DeliveryMode::CopyOnly } else { settings.delivery };
     let (desktop, target, text_to_send) = (Arc::clone(&deps.desktop), job.target.clone(), final_text.clone());
-    let delivered = blocking(move || desktop.deliver(&text_to_send, target.as_ref(), mode)).await;
+    // Focus may have moved to a password box while speaking: nothing is typed into one.
+    let delivered = blocking(move || {
+        let secure = !into_self && desktop.secure_field(target.as_ref());
+        let mode = if secure { DeliveryMode::CopyOnly } else { mode };
+        desktop.deliver(&text_to_send, target.as_ref(), mode).map(|how| (how, secure))
+    })
+    .await;
+    let secure = matches!(delivered, Ok((_, true)));
+    let delivered = delivered.map(|(how, _)| how);
     tracing::info!(
         "Dictation delivered {} ms after release (transcription {} ms, {earlier} pieces done while recording, {} words)",
         released.elapsed().as_millis(),
@@ -1264,7 +1327,7 @@ async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>) {
         store::word_count(&final_text)
     );
 
-    if settings.learn_from_fields && !into_self && matches!(delivered, Ok(Delivered::Pasted)) {
+    if settings.learn_from_fields && !into_self && !private && matches!(delivered, Ok(Delivered::Pasted)) {
         if let Some(target) = job.target.clone() {
             spawn_field_learning(deps, target, final_text.clone());
         }
@@ -1279,7 +1342,7 @@ async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>) {
         Ok(how) => {
             // A command edits the selection. Copy-only delivery (the setting, or dictating into Hams
             // itself) can't replace it, so say where the edit went instead of looking like it worked.
-            let message = notice.or_else(|| {
+            let message = secure.then(|| COPIED_FOR_PASSWORD.to_string()).or(notice).or_else(|| {
                 (job.kind == Kind::Command && how == Delivered::Copied)
                     .then(|| "Copied. Paste it over your selection to apply the edit.".to_string())
             });
@@ -1287,11 +1350,15 @@ async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>) {
         }
         Err(error) => deps.ui.status(&Status {
             text: Some(final_text.clone()),
-            message: Some(format!("{error} It's saved in History.")),
+            message: Some(if private { error.user_message() } else { format!("{} It's saved in History.", error.user_message()) }),
             ..status(Phase::Error)
         }),
     }
 
+    // A private field, or "Don't keep history", asked for nothing to be remembered.
+    if private || deps.settings.get().keep_history_days == Some(0) {
+        return;
+    }
     // Persist after delivery so disk I/O never delays the paste.
     let store = Arc::clone(&deps.store);
     let app = job.target.map(|t| t.name).unwrap_or_default();
@@ -1465,6 +1532,8 @@ mod tests {
         fields: Mutex<std::collections::VecDeque<String>>,
         /// Nothing is selected in the target app.
         no_selection: AtomicBool,
+        /// The focused field is a password field.
+        password: AtomicBool,
         /// The app in front, as (bundle id, name); TextEdit when unset.
         app: Mutex<Option<(String, String)>>,
         /// Whether each selected-text read was allowed to use the copy probe.
@@ -1473,7 +1542,7 @@ mod tests {
     impl Desktop for FakeDesktop {
         fn frontmost(&self) -> Option<AppTarget> {
             let (id, name) = self.app.lock().clone().unwrap_or(("com.apple.TextEdit".into(), "TextEdit".into()));
-            Some(AppTarget { pid: 42, id, name, window: 0 })
+            Some(AppTarget { pid: 42, id, name, window: 0, private: false })
         }
         fn deliver(&self, text: &str, _: Option<&AppTarget>, mode: DeliveryMode) -> AppResult<Delivered> {
             self.delivered.lock().push((text.to_string(), mode));
@@ -1487,6 +1556,9 @@ mod tests {
             self.copy_probe.lock().push(allow_copy_fallback);
             (!self.no_selection.load(Ordering::SeqCst)).then(|| "hello there".to_string())
         }
+        fn secure_field(&self, _: Option<&AppTarget>) -> bool {
+            self.password.load(Ordering::SeqCst)
+        }
         fn field_text(&self, _: &AppTarget) -> Option<String> {
             let mut fields = self.fields.lock();
             if fields.len() > 1 { fields.pop_front() } else { fields.front().cloned() }
@@ -1496,9 +1568,14 @@ mod tests {
     #[derive(Default)]
     struct FakeAccess {
         signed_out: AtomicBool,
+        /// The next check hits a bug (a panic inside the controller itself).
+        bug_once: AtomicBool,
     }
     impl Access for FakeAccess {
         fn signed_in(&self) -> bool {
+            if self.bug_once.swap(false, Ordering::SeqCst) {
+                panic!("a bug in the controller");
+            }
             !self.signed_out.load(Ordering::SeqCst)
         }
     }
@@ -1533,6 +1610,7 @@ mod tests {
         }
         fn run(&self, request: llm::Request) -> BoxFuture<'static, AppResult<String>> {
             let result = match (&self.0, request.task) {
+                (Some(Ok(text)), _) if text == "PANIC" => panic!("a bug while processing"),
                 (Some(Ok(text)), Task::Edit { selection, .. }) => Ok(format!("{text}|{}", selection.unwrap_or_default())),
                 (Some(Ok(text)), _) => Ok(text.clone()),
                 (Some(Err(_)), _) => Err(AppError::Polish("offline".into())),
@@ -1639,6 +1717,18 @@ mod tests {
         assert_eq!(h.phases().last(), Some(&Phase::Done));
         assert_eq!(h.store.history("", 10).unwrap()[0].text, "Hello world.");
         assert_eq!(h.store.history("", 10).unwrap()[0].delivery, "pasted");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn with_keep_history_off_the_text_is_typed_but_not_saved() {
+        let h = harness("Um, hello world.", None);
+        h.settings.save(Settings { keep_history_days: Some(0), ..Settings::default() }).unwrap();
+        h.press();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        h.release();
+        settle().await;
+        assert_eq!(h.delivered(), vec!["Hello world.".to_string()]);
+        assert!(h.store.history("", 10).unwrap().is_empty());
     }
 
     #[tokio::test(start_paused = true)]
@@ -2360,6 +2450,79 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_hijacked_ai_reply_is_ignored_and_the_plain_transcript_is_typed() {
+        // Spoken words reach the model, so a reply with terminal escapes, or one that runs on
+        // far longer than what was said, is never typed.
+        for reply in ["Polished.\u{1b}]0;pwned\u{7}".to_string(), "run this command now ".repeat(60)] {
+            let h = harness("this is a longer dictation", Some(Ok(reply)));
+            h.press();
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            h.release();
+            settle().await;
+            assert_eq!(h.delivered(), vec!["This is a longer dictation".to_string()]);
+            let last = h.ui.statuses.lock().last().cloned().unwrap();
+            assert!(last.message.unwrap().contains("plain transcript"));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn nothing_but_text_and_line_breaks_is_ever_typed() {
+        // A tab is fine for the AI to write, but it must not reach the app (tab completes
+        // commands in a terminal).
+        let h = harness("this is a longer dictation", Some(Ok("One\ttwo three.\nFour.".into())));
+        h.press();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        h.release();
+        settle().await;
+        assert_eq!(h.delivered(), vec!["One two three.\nFour.".to_string()]);
+        // Command mode has no length limit (an edit may grow), but controls are still removed.
+        let h = harness("make it formal", Some(Ok("EDITED\u{1b}[2J".into())));
+        h.send(Input::Hotkey(HotkeyAction::Pressed(Binding::Command)));
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        h.send(Input::Hotkey(HotkeyAction::Released(Binding::Command)));
+        settle().await;
+        assert_eq!(h.delivered(), vec!["EDITED[2J|hello there".to_string()]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_bug_while_processing_is_reported_and_the_next_dictation_still_works() {
+        let h = harness("this is a longer dictation", Some(Ok("PANIC".into())));
+        h.press();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        h.release();
+        settle().await;
+        assert!(h.delivered().is_empty());
+        let last = h.ui.statuses.lock().last().cloned().unwrap();
+        assert_eq!(last.phase, Phase::Error);
+        assert!(last.message.unwrap().contains("recovered"));
+        // Not stuck in "processing": a short dictation (no AI) goes straight through.
+        h.stt.queue.lock().push_back(Ok("Yes.".into()));
+        h.press();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        h.release();
+        settle().await;
+        assert_eq!(h.delivered(), vec!["Yes.".to_string()]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_bug_in_the_controller_itself_does_not_end_dictation() {
+        let h = harness("Yes.", None);
+        h.access.bug_once.store(true, Ordering::SeqCst);
+        h.press(); // the press that hits the bug
+        settle().await;
+        let last = h.ui.statuses.lock().last().cloned().unwrap();
+        assert_eq!(last.phase, Phase::Error);
+        assert!(last.message.unwrap().contains("recovered"));
+        assert_eq!(*h.recorder.starts.lock(), 0, "the mic was never opened for the press that failed");
+        h.release();
+        h.press();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        h.release();
+        settle().await;
+        assert_eq!(h.delivered(), vec!["Yes.".to_string()]);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn short_dictations_skip_ai() {
         let h = harness("Yes.", Some(Ok("SHOULD NOT APPEAR".into())));
         h.press();
@@ -2513,5 +2676,52 @@ mod tests {
         // The code style skips the AI by default.
         let code = restyle("npm run dev", Style::Code, &settings, &dictionary, &ai).await.unwrap();
         assert!(!code.polished);
+        // A reply that looks hijacked is reported too, never saved over the history entry.
+        let hijacked = FakePolisher(Some(Ok("Hello\u{1b}[2J".into())));
+        let error = restyle("hello there", Style::Email, &settings, &dictionary, &hijacked).await.unwrap_err();
+        assert!(error.to_string().contains("control characters"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_password_field_is_never_listened_to() {
+        let h = harness("hello there", None);
+        h.desktop.password.store(true, Ordering::SeqCst);
+        h.press();
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        h.release();
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert_eq!(*h.recorder.starts.lock(), 0, "the mic stayed closed");
+        assert!(h.delivered().is_empty());
+        let said = h.ui.statuses.lock().iter().filter_map(|s| s.message.clone()).collect::<Vec<_>>();
+        assert_eq!(said, [PASSWORD_FIELD]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn text_for_a_password_field_is_copied_not_typed() {
+        let h = harness("hello there", None);
+        h.press();
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        // The focus moved to a password field while speaking.
+        h.desktop.password.store(true, Ordering::SeqCst);
+        h.release();
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let delivered = h.desktop.delivered.lock().clone();
+        assert_eq!(delivered.len(), 1);
+        assert_eq!(delivered[0].1, DeliveryMode::CopyOnly);
+        let last = h.ui.statuses.lock().iter().rev().find(|s| s.phase == Phase::Done).cloned().unwrap();
+        assert_eq!(last.message.as_deref(), Some(COPIED_FOR_PASSWORD));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn paste_last_does_not_type_into_a_password_field() {
+        let h = harness("hello there", None);
+        h.press();
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        h.release();
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        h.desktop.password.store(true, Ordering::SeqCst);
+        h.send(Input::PasteLast);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(h.desktop.delivered.lock().last().unwrap().1, DeliveryMode::CopyOnly);
     }
 }

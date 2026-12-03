@@ -223,6 +223,12 @@ impl Rules {
             }
         }
 
+        // What a rule writes is typed into whatever has focus: no line breaks, tabs or escapes,
+        // which could run a command in a terminal.
+        let sneaky = |s: &str| s.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'));
+        if text.emoji.iter().any(|r| sneaky(&r.emoji)) || text.corrections.iter().any(|c| sneaky(&c.written)) {
+            return Err("emoji or corrections: control characters aren't allowed".into());
+        }
         if text.emoji.len() > MAX_ENTRIES || text.corrections.len() > MAX_ENTRIES {
             return Err(format!("emoji or corrections: more than {MAX_ENTRIES} entries"));
         }

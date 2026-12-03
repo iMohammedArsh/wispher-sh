@@ -23,7 +23,7 @@ struct FakeHost {
 impl FakeHost {
     fn new(kind: FieldKind) -> Arc<Self> {
         Arc::new(Self {
-            field: Mutex::new(FieldInfo { token: 1, package: "com.whatsapp".into(), app_name: "WhatsApp".into(), kind }),
+            field: Mutex::new(FieldInfo { token: 1, package: "com.whatsapp".into(), app_name: "WhatsApp".into(), kind, private: false }),
             text: Mutex::new(String::new()),
             clipboard: Mutex::new(None),
             statuses: Mutex::new(Vec::new()),
@@ -241,6 +241,41 @@ fn a_second_dictation_gets_a_space_and_undo_removes_only_it() {
     assert!(engine.undo_last());
     assert_eq!(*host.text.lock(), "Hello.");
     assert!(!engine.undo_last(), "undo applies once");
+}
+
+/// A browser's private tab asks keyboards not to learn from what is typed.
+#[test]
+fn nothing_said_into_a_private_field_is_remembered() {
+    let host = FakeHost::new(FieldKind::Text);
+    let engine = engine(&host, "see you soon");
+    hold_and_speak(&engine, &host);
+    host.wait_for(Phase::Done);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while engine.last_dictation().is_none() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let older = engine.last_dictation().unwrap().id;
+
+    {
+        let mut field = host.field.lock();
+        field.token = 2;
+        field.private = true;
+    }
+    host.text.lock().clear();
+    host.statuses.lock().clear();
+    hold_and_speak(&engine, &host);
+    host.wait_for(Phase::Done);
+    assert_eq!(*host.text.lock(), "See you soon", "it is still typed");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(engine.last_dictation().unwrap().id, older, "and not saved");
+
+    // Rewrite works on saved history: here it would paste an older dictation.
+    let refused = engine.restyle_last("email".into()).unwrap_err().to_string();
+    assert!(refused.contains("private"), "{refused}");
+    assert_eq!(*host.text.lock(), "See you soon");
+    assert!(engine.undo_last());
+    assert!(host.text.lock().is_empty());
 }
 
 #[test]

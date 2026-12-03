@@ -167,6 +167,9 @@ pub struct Settings {
     pub learn_from_edits: bool,
     /// Opt-in: re-read the field Hams pasted into and learn from corrections made there.
     pub learn_from_fields: bool,
+    /// How long dictations stay in History: `None` keeps them, `Some(0)` saves none, `Some(n)`
+    /// deletes them after `n` days (pinned ones stay). Notes are never removed by this.
+    pub keep_history_days: Option<u32>,
     pub ai: AiSettings,
     /// Look for a new version of Hams every few hours.
     pub check_updates: bool,
@@ -199,6 +202,7 @@ impl Default for Settings {
             app_rules: Vec::new(),
             learn_from_edits: true,
             learn_from_fields: false,
+            keep_history_days: None,
             ai: AiSettings::default(),
             check_updates: true,
             onboarding_done: false,
@@ -287,6 +291,9 @@ impl Settings {
         if self.speech.remote_timeout_ms < 2_000 || self.speech.remote_timeout_ms > 120_000 {
             return Err(AppError::Settings("The speech server timeout must be between 2 and 120 seconds.".into()));
         }
+        if self.keep_history_days.is_some_and(|days| days > 3650) {
+            return Err(AppError::Settings("History can be kept for at most ten years.".into()));
+        }
         if self.ai.timeout_ms < 1_000 || self.ai.timeout_ms > 60_000 {
             return Err(AppError::Settings("AI timeout must be between 1 and 60 seconds.".into()));
         }
@@ -320,7 +327,21 @@ impl SettingsStore {
                 Settings::default()
             }
         };
-        Self { current: RwLock::new(current), store }
+        let loaded = Self { current: RwLock::new(current), store };
+        loaded.apply_retention();
+        loaded
+    }
+
+    /// Delete the dictations the "keep history" choice says are too old. Runs at start, when
+    /// the choice is saved, and daily on the desktop. A failure is logged, never fatal.
+    pub fn apply_retention(&self) {
+        let Some(days) = self.current.read().keep_history_days else { return };
+        // "Don't keep" (0) means nothing is saved, so anything older than now goes.
+        match self.store.prune_history(days) {
+            Ok(0) => {}
+            Ok(removed) => tracing::info!("Removed {removed} dictations older than {days} days"),
+            Err(error) => tracing::warn!("Could not remove old dictations: {error}"),
+        }
     }
 
     pub fn get(&self) -> Settings {
@@ -331,6 +352,7 @@ impl SettingsStore {
         settings.validate()?;
         self.store.set_json(SETTINGS_KEY, &settings)?;
         *self.current.write() = settings;
+        self.apply_retention();
         Ok(())
     }
 }

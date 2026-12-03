@@ -42,11 +42,101 @@ impl From<std::io::Error> for AppError {
     }
 }
 
+impl AppError {
+    /// What to tell the person. `Display` keeps the technical detail for logs and the
+    /// diagnostic report; this turns the failures people actually hit into a sentence that
+    /// says what to do. A message nothing here recognises is shown as it is, so a new error
+    /// is never hidden.
+    pub fn user_message(&self) -> String {
+        let said = |text: &str| text.to_string();
+        match self {
+            AppError::Audio(why) if why.contains("no microphone") => {
+                said("Hams can't find a microphone. Plug one in, or choose another in Settings.")
+            }
+            AppError::Audio(why) if why.contains("no permission") => {
+                said("Hams can't hear you yet. Allow the microphone for Hams in your system settings.")
+            }
+            AppError::Audio(why) if why.contains("took too long") => {
+                said("The microphone didn't start. Try again in a moment.")
+            }
+            AppError::Audio(_) => said("The microphone stopped working. Check it is connected, then try again."),
+            AppError::Transcription(why) if why.contains("Whisper failed") || why.contains("conformer") => {
+                said("Hams couldn't turn that into text. Try again.")
+            }
+            AppError::Transcription(why) if why.contains("network client") => {
+                said("Hams couldn't reach the speech server. Check your internet and try again.")
+            }
+            AppError::Polish(why) if why.contains("no API key") => {
+                said("AI polish needs a key. Add one in Settings → AI polish, or turn it off.")
+            }
+            AppError::Polish(why) if why.starts_with("401") || why.starts_with("403") => {
+                said("Your AI provider refused the key. Check it in Settings → AI polish.")
+            }
+            AppError::Polish(why) if why.starts_with("429") => {
+                said("Your AI provider says you've used too much for now. Try again in a minute.")
+            }
+            AppError::Polish(why) if why == "timed out" => said("The AI took too long to answer."),
+            AppError::Polish(why) if why.contains("could not reach") => {
+                said("Hams couldn't reach your AI provider. Check your internet connection.")
+            }
+            AppError::Model(why)
+                if why.starts_with("download") || why.contains("stalled") || why.contains("ended early") =>
+            {
+                said("The download stopped. Check your internet and try again: it carries on where it left off.")
+            }
+            AppError::Model(why) if why.starts_with("could not load") || why.starts_with("could not prepare") => {
+                said("Hams couldn't open the speech model. Download it again in Settings → Speech.")
+            }
+            AppError::Delivery(why) if why.contains("clipboard") || why.starts_with("could not copy") => {
+                said("Hams couldn't copy that. Try again.")
+            }
+            AppError::Delivery(why) if why.contains("event") => {
+                said("Hams couldn't type into that app. Check Accessibility in Settings → Health.")
+            }
+            AppError::Storage(_) => said("Hams couldn't save that. It's still on your screen; try again."),
+            // Already written for a person.
+            AppError::Permission(why) | AppError::Other(why) => why.clone(),
+            other => other.to_string(),
+        }
+    }
+}
+
 /// Commands return errors to the webview as plain strings.
 impl Serialize for AppError {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.to_string())
+        serializer.serialize_str(&self.user_message())
     }
 }
 
 pub type AppResult<T> = Result<T, AppError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn common_failures_say_what_to_do() {
+        let cases = [
+            (AppError::Audio("no microphone found".into()), "microphone"),
+            (AppError::Audio("could not read microphone format: x".into()), "stopped working"),
+            (AppError::Polish("401 Unauthorized: bad key".into()), "refused the key"),
+            (AppError::Polish("no API key saved for this provider".into()), "needs a key"),
+            (AppError::Model("download interrupted: connection reset".into()), "carries on"),
+            (AppError::Delivery("could not create a key event".into()), "Accessibility"),
+            (AppError::Storage("database is locked".into()), "couldn't save"),
+        ];
+        for (error, expect) in cases {
+            let said = error.user_message();
+            assert!(said.contains(expect), "{error} became {said}");
+            // The technical detail stays out of what people read.
+            assert!(!said.contains("reset") && !said.contains("locked") && !said.contains("key event"), "{said}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_failure_is_shown_not_hidden() {
+        assert_eq!(AppError::Polish("offline".into()).user_message(), "AI polish: offline");
+        assert_eq!(AppError::Transcription("Sign in to use Hams cloud.".into()).user_message(), "Transcription: Sign in to use Hams cloud.");
+        assert_eq!(AppError::Permission("Allow it in Settings.".into()).user_message(), "Allow it in Settings.");
+    }
+}

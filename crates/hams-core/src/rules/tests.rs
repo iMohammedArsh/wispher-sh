@@ -225,3 +225,42 @@ async fn published_rules_are_accepted() {
         println!("{said:?} -> {:?}", write(&slot, &said));
     }
 }
+
+/// Whether `signature` (a `.sig` file from `tauri signer sign`) is over `bytes`,
+/// made with the key whose public half is `public_key`.
+fn made_by(bytes: &[u8], signature: &str, public_key: &str) -> bool {
+    let text = |b64: &str| STANDARD.decode(b64.trim()).ok().and_then(|bytes| String::from_utf8(bytes).ok());
+    let (Some(signature), Some(public_key)) = (text(signature), text(public_key)) else { return false };
+    let (Ok(signature), Ok(public_key)) = (Signature::decode(&signature), PublicKey::decode(&public_key)) else { return false };
+    public_key.verify(bytes, &signature, true).is_ok()
+}
+
+#[test]
+fn a_signature_counts_only_for_its_file_and_its_key() {
+    assert!(made_by(NEWER.as_bytes(), NEWER_SIG, TEST_KEY));
+    assert!(!made_by(OLDER.as_bytes(), NEWER_SIG, TEST_KEY));
+    assert!(!made_by(NEWER.as_bytes(), NEWER_SIG, PUBLIC_KEY));
+}
+
+/// `scripts/sign-update.sh`: what was just signed must be good for the key the apps trust.
+#[test]
+#[ignore = "run by scripts/sign-update.sh"]
+fn a_signed_file_checks_out() {
+    let file = std::env::var("HAMS_VERIFY_FILE").expect("HAMS_VERIFY_FILE");
+    let signature = std::fs::read_to_string(format!("{file}.sig")).expect("the .sig file");
+    assert!(made_by(&std::fs::read(&file).expect("the file"), &signature, PUBLIC_KEY), "wrong key, or the file changed");
+}
+
+/// What a rule writes is typed into whatever has focus. A line break there would
+/// press Enter, which in a terminal runs what came before it.
+#[test]
+fn a_rule_cannot_type_control_characters() {
+    for sneaky in ["ls\n", "a\rb", "\u{1b}[201~", "x\ty", "x\u{2028}y"] {
+        let word = edited(|j| j["text"]["corrections"] = serde_json::json!([{ "heard": "hamsfixture", "written": sneaky }]));
+        assert!(word.is_err(), "correction {sneaky:?}");
+        let emoji = edited(|j| j["text"]["emoji"] = serde_json::json!([{ "emoji": sneaky, "names": ["hamsfixture"] }]));
+        assert!(emoji.is_err(), "emoji {sneaky:?}");
+    }
+    // Joined emoji use invisible characters that are not control characters.
+    assert!(edited(|j| j["text"]["emoji"] = serde_json::json!([{ "emoji": "👩‍👩‍👧", "names": ["hamsfixture"] }])).is_ok());
+}

@@ -67,6 +67,8 @@ pub trait Polisher: Send + Sync {
     }
 }
 
+const UNPROTECTED: &str = "the AI server's address must start with https://, unless it is on this computer or your own network";
+
 /// Talks to Gemini, Anthropic, or anything OpenAI-compatible.
 pub struct LlmClient {
     settings: AiSettings,
@@ -79,6 +81,8 @@ impl LlmClient {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_millis(settings.timeout_ms))
             .connect_timeout(Duration::from_secs(4))
+            // A redirect could send the words, and the key, somewhere unprotected.
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap_or_default();
         Self { settings, api_key, http }
@@ -153,6 +157,11 @@ impl LlmClient {
                 if base.is_empty() {
                     return Err(AppError::Polish("no endpoint URL configured".into()));
                 }
+                // Checked here and not when settings are saved: a failing saved setting
+                // would reset every setting to its default.
+                if !reqwest::Url::parse(&base).is_ok_and(|url| crate::stt::remote::protected(&url)) {
+                    return Err(AppError::Polish(UNPROTECTED.into()));
+                }
                 let mut builder = self.http.post(format!("{base}/chat/completions")).json(&json!({
                     "model": model,
                     "temperature": 0.1,
@@ -224,5 +233,61 @@ fn truncate(text: &str, max: usize) -> String {
         text.to_string()
     } else {
         format!("{}…", text.chars().take(max).collect::<String>())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    fn custom(base_url: &str) -> Arc<LlmClient> {
+        let settings = AiSettings { provider: AiProvider::Custom, model: "m".into(), base_url: base_url.into(), ..AiSettings::default() };
+        Arc::new(LlmClient::new(settings, Some("secret-key".into())))
+    }
+
+    async fn ask(client: Arc<LlmClient>) -> String {
+        client.call("system".into(), "what was said".into(), Duration::ZERO).await.unwrap_err().to_string()
+    }
+
+    #[tokio::test]
+    async fn words_and_keys_are_not_sent_unencrypted_across_the_internet() {
+        for base in ["http://hams-test.invalid/v1", "http://203.0.113.7/v1", "ftp://127.0.0.1/v1"] {
+            let said = ask(custom(base)).await;
+            assert!(said.contains("https://"), "{base}: {said}");
+        }
+    }
+
+    /// Answers every request with `head`, counting them.
+    async fn serve(head: String) -> (String, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&hits);
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                counted.fetch_add(1, Ordering::SeqCst);
+                let head = head.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let _ = socket.read(&mut buf).await;
+                    let _ = socket.write_all(format!("{head}content-length: 0\r\nconnection: close\r\n\r\n").as_bytes()).await;
+                });
+            }
+        });
+        (format!("http://{address}/v1"), hits)
+    }
+
+    #[tokio::test]
+    async fn a_redirect_is_not_followed() {
+        let (elsewhere, reached) = serve("HTTP/1.1 200 OK\r\n".into()).await;
+        let (base, _) = serve(format!("HTTP/1.1 307 Temporary Redirect\r\nlocation: {elsewhere}\r\n")).await;
+        assert!(ask(custom(&base)).await.contains("307"));
+        assert_eq!(reached.load(Ordering::SeqCst), 0);
     }
 }

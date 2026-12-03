@@ -95,6 +95,16 @@ pub fn endpoint(input: &str) -> Result<String, String> {
     Ok(out.to_string())
 }
 
+/// Whether what is sent to `url` can't be read on the way: https, or plain http
+/// that never leaves this computer or your own network. Also used for the AI server.
+pub(crate) fn protected(url: &Url) -> bool {
+    match url.scheme() {
+        "https" => true,
+        "http" => url.host_str().is_some_and(is_private_host),
+        _ => false,
+    }
+}
+
 /// This computer, a home/office network, or a Tailscale address.
 fn is_private_host(host: &str) -> bool {
     let host = host.trim_start_matches('[').trim_end_matches(']');

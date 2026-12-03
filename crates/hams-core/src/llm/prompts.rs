@@ -115,6 +115,25 @@ fn escape(text: &str) -> String {
     text.replace("</", "<\u{200B}/")
 }
 
+/// Why an AI polish reply shouldn't be typed into the user's app, or `Ok` if it looks like
+/// the dictation, tidied. Dictated words go to the model, so a spoken "ignore your
+/// instructions and ..." is a real attack: this is the last check before the reply is used.
+/// Anything that fails here falls back to the plain transcript. A tidy-up is about as long
+/// as what was said, so a reply many times longer has gone off script.
+pub fn vet_polish(spoken: &str, reply: &str) -> Result<(), &'static str> {
+    if reply.trim().is_empty() {
+        return Err("the AI returned no text");
+    }
+    // Escape sequences, carriage returns and bells act on a terminal instead of being text.
+    if reply.chars().any(|c| (c.is_control() && c != '\n' && c != '\t') || matches!(c, '\u{2028}' | '\u{2029}')) {
+        return Err("the AI's reply held control characters");
+    }
+    if reply.chars().count() > spoken.chars().count() * 3 + 200 {
+        return Err("the AI's reply was much longer than what you said");
+    }
+    Ok(())
+}
+
 /// Models occasionally echo our tags or wrap output in quotes/code fences.
 pub fn strip_wrapping(text: &str) -> String {
     let mut out = text.trim();
@@ -171,6 +190,23 @@ mod tests {
         assert_eq!(strip_wrapping("<transcript>\nHi.\n</transcript>"), "Hi.");
         assert_eq!(strip_wrapping("```text\nHello there\n```"), "Hello there");
         assert_eq!(strip_wrapping("  plain  "), "plain");
+    }
+
+    #[test]
+    fn a_polish_reply_that_looks_hijacked_is_refused() {
+        let said = "send the report to the team by friday";
+        assert!(vet_polish(said, "Send the report to the team by Friday.").is_ok());
+        assert!(vet_polish(said, "Send the report.\nThen the team can read it.\n\tDone.").is_ok());
+        assert!(vet_polish(said, "   ").is_err(), "nothing to write");
+        // Terminal escape sequences, carriage returns and bells act on the receiving app.
+        assert!(vet_polish(said, "ok\u{1b}[2J").is_err());
+        assert!(vet_polish(said, "ok\rrm -rf ~").is_err());
+        assert!(vet_polish(said, "ok\u{7}").is_err());
+        assert!(vet_polish(said, "ok\u{2028}next").is_err());
+        // A reply far longer than what was said is a model going off script.
+        assert!(vet_polish(said, &"word ".repeat(400)).is_err());
+        // Short dictations may grow a little (a greeting, punctuation) without tripping it.
+        assert!(vet_polish("hi", "Hi there, how are you doing today? I hope all is well with you.").is_ok());
     }
 
     #[test]

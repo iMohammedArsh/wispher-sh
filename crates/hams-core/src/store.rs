@@ -233,8 +233,10 @@ impl Store {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
-        let version: usize = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        for (index, sql) in MIGRATIONS.iter().enumerate().skip(version) {
+        // A deleted dictation is overwritten, not just unlinked.
+        conn.pragma_update(None, "secure_delete", "ON")?;
+        let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        for (index, sql) in MIGRATIONS.iter().enumerate().skip(usize::try_from(version).unwrap_or(0)) {
             conn.execute_batch(&format!("BEGIN; {sql}; PRAGMA user_version = {}; COMMIT;", index + 1))?;
         }
         Ok(Self { conn: Mutex::new(conn) })
@@ -803,6 +805,95 @@ fn streaks(days: &[(String, i64)], today: &str) -> (i64, i64) {
     (current, longest)
 }
 
+impl Store {
+    // ---- your data: retention, export, erase ------------------------------
+
+    /// Delete dictations older than `days` days. Pinned ones stay, and so do notes (they are
+    /// things the person made on purpose). Returns how many were removed.
+    pub fn prune_history(&self, days: u32) -> AppResult<usize> {
+        let cutoff = now_ms().saturating_sub(i64::from(days) * 86_400_000);
+        let removed = self.conn.lock().execute("DELETE FROM history WHERE pinned = 0 AND created_at < ?1", [cutoff])?;
+        Ok(removed)
+    }
+
+    /// Today's local date, `YYYY-MM-DD` (for an export's file name).
+    pub fn today(&self) -> AppResult<String> {
+        Ok(self.conn.lock().query_row("SELECT date('now','localtime')", [], |r| r.get(0))?)
+    }
+
+    /// Everything the person wrote or said that Hams keeps, as one readable file.
+    /// `json` is for moving to another tool, Markdown for reading.
+    pub fn export(&self, json: bool) -> AppResult<String> {
+        let (notes, history): (Vec<[String; 5]>, Vec<[String; 4]>) = {
+            let conn = self.conn.lock();
+            let mut stmt = conn.prepare(
+                "SELECT datetime(created_at/1000,'unixepoch','localtime'), kind, title, summary, transcript
+                 FROM notes WHERE status = 'done' ORDER BY created_at",
+            )?;
+            let notes = stmt
+                .query_map([], |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?]))?
+                .collect::<Result<_, _>>()?;
+            let mut stmt = conn.prepare(
+                "SELECT datetime(created_at/1000,'unixepoch','localtime'), app, text, CASE WHEN raw = '' THEN text ELSE raw END
+                 FROM history ORDER BY created_at",
+            )?;
+            let history = stmt
+                .query_map([], |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?]))?
+                .collect::<Result<_, _>>()?;
+            (notes, history)
+        };
+        if json {
+            let words = self.dictionary()?;
+            let snippets = self.snippets()?;
+            return Ok(serde_json::to_string_pretty(&serde_json::json!({
+                "exported_by": "Hams",
+                "notes": notes.iter().map(|n| serde_json::json!({ "date": n[0], "kind": n[1], "title": n[2], "summary": n[3], "transcript": n[4] })).collect::<Vec<_>>(),
+                "dictations": history.iter().map(|h| serde_json::json!({ "date": h[0], "app": h[1], "text": h[2], "heard": h[3] })).collect::<Vec<_>>(),
+                "dictionary": words,
+                "snippets": snippets,
+            }))?);
+        }
+        let mut out = String::from("# Hams export\n");
+        if !notes.is_empty() {
+            out.push_str("\n## Notes\n");
+            for [date, kind, title, summary, transcript] in &notes {
+                let title = if title.trim().is_empty() { "Untitled" } else { title.trim() };
+                out.push_str(&format!("\n### {title}\n{date} · {kind}\n"));
+                if !summary.trim().is_empty() {
+                    out.push_str(&format!("\n{}\n", summary.trim()));
+                }
+                out.push_str(&format!("\n**Transcript**\n\n{}\n", transcript.trim()));
+            }
+        }
+        if !history.is_empty() {
+            out.push_str("\n## Dictations\n");
+            for [date, app, text, _] in &history {
+                let app = if app.is_empty() { String::new() } else { format!(" · {app}") };
+                out.push_str(&format!("\n**{date}{app}**\n\n{}\n", text.trim()));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Delete every dictation, note, project, word, snippet and suggestion, then make the
+    /// database file forget them too (a deleted row's text can otherwise stay in the file's
+    /// free pages and in its write-ahead log). Settings and the account stay: signing out and
+    /// the settings are separate choices.
+    pub fn erase_all(&self) -> AppResult<()> {
+        let conn = self.conn.lock();
+        conn.execute_batch(
+            "BEGIN;
+             DELETE FROM history; DELETE FROM notes; DELETE FROM projects;
+             DELETE FROM dictionary; DELETE FROM snippets; DELETE FROM suggestions;
+             DELETE FROM kv WHERE key = 'note_options';
+             COMMIT;",
+        )?;
+        conn.execute_batch("INSERT INTO history_fts(history_fts) VALUES('rebuild'); INSERT INTO notes_fts(notes_fts) VALUES('rebuild');")?;
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -954,5 +1045,57 @@ mod tests {
         store.set_json("x", &7u32).unwrap();
         store.set_json("x", &8u32).unwrap();
         assert_eq!(store.get_json::<u32>("x").unwrap(), Some(8));
+    }
+
+    #[test]
+    fn old_dictations_are_pruned_but_pinned_and_notes_stay() {
+        let store = Store::open_in_memory().unwrap();
+        let day = 86_400_000;
+        let old = store.add_history_at(&NewHistory { text: "ancient", ..Default::default() }, now_ms() - 40 * day).unwrap();
+        let pinned = store.add_history_at(&NewHistory { text: "pinned and old", ..Default::default() }, now_ms() - 40 * day).unwrap();
+        store.set_pinned(pinned, true).unwrap();
+        store.add_history(&NewHistory { text: "fresh", ..Default::default() }).unwrap();
+        let note = store.add_note("Plan", "the plan", "", 1000).unwrap();
+        assert_eq!(store.prune_history(30).unwrap(), 1);
+        let left: Vec<String> = store.history("", 10).unwrap().into_iter().map(|h| h.text).collect();
+        assert!(left.contains(&"fresh".to_string()) && left.contains(&"pinned and old".to_string()));
+        assert!(!left.iter().any(|t| t == "ancient"), "{old} should be gone");
+        assert!(store.note(note).unwrap().is_some());
+        assert!(store.history("ancient", 10).unwrap().is_empty(), "the search index forgot it too");
+    }
+
+    #[test]
+    fn export_holds_what_was_said_in_both_formats() {
+        let store = Store::open_in_memory().unwrap();
+        store.add_history(&NewHistory { text: "Send the report.", raw: "send the report", app: "Mail", ..Default::default() }).unwrap();
+        store.add_note("Weekly sync", "we talked about launch", "- Launch Friday", 5000).unwrap();
+        let markdown = store.export(false).unwrap();
+        assert!(markdown.contains("Send the report.") && markdown.contains("Weekly sync") && markdown.contains("Launch Friday"));
+        let json: serde_json::Value = serde_json::from_str(&store.export(true).unwrap()).unwrap();
+        assert_eq!(json["dictations"][0]["text"], "Send the report.");
+        assert_eq!(json["dictations"][0]["heard"], "send the report");
+        assert_eq!(json["notes"][0]["title"], "Weekly sync");
+        assert_eq!(store.today().unwrap().len(), 10);
+    }
+
+    #[test]
+    fn erase_all_removes_everything_and_keeps_settings() {
+        let dir = std::env::temp_dir().join(format!("hams-erase-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("hams.db");
+        let store = Store::open(&path).unwrap();
+        store.set_json("settings", &1u32).unwrap();
+        store.add_history(&NewHistory { text: "needle-in-the-database-file", ..Default::default() }).unwrap();
+        store.add_note("n", "needle-in-the-database-file", "", 1).unwrap();
+        store.erase_all().unwrap();
+        assert!(store.history("", 10).unwrap().is_empty() && store.notes("").unwrap().is_empty());
+        assert_eq!(store.get_json::<u32>("settings").unwrap(), Some(1));
+        drop(store);
+        for file in ["hams.db", "hams.db-wal"] {
+            if let Ok(bytes) = std::fs::read(dir.join(file)) {
+                assert!(!bytes.windows(28).any(|w| w == b"needle-in-the-database-file"), "{file} still holds the text");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -51,7 +51,7 @@ pub enum HamsError {
 
 impl From<AppError> for HamsError {
     fn from(error: AppError) -> Self {
-        HamsError::Failed { reason: error.to_string() }
+        HamsError::Failed { reason: error.user_message() }
     }
 }
 
@@ -85,6 +85,10 @@ pub struct FieldInfo {
     /// Human-readable app name ("WhatsApp"), for history and per-app styles.
     pub app_name: String,
     pub kind: FieldKind,
+    /// The field asked for nothing to be remembered (Android's "no personalized
+    /// learning", set by private browser tabs).
+    #[uniffi(default = false)]
+    pub private: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -310,6 +314,8 @@ impl SecretStore for VaultSecrets {
 struct LastCommit {
     token: u64,
     text: String,
+    /// Typed into a private field, so it isn't in history.
+    private: bool,
 }
 
 /// The text field as the controller's [`Desktop`]: "frontmost app" is the
@@ -327,6 +333,7 @@ impl PhoneField {
             name: if field.app_name.is_empty() { field.package.clone() } else { field.app_name.clone() },
             // On phones the "window" is the field: its token.
             window: field.token as isize,
+            private: field.private,
         })
     }
 }
@@ -349,7 +356,8 @@ impl Desktop for PhoneField {
         let before = self.host.text_before_cursor(2);
         let joined = join(&before, &shaped, field.kind);
         if self.host.commit(token, joined.clone()) {
-            *self.last.lock() = Some(LastCommit { token, text: joined });
+            let private = target.is_some_and(|t| t.private);
+            *self.last.lock() = Some(LastCommit { token, text: joined, private });
             Ok(Delivered::Pasted)
         } else {
             self.host.copy(text.to_string());
@@ -609,6 +617,11 @@ impl HamsEngine {
     pub fn restyle_last(&self, style: String) -> Result<String> {
         let style = style_from(&style)?;
         let last = self.last.lock().clone().ok_or_else(|| failed("There's nothing to rewrite yet."))?;
+        // Rewrite starts from history. The newest entry there would be an older
+        // dictation, which must not be put into this field.
+        if last.private {
+            return Err(failed("Rewrite isn't available in private fields."));
+        }
         let item = self
             .store
             .recent_history(1)?
@@ -635,7 +648,7 @@ impl HamsEngine {
             self.host.copy(restyled.text.clone());
             return Err(failed("The field changed, so the rewrite was copied instead."));
         }
-        *self.last.lock() = Some(LastCommit { token: last.token, text: joined });
+        *self.last.lock() = Some(LastCommit { token: last.token, text: joined, private: false });
         self.store.restyle_history(item.id, &restyled.text, style.id())?;
         self.host.on_data_changed();
         Ok(restyled.text)
@@ -885,6 +898,31 @@ impl HamsEngine {
         self.store.clear_history(true)?;
         self.host.on_data_changed();
         Ok(())
+    }
+
+    /// Delete every dictation, pinned ones too (the sign-out choice "also remove my history").
+    pub fn history_clear_all(&self) -> Result<()> {
+        self.store.clear_history(false)?;
+        self.host.on_data_changed();
+        Ok(())
+    }
+
+    /// Everything Hams keeps of what the person said or wrote, as a Markdown or JSON file's text.
+    pub fn export_data(&self, json: bool) -> Result<String> {
+        Ok(self.store.export(json)?)
+    }
+
+    /// Today's date as `YYYY-MM-DD`, for the export's file name.
+    pub fn today(&self) -> Result<String> {
+        Ok(self.store.today()?)
+    }
+
+    /// "Delete everything on this phone": history, notes, words, snippets, saved keys and
+    /// downloaded speech packs. Settings and the account stay.
+    pub fn erase_everything(&self) -> Result<()> {
+        let outcome = hams_core::data::erase_everything(&self.store, &self.secrets, &hams_core::paths::models_dir());
+        self.host.on_data_changed();
+        Ok(outcome?)
     }
 
     /// The version of the writing rules in force (emoji names, voice commands, prompts).

@@ -9,6 +9,7 @@
 pub mod account;
 pub mod audio;
 pub mod controller;
+pub mod data;
 pub mod desktop;
 pub mod error;
 pub mod input;
