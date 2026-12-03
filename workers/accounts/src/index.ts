@@ -1,10 +1,10 @@
 import type { Env } from "./env.ts";
-import { fail, HttpError, json, now, WEB_ORIGIN } from "./http.ts";
+import { fail, HttpError, json, now, secured, WEB_ORIGIN } from "./http.ts";
 import { deleteMe, deleteSession, getMe, getSession, patchMe, putEmailPrefs, signOut } from "./me.ts";
 import { getRules } from "./rules.ts";
 import { emailStart, emailVerify, google } from "./signin.ts";
 import { unsubscribe } from "./unsubscribe.ts";
-import { IDLE_LIMIT } from "./users.ts";
+import { IDLE_LIMIT, WEB_SESSION } from "./users.ts";
 
 type Handler = (env: Env, request: Request, ctx: ExecutionContext) => Promise<Response>;
 
@@ -42,28 +42,39 @@ function cors(request: Request, response: Response): Response {
   return new Response(response.body, { status: response.status, headers });
 }
 
-/** Daily: drops what has expired. */
+/** Hourly: drops what has expired. */
 export async function cleanUp(env: Env): Promise<void> {
   const time = now();
   await env.DB.batch([
     env.DB.prepare("DELETE FROM email_codes WHERE expires_at <= ?1").bind(time),
     env.DB.prepare("DELETE FROM rate_counts WHERE expires_at <= ?1").bind(time),
-    env.DB.prepare("DELETE FROM sessions WHERE revoked_at < ?1 OR last_used_at < ?2").bind(time - 30 * 24 * 3600, time - IDLE_LIMIT),
+    env.DB.prepare("DELETE FROM sessions WHERE revoked_at < ?1 OR last_used_at < ?2 OR (platform = 'web' AND created_at <= ?3)").bind(
+      time - 30 * 24 * 3600,
+      time - IDLE_LIMIT,
+      time - WEB_SESSION,
+    ),
   ]);
+}
+
+async function answer(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const url = new URL(request.url);
+  // Tokens and codes never travel unencrypted. (The local dev server is plain http.)
+  if (url.protocol !== "https:" && env.ENV !== "dev") return fail(403, "Use https.");
+  if (request.method === "OPTIONS") return cors(request, new Response(null, { status: 204 }));
+  if (request.method === "GET" && url.pathname === "/") return json({ service: "hams-accounts" });
+  try {
+    return cors(request, await route(request, env, ctx));
+  } catch (error) {
+    if (error instanceof HttpError) return cors(request, fail(error.status, error.message));
+    // The message only. Request contents (emails, codes, tokens) are never logged.
+    console.error("request failed:", error instanceof Error ? error.message : "unknown error");
+    return cors(request, fail(500, "Something went wrong. Try again."));
+  }
 }
 
 export default {
   async fetch(request, env, ctx) {
-    if (request.method === "OPTIONS") return cors(request, new Response(null, { status: 204 }));
-    if (request.method === "GET" && new URL(request.url).pathname === "/") return json({ service: "hams-accounts" });
-    try {
-      return cors(request, await route(request, env, ctx));
-    } catch (error) {
-      if (error instanceof HttpError) return cors(request, fail(error.status, error.message));
-      // The message only. Request contents (emails, codes, tokens) are never logged.
-      console.error("request failed:", error instanceof Error ? error.message : "unknown error");
-      return cors(request, fail(500, "Something went wrong. Try again."));
-    }
+    return secured(await answer(request, env, ctx));
   },
   async scheduled(_controller, env) {
     await cleanUp(env);

@@ -8,6 +8,8 @@ preview_urls = false
 
 [vars]
 ENV = "production"
+# Sign-in emails a day, everyone together: keep it under the email plan's limit.
+EMAIL_DAILY_MAX = "90"
 # OAuth client ids from Google Cloud (not secrets). Empty turns Google sign-in off.
 GOOGLE_WEB_CLIENT_ID = ""
 GOOGLE_DESKTOP_CLIENT_ID = "134803201945-oh75qsne843qha9i4p0i5drr93ue89o5.apps.googleusercontent.com"
@@ -24,7 +26,8 @@ pattern = "api.wusla.co/*"
 zone_name = "wusla.co"
 
 [triggers]
-crons = ["17 3 * * *"]
+# Hourly, so rate counters are gone within about a day, as the privacy pages say.
+crons = ["17 * * * *"]
 
 [dev]
 port = 8788

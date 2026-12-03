@@ -3,6 +3,9 @@ import type { Env } from "./env.ts";
 import { cleanText, HttpError, json, now, readJson } from "./http.ts";
 import { account, requireSession, type Session } from "./users.ts";
 
+/** Deleting needs a sign-in this fresh, so a copied token can't do it. */
+const FRESH = 600;
+
 const current = async (env: Env, session: Session) => json(await account(env, session.user.id, session.id));
 
 export async function getMe(env: Env, request: Request): Promise<Response> {
@@ -23,8 +26,10 @@ export async function getMe(env: Env, request: Request): Promise<Response> {
 
 /** For Hams' speech server: is this sign-in real? It only reads, and gets no audio or text. */
 export async function getSession(env: Env, request: Request): Promise<Response> {
-  const { user } = await requireSession(env, request);
-  return json({ user_id: user.id, plan: user.plan });
+  const { user, platform } = await requireSession(env, request);
+  // A browser never dictates.
+  if (platform === "web") throw new HttpError(401, "You're signed out. Sign in again.");
+  return json({ user_id: user.id, plan: user.plan, created_at: user.created_at });
 }
 
 export async function patchMe(env: Env, request: Request): Promise<Response> {
@@ -62,7 +67,9 @@ export async function deleteSession(env: Env, request: Request, id: string): Pro
 }
 
 export async function deleteMe(env: Env, request: Request, ctx: ExecutionContext): Promise<Response> {
-  const { user } = await requireSession(env, request);
+  const { user, created_at } = await requireSession(env, request);
+  // 403, not 401: the apps show the message and stay signed in.
+  if (now() - created_at > FRESH) throw new HttpError(403, "To delete the account, sign out, sign in again, then delete it.");
   await env.DB.batch([
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?1").bind(user.id),
     env.DB.prepare("DELETE FROM email_prefs WHERE user_id = ?1").bind(user.id),

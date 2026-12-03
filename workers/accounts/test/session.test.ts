@@ -10,7 +10,7 @@ describe("the speech server's session check", () => {
     const { session_token, account } = await signIn();
     const result = await call("GET", "/v1/session", { token: session_token });
     expect(result.status).toBe(200);
-    expect(result.json).toEqual({ user_id: account.id, plan: "free" });
+    expect(result.json).toEqual({ user_id: account.id, plan: "free", created_at: account.created_at });
   });
 
   it("writes nothing", async () => {

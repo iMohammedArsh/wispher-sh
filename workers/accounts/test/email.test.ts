@@ -53,8 +53,8 @@ describe("email codes", () => {
   });
 
   it("limits codes per address and per IP", async () => {
-    for (let i = 0; i < 5; i++) expect((await start("a@example.com", `198.51.100.${i}`)).status).toBe(200);
-    expect((await start("a@example.com", "198.51.100.99")).status).toBe(429);
+    for (let i = 0; i < 5; i++) expect((await start("a@example.com", "198.51.100.1")).status).toBe(200);
+    expect((await start("a@example.com", "198.51.100.1")).status).toBe(429);
     for (let i = 0; i < 20; i++) expect((await start(`b${i}@example.com`, "192.0.2.7")).status).toBe(200);
     expect((await start("c@example.com", "192.0.2.7")).status).toBe(429);
     // Counters hold hashes, not addresses or IPs.

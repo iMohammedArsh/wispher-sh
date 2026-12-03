@@ -10,6 +10,14 @@ export class HttpError extends Error {
   }
 }
 
+/** On every answer: browsers stay on https, and don't guess what a file is. */
+export function secured(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set("strict-transport-security", "max-age=31536000");
+  headers.set("x-content-type-options", "nosniff");
+  return new Response(response.body, { status: response.status, headers });
+}
+
 export const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), {
     status,

@@ -80,6 +80,7 @@ export interface Account {
   email: string;
   name: string;
   plan: string;
+  created_at: number;
   prefs: { news: boolean };
   devices: { id: string; name: string; platform: string; app_version: string; current: boolean }[];
 }

@@ -10,6 +10,8 @@ export default defineConfig({
           MIGRATIONS: await readD1Migrations("./migrations"),
           // Pinned: a local .dev.vars (ENV=dev) must not change what the tests exercise.
           ENV: "production",
+          // High enough that only the test about it meets the daily email budget.
+          EMAIL_DAILY_MAX: "1000",
           CODE_PEPPER: "test-pepper-test-pepper-test-pepper",
           UNSUBSCRIBE_KEY: "test-unsubscribe-test-unsubscribe",
           RESEND_API_KEY: "test-resend-key",
