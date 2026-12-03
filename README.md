@@ -22,7 +22,7 @@ On any Mac with macOS 12 or later, Apple Silicon or Intel, paste this into Termi
 curl -fsSL https://hams.wusla.co/install | bash
 ```
 
-It downloads the newest DMG, copies Hams into Applications and opens it ([the script](scripts/install.sh)). Hams isn't registered with Apple, so if you download the DMG in a browser instead, macOS refuses to open it the first time: go to System Settings → Privacy & Security, scroll down and click **Open Anyway**. Files fetched with curl aren't flagged that way, and neither are updates installed from inside Hams.
+It downloads the newest DMG, copies Hams into Applications and opens it ([the script](site/public/install.sh)), after checking that it is signed with Hams' certificate. Hams isn't registered with Apple, so if you download the DMG in a browser instead, macOS refuses to open it the first time: go to System Settings → Privacy & Security, scroll down and click **Open Anyway**. Files fetched with curl aren't flagged that way, and neither are updates installed from inside Hams.
 
 ## Installing from source on your own Mac
 
@@ -37,7 +37,7 @@ Turn on **Settings → General → Open Hams at login** to start Hams quietly in
 
 ## Publishing an update
 
-Bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, commit, then run `scripts/release-macos.sh`. The branch has to be pushed first, because the release tag is made from that commit. It builds one universal app (Apple Silicon and Intel) and creates a draft GitHub Release with the update archive, `latest.json` (both architectures), the DMG, a fixed-name `Hams-macOS.dmg` for the website and `install.sh`. Publish the draft and installed copies offer the update within a few hours (or right away from Settings → Updates → Check now). Updates are signed with `~/.tauri/hams.key`; keep a backup of it, because installs can't be updated without it.
+Bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, commit, then run `scripts/release-macos.sh`. The branch has to be pushed first, because the release tag is made from that commit. It builds one universal app (Apple Silicon and Intel) and creates a draft GitHub Release with the update archive, `latest.json` (both architectures), the DMG, a fixed-name `Hams-macOS.dmg` for the website and a copy of `install.sh` (the website serves its own, from `site/public/`). Publish the draft and installed copies offer the update within a few hours (or right away from Settings → Updates → Check now). Updates are signed with `~/.tauri/hams.key`; keep a backup of it, because installs can't be updated without it. The key is asked for only after the build (`scripts/sign-update.sh`), so keep it on an encrypted disk that stays closed until then, with a password on it. The release must be signed with the "Hams Local Signing" identity: the installer accepts no other, so back that certificate up too.
 
 ## Website
 
