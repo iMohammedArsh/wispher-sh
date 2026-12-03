@@ -1,0 +1,39 @@
+[package]
+name = "hams-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+hams-core = { path = "../crates/hams-core", default-features = false }
+
+# Its own workspace: the fuzzer builds with nightly flags the app must not see.
+[workspace]
+
+[[bin]]
+name = "text_clean"
+path = "fuzz_targets/text_clean.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "rules_compile"
+path = "fuzz_targets/rules_compile.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "ai_reply"
+path = "fuzz_targets/ai_reply.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "wav_decode"
+path = "fuzz_targets/wav_decode.rs"
+test = false
+doc = false

@@ -1,0 +1,54 @@
+# cargo-deny: what Hams may be built from. Run `cargo deny check` (CI does, weekly and on
+# every change to Cargo.lock). A failure here means a dependency changed in a way worth a look.
+
+[graph]
+# The shipped targets: Mac (both chips), Android (phone and emulator) and the Linux speech server.
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "aarch64-linux-android",
+    "x86_64-linux-android",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-gnu",
+]
+
+[advisories]
+# Known holes in a library. Fix the library; list an advisory below only with a written reason.
+version = 2
+ignore = []
+
+[licenses]
+version = 2
+# Licences that let Hams be shipped as it is. A new one needs a deliberate decision.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "MPL-2.0",
+    "CC0-1.0",
+    "0BSD",
+    "BSL-1.0",
+    "CDLA-Permissive-2.0",
+    "Unlicense", # whisper-rs, the Whisper binding: public-domain style, no conditions
+]
+confidence-threshold = 0.9
+# Hams' own crates have no published licence.
+private = { ignore = true }
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Hams' own crates refer to each other by path.
+allow-wildcard-paths = true
+
+[sources]
+# Only crates.io: no code pulled from a branch of somebody's repository.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

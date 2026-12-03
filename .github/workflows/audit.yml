@@ -1,0 +1,36 @@
+name: Audit
+
+# Known holes in the libraries Hams is built from.
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  push:
+    paths: ["Cargo.lock", "**/package-lock.json"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        with:
+          tool: cargo-audit,cargo-deny
+      - run: cargo audit
+      # Advisories, licences, and that every crate comes from crates.io (deny.toml).
+      - run: cargo deny check
+
+  npm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: |
+          for dir in . workers/accounts; do
+            (cd "$dir" && npm audit --package-lock-only)
+          done
