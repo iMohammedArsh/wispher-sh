@@ -16,21 +16,13 @@ if [[ -z "${APPLE_SIGNING_IDENTITY:-}" ]] && security find-identity -v -p codesi
   export APPLE_SIGNING_IDENTITY="$IDENTITY_NAME"
 fi
 # Otherwise sign ad-hoc ("-"). Tauri then signs with the hardened runtime and
-# src-tauri/Entitlements.plist, which the microphone needs, before it makes the
-# DMG and the update archive.
+# src-tauri/Entitlements.plist, which the microphone needs.
 export APPLE_SIGNING_IDENTITY="${APPLE_SIGNING_IDENTITY:--}"
 echo "==> Signing with: $APPLE_SIGNING_IDENTITY"
 
-# Update signing: builds signed with ~/.tauri/hams.key can be offered as updates.
-# Without the key, build without the update archive instead of failing.
-UPDATE_KEY="${HAMS_UPDATE_KEY:-$HOME/.tauri/hams.key}"
-build_args=(--bundles app)
-if [[ -f "$UPDATE_KEY" ]]; then
-  export TAURI_SIGNING_PRIVATE_KEY="$(cat "$UPDATE_KEY")"
-  export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}"
-else
-  build_args+=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
-fi
+# A local install is not an update, so the update key stays out of the build.
+unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PATH
+build_args=(--bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}')
 
 echo "==> Building release app (first build takes a few minutes)…"
 npm ci --silent

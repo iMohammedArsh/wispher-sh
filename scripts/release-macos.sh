@@ -6,27 +6,24 @@
 #   scripts/release-macos.sh --publish  # build + publish right away
 #
 # Before running: bump "version" in src-tauri/tauri.conf.json, src-tauri/Cargo.toml
-# and package.json, and commit. Needs the update key at ~/.tauri/hams.key
-# (back it up: without it, existing installs can never be updated again) and
-# the GitHub CLI logged in (`gh auth login`).
+# and package.json, and commit. Needs the "Hams Local Signing" identity (the
+# installer accepts no other), the GitHub CLI logged in (`gh auth login`) and the
+# update key, which is asked for only after the build (scripts/sign-update.sh).
+# Back the key and the identity up: without them, installs can't be updated.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"
 
 REPO="iMohammedArsh/wispher-sh"
-UPDATE_KEY="${HAMS_UPDATE_KEY:-$HOME/.tauri/hams.key}"
-[[ -f "$UPDATE_KEY" ]] || { echo "Update key not found at $UPDATE_KEY" >&2; exit 1; }
-export TAURI_SIGNING_PRIVATE_KEY="$(cat "$UPDATE_KEY")"
-export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}"
+# No build step may see the update key: dependencies run their own code while building.
+unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PATH
 
-IDENTITY_NAME="Hams Local Signing"
-if [[ -z "${APPLE_SIGNING_IDENTITY:-}" ]] && security find-identity -v -p codesigning | grep -q "$IDENTITY_NAME"; then
-  export APPLE_SIGNING_IDENTITY="$IDENTITY_NAME"
-fi
-# Otherwise sign ad-hoc ("-"). Tauri then signs with the hardened runtime and
-# src-tauri/Entitlements.plist, which the microphone needs, before it makes the
-# DMG and the update archive.
-export APPLE_SIGNING_IDENTITY="${APPLE_SIGNING_IDENTITY:--}"
+# Tauri signs with the hardened runtime and src-tauri/Entitlements.plist, which
+# the microphone needs, before it makes the DMG.
+export APPLE_SIGNING_IDENTITY="${APPLE_SIGNING_IDENTITY:-Hams Local Signing}"
+# What the website's installer insists on, taken from the installer itself.
+requirement=$(sed -n "s/^REQUIREMENT='\(.*\)'$/\1/p" site/public/install.sh)
+[[ -n "$requirement" ]] || { echo "No REQUIREMENT line in site/public/install.sh" >&2; exit 1; }
 
 version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
 tag="v$version"
@@ -45,12 +42,14 @@ fi
 
 echo "==> Building Hams $version, universal (signed with: $APPLE_SIGNING_IDENTITY)"
 npm ci --silent
-npm run tauri build -- --target universal-apple-darwin --bundles app,dmg
+npm run tauri build -- --target universal-apple-darwin --bundles app,dmg \
+  --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
 bundle="src-tauri/target/universal-apple-darwin/release/bundle"
-archive="$bundle/macos/Hams.app.tar.gz"
-[[ -f "$archive" && -f "$archive.sig" ]] || { echo "Update archive or signature missing in $bundle/macos" >&2; exit 1; }
+[[ -d "$bundle/macos/Hams.app" ]] || { echo "Hams.app missing in $bundle/macos" >&2; exit 1; }
 dmg=$(ls "$bundle"/dmg/*.dmg | head -1)
+codesign --verify --deep --strict -R="$requirement" "$bundle/macos/Hams.app" \
+  || { echo "The installer would refuse this build: sign it with the Hams Local Signing identity" >&2; exit 1; }
 codesign -d --entitlements - "$bundle/macos/Hams.app" 2>&1 | grep -q com.apple.security.device.audio-input \
   || { echo "$bundle/macos/Hams.app was signed without the microphone entitlement (src-tauri/Entitlements.plist)" >&2; exit 1; }
 grep -q NSAudioCaptureUsageDescription "$bundle/macos/Hams.app/Contents/Info.plist" \
@@ -59,12 +58,17 @@ grep -q NSAudioCaptureUsageDescription "$bundle/macos/Hams.app/Contents/Info.pli
 out="src-tauri/target/universal-apple-darwin/release/update"
 rm -rf "$out" && mkdir -p "$out"
 asset="Hams_${version}_universal.app.tar.gz"
-cp "$archive" "$out/$asset"
+# The update archive, in the shape the updater expects: Hams.app at the top.
+COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -C "$bundle/macos" -czf "$out/$asset" Hams.app
 # A copy under a fixed name, so releases/latest/download/Hams-macOS.dmg (the website's
 # download button) always points at the newest DMG.
 cp "$dmg" "$out/Hams-macOS.dmg"
-# The website's one-line install: curl …/releases/latest/download/install.sh | bash
-cp scripts/install.sh "$out/install.sh"
+# The website serves the installer itself; this copy is for old links to the release.
+cp site/public/install.sh "$out/install.sh"
+# Last, with the build over: clean tools again (a build step could have changed them),
+# then sign.
+npm ci --silent --ignore-scripts
+scripts/sign-update.sh "$out/$asset"
 notes=$(git log -1 --pretty=%s)
 node -e '
   const [version, asset, sigPath, repo, tag, notes, outPath] = process.argv.slice(1);
@@ -80,7 +84,7 @@ node -e '
     platforms: { "darwin-aarch64": entry, "darwin-x86_64": entry },
   };
   fs.writeFileSync(outPath, JSON.stringify(manifest, null, 2) + "\n");
-' "$version" "$asset" "$archive.sig" "$REPO" "$tag" "$notes" "$out/latest.json"
+' "$version" "$asset" "$out/$asset.sig" "$REPO" "$tag" "$notes" "$out/latest.json"
 
 draft="--draft"
 [[ "${1:-}" == "--publish" ]] && draft="--draft=false"

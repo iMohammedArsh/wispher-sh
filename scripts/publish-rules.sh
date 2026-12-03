@@ -5,7 +5,7 @@
 #   scripts/publish-rules.sh --local    # the dev account server on 127.0.0.1:8788
 #
 # It checks the file with the app's own parser, gives it the next version number, signs
-# it with the update key (~/.tauri/hams.key), stores it and reads it back. Apps pick it
+# it with the update key (scripts/sign-update.sh), stores it and reads it back. Apps pick it
 # up within six hours, or at their next launch. Commit rules/rules.json afterwards.
 # To roll back: restore the older file and publish again (it gets a higher number).
 set -euo pipefail
@@ -21,11 +21,6 @@ for arg in "$@"; do
   esac
 done
 file="rules/rules.json"
-key="${HAMS_UPDATE_KEY:-$HOME/.tauri/hams.key}"
-[[ -f "$key" && -f "$key.pub" ]] || { echo "No update key at $key" >&2; exit 1; }
-# Signed with any other key, every app would ignore it.
-grep -qF "$(tr -d '\n' < "$key.pub")" crates/hams-core/src/rules.rs || { echo "$key is not the key the apps trust" >&2; exit 1; }
-
 echo "==> Checking $file"
 cargo test -q -p hams-core --no-default-features the_file_in_the_repository_is_valid >/dev/null ||
   { echo "The file doesn't pass: cargo test -p hams-core the_file_in_the_repository_is_valid" >&2; exit 1; }
@@ -51,8 +46,8 @@ version="$(node -e '
 ' "$file" "$work/rules.json" "$published")"
 
 echo "==> Signing version $version"
-env -u TAURI_SIGNING_PRIVATE_KEY -u TAURI_SIGNING_PRIVATE_KEY_PATH \
-  npx tauri signer sign -f "$key" -p "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" "$work/rules.json" >/dev/null
+# Signs and checks against the key the apps trust; they would ignore any other.
+scripts/sign-update.sh "$work/rules.json"
 
 node -e '
   const fs = require("node:fs");

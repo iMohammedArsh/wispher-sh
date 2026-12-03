@@ -45,7 +45,7 @@
     },
     "category": "Productivity",
     "shortDescription": "Voice typing that stays on your computer",
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": false
   },
   "plugins": {
     "updater": {

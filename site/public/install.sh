@@ -5,12 +5,20 @@
 #
 # Files fetched with curl aren't marked as downloaded from the internet, so macOS
 # doesn't stop the app on first launch the way it does for a DMG opened from a browser.
+# That check is replaced by this script's own: the app must be signed with Hams'
+# certificate, or nothing is installed. The website serves this script, the app comes
+# from GitHub: taking over one of the two isn't enough.
 # The script only touches /Applications/Hams.app and a temporary folder.
 set -euo pipefail
+
+# Everything is inside main, so a download that breaks off halfway runs nothing.
+main() {
 
 REPO="iMohammedArsh/wispher-sh"
 DMG_URL="${HAMS_DMG_URL:-https://github.com/$REPO/releases/latest/download/Hams-macOS.dmg}"
 APP="/Applications/Hams.app"
+# The certificate every Hams release is signed with.
+REQUIREMENT='identifier "com.wusla.hams" and certificate leaf = H"75c767f845ce429d7ef8674c58cf9e4b47e15b58"'
 
 say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 fail() { printf 'Hams install failed: %s\n' "$*" >&2; exit 1; }
@@ -36,6 +44,8 @@ mkdir -p "$mount"
 hdiutil attach "$work/Hams.dmg" -nobrowse -readonly -noautoopen -mountpoint "$mount" -quiet \
   || fail "couldn't open the disk image"
 [[ -d "$mount/Hams.app" ]] || fail "the disk image has no Hams.app"
+codesign --verify --deep --strict -R="$REQUIREMENT" "$mount/Hams.app" >/dev/null 2>&1 \
+  || fail "this download isn't signed by Hams, so nothing was installed. Please report it: https://github.com/$REPO/issues"
 
 if pgrep -xq Hams; then
   say "Quitting the running Hams"
@@ -59,3 +69,6 @@ as_admin xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
 say "Starting Hams"
 open "$APP"
 say "Done. Hams is in Applications and in your menu bar."
+}
+
+main "$@"
