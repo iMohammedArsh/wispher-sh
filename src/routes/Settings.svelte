@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { unprotected } from "../lib/address";
   // Settings: one view per area, picked from the list on the left. Every control saves itself.
   import { speechReady } from "../lib/speech";
   import { api, errorText, on, type AiProvider, type DeliveryMode, type ModelProgress, type ModelStatus, type RestyleResult, type SpeechProbe, type SpeechStatus } from "../lib/ipc";
@@ -68,6 +69,7 @@
         { id: "output", label: "Output", sub: "What happens to the text once it's written." },
         { id: "ai", label: "AI polish", sub: "Optional. Fixes grammar, follows each app's style, edits selected text and summarises notes. Only text is sent, never audio." },
         { id: "learning", label: "Learning", sub: "Hams learns your words from corrections. It only suggests; you approve each one in Dictionary." },
+        { id: "privacy", label: "Your data", sub: "How long History is kept, a copy of what Hams holds, and deleting it all. All of it is on this computer only." },
         { id: "updates", label: "Updates", sub: "New versions are signed, and Hams checks the signature before installing anything." },
         { id: "health", label: "Health", sub: "Whether everything Hams needs is working, with a fix for each thing that isn't." },
       ] satisfies { id: SettingsArea; label: string; sub: string }[]
@@ -115,6 +117,15 @@
     } finally {
       testingAi = false;
     }
+  }
+
+  async function exportCopy(json: boolean) {
+    await app.run(async () => void (await api.exportData(json)), "Saved to Downloads");
+  }
+
+  async function eraseAll() {
+    await app.run(() => api.eraseEverything(), "Everything on this Mac was deleted");
+    models = await api.models().catch(() => models);
   }
 
   async function copyReport() {
@@ -546,6 +557,9 @@
               <input type="text" value={s.ai.base_url} placeholder={s.ai.provider === "ollama" ? "http://127.0.0.1:11434/v1" : "https://…/v1"}
                 onchange={(e) => app.save({ ai: { ...s.ai, base_url: e.currentTarget.value } })} />
             </label>
+            {#if unprotected(s.ai.base_url)}
+              <p class="small unsafe" role="alert">Hams won't send your words to this address. Start it with https://, unless the server is on this computer or your own network.</p>
+            {/if}
           {/if}
           {#if s.ai.provider === "ollama"}
             <div class="ollama" aria-live="polite">
@@ -636,6 +650,45 @@
           </div>
         {/if}
 
+      {:else if area.id === "privacy"}
+        <div class="panel">
+          <label class="field">
+            <span>Keep History</span>
+            <select
+              value={s.keep_history_days == null ? "forever" : String(s.keep_history_days)}
+              onchange={(e) => app.save({ keep_history_days: e.currentTarget.value === "forever" ? null : Number(e.currentTarget.value) })}
+            >
+              <option value="forever">Forever</option>
+              <option value="90">90 days</option>
+              <option value="30">30 days</option>
+              <option value="7">7 days</option>
+              <option value="0">Don't keep</option>
+            </select>
+          </label>
+          <p class="small muted">
+            {#if s.keep_history_days == null}
+              Dictations stay until you delete them.
+            {:else if s.keep_history_days === 0}
+              Nothing is saved to History, and what was there has been deleted. Hams still types what you say.
+            {:else}
+              Dictations older than {s.keep_history_days} days are deleted each day. Pinned dictations and notes stay.
+            {/if}
+          </p>
+        </div>
+        <div class="panel">
+          <p class="small muted">A copy of your dictations and notes, plus your words and snippets in the JSON file. It's saved to Downloads, readable only by you.</p>
+          <div class="row">
+            <button onclick={() => exportCopy(false)}>Export as text</button>
+            <button onclick={() => exportCopy(true)}>Export as JSON</button>
+          </div>
+        </div>
+        <div class="panel">
+          <p class="small muted">Deletes History, notes, your dictionary and snippets, saved keys and downloaded speech models from this Mac. Your settings and sign-in stay.</p>
+          <div class="row">
+            <ConfirmButton confirm="Click again to delete for good" onconfirm={eraseAll}>Delete everything on this Mac</ConfirmButton>
+          </div>
+        </div>
+
       {:else if area.id === "updates"}
         <div class="panel version">
           <div class="grow">
@@ -713,8 +766,13 @@
         </ul>
         <div class="row">
           <button onclick={copyReport}>Copy diagnostic report</button>
-          <span class="muted small">Settings and permission state only. No dictated text, keys or logs.</span>
+          <button onclick={() => app.run(() => api.reportProblem())}>Report a problem</button>
+          <button onclick={() => app.run(() => api.openLogsFolder())}>Open logs folder</button>
         </div>
+        <p class="muted small">
+          Reports hold settings and permission state only: no dictated text, keys or log lines. "Report a problem" opens
+          an email you read and send yourself. Logs stay on this Mac for 7 days and hold lengths and errors, never your words.
+        </p>
         {#if permissions?.applicable}
           <p class="muted small">Signing Hams with the local certificate keeps these permissions across updates.</p>
         {/if}
@@ -732,6 +790,7 @@
   .areas button.active { background: var(--active); color: var(--text); font-weight: 500; }
   .areas .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--data); margin-left: auto; }
   .areas .dot.warn { background: var(--pill-warning-ink); }
+  .unsafe { color: var(--pill-warning-ink); margin: 0; }
   .view { max-width: 720px; }
 
   .block { display: block; }

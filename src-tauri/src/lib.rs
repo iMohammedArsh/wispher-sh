@@ -25,7 +25,9 @@ use std::sync::{Arc, OnceLock};
 use parking_lot::Mutex;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+#[cfg(target_os = "macos")]
+use tauri::RunEvent;
+use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 
 use controller::{Controller, Deps, Input};
 use input::{HotkeyAction, Matcher};
@@ -157,6 +159,21 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(accounts::GoogleWait::default());
     app.manage(updater::Updates::default());
     updater::spawn_checks(handle.clone());
+    // Hams stays open for weeks, so the "keep History for N days" choice is applied daily too
+    // (it also runs when Hams starts and when the choice is saved).
+    {
+        let (settings, app) = (Arc::clone(&app.state::<AppState>().settings), handle.clone());
+        tauri::async_runtime::spawn(async move {
+            let mut every_day = tokio::time::interval(std::time::Duration::from_secs(24 * 60 * 60));
+            every_day.tick().await; // the first tick is immediate and startup already did it
+            loop {
+                every_day.tick().await;
+                let settings = Arc::clone(&settings);
+                let _ = tauri::async_runtime::spawn_blocking(move || settings.apply_retention()).await;
+                let _ = app.emit("data-changed", ());
+            }
+        });
+    }
 
     // Menu-bar / tray menu.
     let show = MenuItem::with_id(app, "show", "Open Hams", true, None::<&str>)?;
@@ -282,6 +299,10 @@ pub fn run() {
             commands::retry_hotkeys,
             commands::restart_app,
             commands::diagnostic_report,
+            commands::open_logs_folder,
+            commands::export_data,
+            commands::erase_everything,
+            commands::report_problem,
             commands::open_permission_settings,
             commands::rules_version,
             commands::styles,
@@ -302,8 +323,12 @@ pub fn run() {
         .expect("failed to build Hams");
 
     app.run(|app, event| {
+        // A click on the Dock icon; only macOS has it.
+        #[cfg(target_os = "macos")]
         if let RunEvent::Reopen { .. } = event {
             show_main(app);
         }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (app, event);
     });
 }

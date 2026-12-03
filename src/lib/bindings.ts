@@ -316,6 +316,11 @@ export type Settings_Deserialize = {
 	learn_from_edits?: boolean,
 	/**  Opt-in: re-read the field Hams pasted into and learn from corrections made there. */
 	learn_from_fields?: boolean,
+	/**
+	 *  How long dictations stay in History: `None` keeps them, `Some(0)` saves none, `Some(n)`
+	 *  deletes them after `n` days (pinned ones stay). Notes are never removed by this.
+	 */
+	keep_history_days?: number | null,
 	ai?: AiSettings_Deserialize,
 	/**  Look for a new version of Hams every few hours. */
 	check_updates?: boolean,
@@ -365,6 +370,11 @@ export type Settings_Serialize = {
 	learn_from_edits: boolean,
 	/**  Opt-in: re-read the field Hams pasted into and learn from corrections made there. */
 	learn_from_fields: boolean,
+	/**
+	 *  How long dictations stay in History: `None` keeps them, `Some(0)` saves none, `Some(n)`
+	 *  deletes them after `n` days (pinned ones stay). Notes are never removed by this.
+	 */
+	keep_history_days: number | null,
 	ai: AiSettings_Serialize,
 	/**  Look for a new version of Hams every few hours. */
 	check_updates: boolean,

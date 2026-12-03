@@ -472,6 +472,93 @@ pub fn diagnostic_report(app: AppHandle, state: State<AppState>) -> String {
     diagnostic_text(&version, &settings, installed, has_key, &platform::permissions(), state.hotkey_error.lock().as_deref())
 }
 
+/// The contact printed on both privacy pages.
+const SUPPORT_EMAIL: &str = "wuslateam@gmail.com";
+
+/// Percent-encode for a `mailto:` link (letters, digits and `-_.~` stay as they are).
+fn percent_encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() * 2);
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(byte as char),
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
+/// Hand a path or link to the system's default app. Only ever called with a folder Hams made
+/// or a `mailto:` link it built, never with text that came from a dictation.
+fn open_in_system(target: &str) -> AppResult<()> {
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(target)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| AppError::Other(format!("Hams couldn't open that: {e}")))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = target;
+        Err(AppError::Other("This isn't available on this system yet.".into()))
+    }
+}
+
+/// Save everything Hams keeps of what the person said or wrote into Downloads and show it in
+/// Finder. Returns the file's path.
+#[tauri::command]
+pub fn export_data(state: State<AppState>, json: bool) -> AppResult<String> {
+    let text = state.store.export(json)?;
+    let dir = dirs::download_dir().ok_or_else(|| AppError::Other("Hams couldn't find your Downloads folder.".into()))?;
+    let (stem, ext) = (format!("Hams export {}", state.store.today()?), if json { "json" } else { "md" });
+    // Never replace a file that is already there.
+    let path = (0..100)
+        .map(|n| dir.join(if n == 0 { format!("{stem}.{ext}") } else { format!("{stem} ({n}).{ext}") }))
+        .find(|p| !p.exists())
+        .ok_or_else(|| AppError::Other("Too many exports in Downloads already.".into()))?;
+    write_private(&path, text.as_bytes())?;
+    let shown = path.to_string_lossy().into_owned();
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg("-R").arg(&path).spawn();
+    Ok(shown)
+}
+
+/// It holds dictations, so only the owner may read it.
+fn write_private(path: &std::path::Path, bytes: &[u8]) -> AppResult<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)?.write_all(bytes)?;
+    Ok(())
+}
+
+/// Delete history, notes, words, snippets, saved keys and downloaded speech models.
+#[tauri::command]
+pub fn erase_everything(app: AppHandle, state: State<AppState>) -> AppResult<()> {
+    let outcome = hams_core::data::erase_everything(&state.store, &state.secrets, &hams_core::paths::models_dir());
+    let _ = app.emit("data-changed", ());
+    outcome
+}
+
+#[tauri::command]
+pub fn open_logs_folder() -> AppResult<()> {
+    open_in_system(&hams_core::paths::logs_dir().to_string_lossy())
+}
+
+/// Open a new email to support with the diagnostic report in it. The person reads and sends
+/// it themselves: nothing is uploaded by Hams. The report holds state only (see
+/// `diagnostic_text`), never dictated text, keys or log lines.
+#[tauri::command]
+pub fn report_problem(app: AppHandle, state: State<AppState>) -> AppResult<()> {
+    let report = diagnostic_report(app, state);
+    let body = format!("What happened? (Please describe it here.)\n\n\n---- Hams diagnostic report (state only) ----\n{report}\n");
+    let link = format!("mailto:{SUPPORT_EMAIL}?subject={}&body={}", percent_encode("Hams problem report"), percent_encode(&body));
+    open_in_system(&link)
+}
+
 /// Relaunch Hams (the last resort when macOS still hasn't applied a permission).
 #[tauri::command]
 pub fn restart_app(app: AppHandle) {
@@ -611,6 +698,12 @@ pub async fn update_install(app: AppHandle) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mailto_body_is_encoded() {
+        assert_eq!(percent_encode("a b&c=d\n"), "a%20b%26c%3Dd%0A");
+        assert_eq!(percent_encode("Ün"), "%C3%9Cn");
+    }
 
     #[test]
     fn the_diagnostic_report_has_state_but_no_secrets() {

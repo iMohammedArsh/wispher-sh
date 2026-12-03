@@ -56,7 +56,7 @@ pub fn frontmost() -> Option<AppTarget> {
         GetWindowThreadProcessId(hwnd, &mut pid);
         let exe = process_exe(pid).unwrap_or_default();
         let name = exe.trim_end_matches(".exe").trim_end_matches(".EXE").to_string();
-        Some(AppTarget { pid: pid as i64, id: exe.to_lowercase(), name, window: hwnd as isize })
+        Some(AppTarget { pid: pid as i64, id: exe.to_lowercase(), name, window: hwnd as isize, private: false })
     }
 }
 
@@ -166,6 +166,11 @@ pub fn open_url(url: &str) {
 pub fn open_permission_settings(kind: &str) {
     let uri = if kind == "microphone" { "ms-settings:privacy-microphone" } else { "ms-settings:privacy" };
     let _ = std::process::Command::new("cmd").args(["/C", "start", "", uri]).spawn();
+}
+
+/// Needs UI Automation too, so Windows can't tell yet.
+pub fn secure_field(_target: &AppTarget) -> bool {
+    false
 }
 
 /// Reading a field back needs UI Automation, which isn't wired up yet.

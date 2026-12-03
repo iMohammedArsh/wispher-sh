@@ -65,7 +65,7 @@ impl Desktop for NativeDesktop {
             ));
         }
         let saved = (mode == DeliveryMode::PasteRestore).then(clipboard::snapshot);
-        clipboard::set_text(text)?;
+        clipboard::set_private(text)?;
         if let Some(target) = target {
             native::focus(target);
         }
@@ -90,7 +90,7 @@ impl Desktop for NativeDesktop {
         // Fallback: copy the selection, read it, and put the clipboard back.
         let saved = clipboard::snapshot();
         let marker = format!("hams-selection-probe-{}", crate::store::now_ms());
-        clipboard::set_text(&marker).ok()?;
+        clipboard::set_private(&marker).ok()?;
         if let Some(target) = target {
             native::focus(target);
         }
@@ -112,6 +112,12 @@ impl Desktop for NativeDesktop {
 
     fn field_text(&self, target: &AppTarget) -> Option<String> {
         native::field_text(target)
+    }
+
+    fn secure_field(&self, target: Option<&AppTarget>) -> bool {
+        // Hams' own windows are copy-only anyway, and asking about ourselves
+        // through Accessibility can stall.
+        target.is_some_and(|t| t.pid != i64::from(std::process::id()) && native::secure_field(t))
     }
 }
 

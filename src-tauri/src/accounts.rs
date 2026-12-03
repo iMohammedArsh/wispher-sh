@@ -118,8 +118,12 @@ pub async fn account_sign_out_device(state: State<'_, AppState>, id: String) -> 
 }
 
 #[tauri::command]
-pub async fn account_sign_out(state: State<'_, AppState>) -> AppResult<()> {
+pub async fn account_sign_out(state: State<'_, AppState>, clear_history: Option<bool>) -> AppResult<()> {
     state.account.sign_out().await;
+    // Off unless asked for: signing out alone never deletes anything.
+    if clear_history == Some(true) {
+        state.store.clear_history(false)?;
+    }
     Ok(())
 }
 

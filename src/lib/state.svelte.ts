@@ -15,7 +15,7 @@ const idle: Status = {
 };
 
 export type Route = "home" | "history" | "notes" | "dictionary" | "snippets" | "styles" | "settings";
-export type SettingsArea = "account" | "general" | "shortcuts" | "speech" | "output" | "ai" | "learning" | "updates" | "health";
+export type SettingsArea = "account" | "general" | "shortcuts" | "speech" | "output" | "ai" | "learning" | "privacy" | "updates" | "health";
 
 class AppStore {
   status = $state<Status>(idle);

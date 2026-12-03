@@ -35,6 +35,7 @@ const settings: Settings = {
   app_rules: [{ app: "Linear", style: "docs" }],
   learn_from_edits: true,
   learn_from_fields: false,
+  keep_history_days: null,
   ai: { provider: "gemini", model: "", base_url: "", smart_skip_words: 4, timeout_ms: 6000 },
   check_updates: true,
   // main.html?onboarding shows the setup flow; ?empty shows a first run with no history.

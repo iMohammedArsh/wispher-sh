@@ -32,6 +32,7 @@ extern "C" {
     fn AXIsProcessTrustedWithOptions(options: *const c_void) -> bool;
     fn AXUIElementCreateSystemWide() -> AXUIElementRef;
     fn AXUIElementCreateApplication(pid: i32) -> AXUIElementRef;
+    fn AXUIElementSetMessagingTimeout(element: AXUIElementRef, seconds: f32) -> i32;
     fn AXUIElementCopyAttributeValue(element: AXUIElementRef, attribute: CFStringRef, value: *mut CFTypeRef) -> i32;
 }
 
@@ -46,6 +47,7 @@ pub fn frontmost() -> Option<AppTarget> {
             id: app.bundleIdentifier().map(|s| s.to_string()).unwrap_or_default(),
             name: app.localizedName().map(|s| s.to_string()).unwrap_or_default(),
             window: 0,
+            private: false,
         })
     }
 }
@@ -137,29 +139,51 @@ unsafe fn string_attribute(element: AXUIElementRef, name: &'static str) -> Optio
 /// Largest field Hams will read back for learning (characters).
 const MAX_FIELD_CHARS: usize = 20_000;
 
+/// The focused element of the app with `pid`, through Accessibility. The caller
+/// releases it. `timeout` (seconds) bounds the wait on an app that is stuck.
+unsafe fn focused_element(pid: i64, timeout: Option<f32>) -> Option<CFTypeRef> {
+    if pid <= 0 || !can_send_keys() {
+        return None;
+    }
+    let app = AXUIElementCreateApplication(pid as i32);
+    if app.is_null() {
+        return None;
+    }
+    if let Some(timeout) = timeout {
+        AXUIElementSetMessagingTimeout(app, timeout);
+    }
+    let mut focused: CFTypeRef = std::ptr::null();
+    let focused_attr = CFString::from_static_string("AXFocusedUIElement");
+    let status = AXUIElementCopyAttributeValue(app, focused_attr.as_concrete_TypeRef(), &mut focused);
+    CFRelease(app as CFTypeRef);
+    (status == 0 && !focused.is_null()).then_some(focused)
+}
+
+unsafe fn is_secure(element: CFTypeRef) -> bool {
+    [string_attribute(element, "AXRole"), string_attribute(element, "AXSubrole")]
+        .iter()
+        .flatten()
+        .any(|r| r == "AXSecureTextField")
+}
+
+/// Whether the focused field is a password field. Apps that don't describe their
+/// fields to Accessibility (some Electron and Chrome pages) answer false.
+pub fn secure_field(target: &AppTarget) -> bool {
+    // Short: this runs between pressing the shortcut and opening the mic.
+    unsafe {
+        let Some(focused) = focused_element(target.pid, Some(0.25)) else { return false };
+        let secure = is_secure(focused);
+        CFRelease(focused);
+        secure
+    }
+}
+
 /// The text of the focused field in the target app, through Accessibility.
 /// Password fields are never read.
 pub fn field_text(target: &AppTarget) -> Option<String> {
-    if target.pid <= 0 || !can_send_keys() {
-        return None;
-    }
     unsafe {
-        let app = AXUIElementCreateApplication(target.pid as i32);
-        if app.is_null() {
-            return None;
-        }
-        let mut focused: CFTypeRef = std::ptr::null();
-        let focused_attr = CFString::from_static_string("AXFocusedUIElement");
-        let status = AXUIElementCopyAttributeValue(app, focused_attr.as_concrete_TypeRef(), &mut focused);
-        CFRelease(app as CFTypeRef);
-        if status != 0 || focused.is_null() {
-            return None;
-        }
-        let secure = [string_attribute(focused, "AXRole"), string_attribute(focused, "AXSubrole")]
-            .iter()
-            .flatten()
-            .any(|r| r == "AXSecureTextField");
-        let value = if secure { None } else { string_attribute(focused, "AXValue") };
+        let focused = focused_element(target.pid, None)?;
+        let value = if is_secure(focused) { None } else { string_attribute(focused, "AXValue") };
         CFRelease(focused);
         value.filter(|v| v.chars().count() <= MAX_FIELD_CHARS)
     }

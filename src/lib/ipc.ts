@@ -60,7 +60,7 @@ export const api = {
   accountSetName: (name: string) => call<Account>("account_set_name", { name }),
   accountSetNews: (news: boolean) => call<Account>("account_set_news", { news }),
   accountSignOutDevice: (id: string) => call<Account>("account_sign_out_device", { id }),
-  accountSignOut: () => call<void>("account_sign_out"),
+  accountSignOut: (clearHistory = false) => call<void>("account_sign_out", { clearHistory }),
   accountDelete: () => call<void>("account_delete"),
   getSettings: () => call<SettingsView>("get_settings"),
   saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
@@ -122,6 +122,11 @@ export const api = {
   restartApp: () => call<void>("restart_app"),
   /** Plain-text state for a bug report: no dictated text, keys or log lines. */
   diagnosticReport: () => call<string>("diagnostic_report"),
+  openLogsFolder: () => call<void>("open_logs_folder"),
+  /** Saves a copy of history and notes to Downloads; resolves with the file's path. */
+  exportData: (json: boolean) => call<string>("export_data", { json }),
+  eraseEverything: () => call<void>("erase_everything"),
+  reportProblem: () => call<void>("report_problem"),
   openPermissionSettings: (kind: string) => call<void>("open_permission_settings", { kind }),
   styles: () => call<StyleInfo[]>("styles"),
   recentApps: () => call<string[]>("recent_apps"),
