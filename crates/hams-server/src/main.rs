@@ -7,14 +7,16 @@
 //!
 //!   HAMS_SERVER_TOKEN=… HAMS_SERVER_MODEL=large-v3-turbo hams-server [--listen 127.0.0.1:8787]
 //!
-//! It refuses to listen beyond this computer without a token.
+//! It refuses to listen beyond this computer without a token. Only a few requests
+//! are taken in at once, and what was said is never logged.
 
 mod wav;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use axum::body::{Body, HttpBody};
 use axum::extract::{DefaultBodyLimit, FromRequest, Multipart, Request, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
@@ -28,6 +30,11 @@ use tokio::sync::Semaphore;
 
 const PAGE: &str = include_str!("page.html");
 const MAX_UPLOAD: usize = 25 * 1024 * 1024;
+/// Requests taken in at once: one being transcribed and four waiting. Each holds
+/// its upload in memory.
+const MAX_PENDING: usize = 5;
+/// An upload slower than this gives up its place.
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Clone)]
 struct App {
@@ -37,6 +44,20 @@ struct App {
     /// One transcription at a time: the model is one context, and a second request
     /// would only slow both down.
     gate: Arc<Semaphore>,
+    /// Places for [`MAX_PENDING`] requests; with none free the answer is 503.
+    queue: Arc<Semaphore>,
+}
+
+impl App {
+    fn new(stt: Arc<dyn Transcriber>, token: Option<String>, model: String) -> Self {
+        Self {
+            stt,
+            token: token.map(Arc::new),
+            model: Arc::new(model),
+            gate: Arc::new(Semaphore::new(1)),
+            queue: Arc::new(Semaphore::new(MAX_PENDING)),
+        }
+    }
 }
 
 fn router(app: App) -> Router {
@@ -119,25 +140,51 @@ fn vocabulary(prompt: &str) -> Vec<String> {
     prompt.trim().trim_end_matches('.').split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect()
 }
 
+/// Reads an upload we won't use and throws it away piece by piece. A server that
+/// answers and hangs up mid-upload shows the client a connection error, not our answer.
+async fn drain(body: Body) {
+    let mut body = std::pin::pin!(body);
+    let read = async {
+        let mut seen = 0;
+        while let Some(Ok(frame)) = std::future::poll_fn(|cx| body.as_mut().poll_frame(cx)).await {
+            seen += frame.data_ref().map_or(0, |data| data.len());
+            if seen > MAX_UPLOAD {
+                break;
+            }
+        }
+    };
+    let _ = tokio::time::timeout(UPLOAD_TIMEOUT, read).await;
+}
+
 async fn transcribe(State(app): State<App>, request: Request) -> Response {
     if !authorised(&app, request.headers()) {
-        // Read the upload before answering: a server that replies and hangs up
-        // mid-upload shows the client a connection error, not "wrong token".
-        let _ = axum::body::to_bytes(request.into_body(), MAX_UPLOAD).await;
+        drain(request.into_body()).await;
         return failure(StatusCode::UNAUTHORIZED, "wrong or missing token");
     }
-    let multipart = match Multipart::from_request(request, &()).await {
-        Ok(multipart) => multipart,
-        Err(e) => return failure(StatusCode::BAD_REQUEST, format!("expected a multipart upload: {e}")),
+    // A place is taken before the upload is kept, so a crowd can't fill the memory.
+    let Ok(place) = app.queue.clone().try_acquire_owned() else {
+        drain(request.into_body()).await;
+        // 503, not 429: on a server error Hams apps use the model on the device.
+        return failure(StatusCode::SERVICE_UNAVAILABLE, "the speech server is busy");
     };
-    let form = match read_form(multipart).await {
-        Ok(form) => form,
-        Err(message) => return failure(StatusCode::BAD_REQUEST, message),
+    let upload = async {
+        let multipart = Multipart::from_request(request, &()).await.map_err(|e| format!("expected a multipart upload: {e}"))?;
+        read_form(multipart).await
     };
-    let Ok(_turn) = app.gate.clone().acquire_owned().await else { return failure(StatusCode::SERVICE_UNAVAILABLE, "shutting down") };
+    let form = match tokio::time::timeout(UPLOAD_TIMEOUT, upload).await {
+        Ok(Ok(form)) => form,
+        Ok(Err(message)) => return failure(StatusCode::BAD_REQUEST, message),
+        Err(_) => return failure(StatusCode::REQUEST_TIMEOUT, "the upload took too long"),
+    };
+    let Ok(turn) = app.gate.clone().acquire_owned().await else { return failure(StatusCode::SERVICE_UNAVAILABLE, "shutting down") };
     let default_model = Arc::clone(&app.model);
     let stt = Arc::clone(&app.stt);
-    let work = tokio::task::spawn_blocking(move || run(stt.as_ref(), &default_model, form));
+    let work = tokio::task::spawn_blocking(move || {
+        // Held by the work itself: a client that hangs up doesn't stop the engine,
+        // so it mustn't free its place either.
+        let _held = (place, turn);
+        run(stt.as_ref(), &default_model, form)
+    });
     match work.await {
         Ok(Ok(answer)) => Json(answer).into_response(),
         Ok(Err((status, message))) => failure(status, message),
@@ -168,7 +215,7 @@ fn run(stt: &dyn Transcriber, default_model: &str, form: Form) -> Result<serde_j
         };
         text = stt.transcribe(&captured.samples, &request).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
         if stt::looks_invented(&text, captured.quiet) {
-            tracing::info!("dropped invented text {text:?}");
+            tracing::info!("dropped invented text ({} chars)", text.chars().count());
             text.clear();
         }
     }
@@ -240,7 +287,7 @@ async fn main() {
             tracing::warn!("Warm-up for {language} failed: {error}");
         }
     }
-    let app = App { stt: engine, token: token.map(Arc::new), model: Arc::new(model), gate: Arc::new(Semaphore::new(1)) };
+    let app = App::new(engine, token, model);
     // Newer lists of invented phrases reach the engine without a rebuild.
     tokio::spawn(rules::keep_fresh(account::api_url(), None));
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap_or_else(|e| {
@@ -261,10 +308,13 @@ mod tests {
     struct Fake {
         heard: Mutex<Vec<(bool, usize)>>,
         say: Mutex<String>,
+        /// A test holds this to keep the engine busy.
+        busy: Mutex<()>,
     }
     impl Transcriber for Fake {
         fn transcribe(&self, samples: &[f32], request: &SttRequest) -> AppResult<String> {
             self.heard.lock().unwrap().push((request.quiet, samples.len()));
+            let _busy = self.busy.lock().unwrap();
             Ok(self.say.lock().unwrap().clone())
         }
     }
@@ -277,9 +327,15 @@ mod tests {
     }
 
     fn serve(token: Option<&str>, say: &str) -> (String, Arc<Fake>) {
+        let (url, fake, _) = serve_app(token, say);
+        (url, fake)
+    }
+
+    fn serve_app(token: Option<&str>, say: &str) -> (String, Arc<Fake>, App) {
         let fake = Arc::new(Fake::default());
         *fake.say.lock().unwrap() = say.into();
-        let app = App { stt: fake.clone(), token: token.map(|t| Arc::new(t.into())), model: Arc::new("tiny".into()), gate: Arc::new(Semaphore::new(1)) };
+        let app = App::new(fake.clone(), token.map(String::from), "tiny".into());
+        let handle = app.clone();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let address = listener.local_addr().unwrap();
@@ -288,7 +344,17 @@ mod tests {
                 axum::serve(tokio::net::TcpListener::from_std(listener).unwrap(), router(app)).await.unwrap();
             })
         });
-        (format!("http://{address}"), fake)
+        (format!("http://{address}"), fake, handle)
+    }
+
+    fn until(done: impl Fn() -> bool) {
+        for _ in 0..500 {
+            if done() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("timed out waiting");
     }
 
     fn post(url: &str, token: Option<&str>, samples: &[f32], rate: u32) -> reqwest::blocking::Response {
@@ -353,6 +419,45 @@ mod tests {
         let response = client.post(format!("{url}/v1/audio/transcriptions")).multipart(reqwest::blocking::multipart::Form::new().part("file", part)).send().unwrap();
         assert_eq!(response.status(), 400);
         assert!(response.text().unwrap().contains("not a WAV"));
+    }
+
+    #[test]
+    fn a_crowd_gets_503_so_the_apps_use_their_own_model() {
+        let (url, fake, app) = serve_app(None, "words");
+        let busy = fake.busy.lock().unwrap();
+        let waiting: Vec<_> = (0..MAX_PENDING)
+            .map(|_| {
+                let url = url.clone();
+                std::thread::spawn(move || post(&url, None, &tone(0.3, 16_000), 16_000).status().as_u16())
+            })
+            .collect();
+        until(|| app.queue.available_permits() == 0);
+        let turned_away = post(&url, None, &tone(0.3, 16_000), 16_000);
+        assert_eq!(turned_away.status(), 503);
+        drop(busy);
+        for request in waiting {
+            assert_eq!(request.join().unwrap(), 200);
+        }
+        assert_eq!(app.queue.available_permits(), MAX_PENDING);
+    }
+
+    #[test]
+    fn a_client_that_hangs_up_does_not_free_the_engine_early() {
+        let (url, fake, app) = serve_app(None, "words");
+        let busy = fake.busy.lock().unwrap();
+        let part = reqwest::blocking::multipart::Part::bytes(stt::remote::wav_bytes_at(&tone(0.3, 16_000), 16_000)).file_name("a.wav");
+        let gone = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_millis(500))
+            .build()
+            .unwrap()
+            .post(format!("{url}/v1/audio/transcriptions"))
+            .multipart(reqwest::blocking::multipart::Form::new().part("file", part))
+            .send();
+        assert!(gone.is_err(), "the client gave up");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert_eq!(app.gate.available_permits(), 0, "the engine is still working for it");
+        drop(busy);
+        until(|| app.gate.available_permits() == 1 && app.queue.available_permits() == MAX_PENDING);
     }
 
     #[test]

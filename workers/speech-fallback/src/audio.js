@@ -11,7 +11,31 @@ const PEAK = 0.95;
 // sample cost most of the Worker's CPU time, even for recordings that needed no lift.
 const LEVEL_FRAMES = 100;
 
-/** Finds the PCM data of a 16-bit WAV, or null when it is anything else. */
+/** The 44-byte header of `length` bytes of 16-bit mono audio. */
+export function wavHeader(length, rate) {
+  const header = new Uint8Array(44);
+  const view = new DataView(header.buffer);
+  const text = (at, s) => [...s].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF");
+  view.setUint32(4, 36 + length, true);
+  text(8, "WAVE");
+  text(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  text(36, "data");
+  view.setUint32(40, length, true);
+  return header;
+}
+
+/**
+ * Finds the PCM data of a 16-bit WAV, or null when it is anything else. `length` is what
+ * `buffer` holds of it; `size` is what the file says there is.
+ */
 export function pcm16(buffer) {
   const view = new DataView(buffer);
   if (buffer.byteLength < 44 || view.getUint32(0, false) !== 0x52494646 || view.getUint32(8, false) !== 0x57415645) return null;
@@ -27,7 +51,7 @@ export function pcm16(buffer) {
     } else if (id === 0x64617461) { // "data"
       if (!ok) return null;
       const length = Math.min(size, buffer.byteLength - at - 8) & ~1;
-      return { offset: at + 8, length, rate };
+      return { offset: at + 8, length, size, rate };
     }
     at += 8 + size + (size & 1);
   }

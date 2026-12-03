@@ -4,14 +4,21 @@
 // counts the seconds against a daily limit, then sends the recording on with its *own*
 // server token. The sign-in never travels past this Worker, and the account server never
 // sees any audio or text. Nothing is saved or logged except the seconds used per day.
-import { pcm16 } from "./audio.js";
+//
+// What the user uploads is never passed on as it came: the audio is checked and put in a
+// new file, so the server can't read something different from what was counted.
+import { pcm16, wavHeader } from "./audio.js";
 
 export const MAX_CLOUD_AUDIO = 8 * 1024 * 1024; // about four minutes of 16 kHz speech
 const RATE = 16000;
 const BYTES_PER_SECOND = RATE * 2;
 const HEADER = 4096; // far more than a WAV header
 const REMEMBER_MS = 5 * 60 * 1000;
+const REMEMBER_NO_MS = 60 * 1000;
 const REMEMBER_MAX = 2000;
+/** A sign-in is 32 random bytes in base64url. Anything else isn't worth a lookup. */
+const SIGN_IN = /^[A-Za-z0-9_-]{43}$/;
+const DAY = 24 * 3600;
 const FIELDS = ["model", "response_format", "temperature", "hams_raw", "languages", "language", "prompt"];
 
 export const json = (body, status = 200) =>
@@ -26,20 +33,25 @@ async function sha256(text) {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** The account id for this sign-in, or null when it isn't one. Throws if that can't be told. */
+function remember(key, user, ms) {
+  if (known.size >= REMEMBER_MAX) known.delete(known.keys().next().value);
+  known.set(key, { user, until: Date.now() + ms });
+  return user;
+}
+
+/** The account for this sign-in, or null when it isn't one. Throws if that can't be told. */
 async function userFor(env, token) {
+  if (!SIGN_IN.test(token)) return null;
   const key = await sha256(token);
   const hit = known.get(key);
   if (hit && hit.until > Date.now()) return hit.user;
   known.delete(key);
   const answer = await env.ACCOUNTS.fetch("https://api.wusla.co/v1/session", { headers: { authorization: `Bearer ${token}` } });
-  if (answer.status === 401) return null;
+  if (answer.status === 401) return remember(key, null, REMEMBER_NO_MS);
   if (!answer.ok) throw new Error(`account server answered ${answer.status}`);
-  const { user_id: user } = await answer.json();
-  if (!user) throw new Error("account server sent no user");
-  if (known.size >= REMEMBER_MAX) known.delete(known.keys().next().value);
-  known.set(key, { user, until: Date.now() + REMEMBER_MS });
-  return user;
+  const { user_id: id, created_at: createdAt } = await answer.json();
+  if (!id) throw new Error("account server sent no user");
+  return remember(key, { id, createdAt }, REMEMBER_MS);
 }
 
 export const today = () => new Date().toISOString().slice(0, 10);
@@ -57,7 +69,7 @@ export async function charge(env, subject, seconds, max) {
   return row !== null && row !== undefined;
 }
 
-/** Reads the upload and rebuilds it with only the parts a transcription needs. */
+/** Reads the upload and builds a new one with only the parts a transcription needs. */
 async function readUpload(request, body) {
   let form;
   try {
@@ -70,14 +82,18 @@ async function readUpload(request, body) {
   if (file.size > MAX_CLOUD_AUDIO) return { error: fail(413, "That recording is too long for Hams cloud. Keep it under four minutes.") };
   // The limit counts bytes, so only the one format with a fixed number of bytes a second.
   // The header says which; reading only that saves copying the whole recording.
-  if (pcm16(await file.slice(0, HEADER).arrayBuffer())?.rate !== RATE) return { error: fail(415, "Hams cloud takes 16 kHz mono WAV audio.") };
+  const found = pcm16(await file.slice(0, HEADER).arrayBuffer());
+  if (found?.rate !== RATE) return { error: fail(415, "Hams cloud takes 16 kHz mono WAV audio.") };
+  // A new header and the samples, nothing else of theirs. A Blob of slices copies nothing.
+  const length = Math.min(found.size, file.size - found.offset) & ~1;
+  const audio = new Blob([wavHeader(length, RATE), file.slice(found.offset, found.offset + length)], { type: "audio/wav" });
   const clean = new FormData();
-  clean.set("file", file.slice(0, file.size, "audio/wav"), "audio.wav");
+  clean.set("file", audio, "audio.wav");
   for (const name of FIELDS) {
     const value = form.get(name);
     if (typeof value === "string") clean.set(name, value.slice(0, 2000));
   }
-  return { form: clean, file, seconds: Math.max(1, Math.ceil((file.size - 44) / BYTES_PER_SECOND)) };
+  return { form: clean, file: audio, seconds: Math.max(1, Math.ceil(length / BYTES_PER_SECOND)) };
 }
 
 /**
@@ -112,12 +128,20 @@ export async function cloud(request, body, env, token, { mac, workersAi }) {
 
   const upload = await readUpload(request, body);
   if (upload.error) return upload.error;
+  // Accounts are free, so a new one starts small: making many doesn't buy much.
+  const isNew = user.createdAt > Date.now() / 1000 - DAY;
+  const allowance = Number(isNew ? (env.NEW_USER_SECONDS_PER_DAY ?? 120) : env.USER_SECONDS_PER_DAY);
   try {
-    if (!(await charge(env, user, upload.seconds, Number(env.USER_SECONDS_PER_DAY)))) {
-      return fail(429, "You've used today's Hams cloud minutes. They come back at midnight UTC.");
+    if (!(await charge(env, user.id, upload.seconds, allowance))) {
+      return fail(429, isNew
+        ? "New accounts get fewer Hams cloud minutes on their first day. Download a speech model to keep going."
+        : "You've used today's Hams cloud minutes. They come back at midnight UTC.");
     }
-    const live = await send({ method: "POST", body: upload.form });
-    if (live) return live;
+    // The Mac has its own total for the day, whoever is asking.
+    if (await charge(env, "*mac", upload.seconds, Number(env.MAC_SECONDS_PER_DAY ?? 14400))) {
+      const live = await send({ method: "POST", body: upload.form });
+      if (live) return live;
+    }
     if (!(await charge(env, "*backup", upload.seconds, Number(env.BACKUP_SECONDS_PER_DAY)))) {
       return fail(503, "Today's free Hams cloud allowance is used up.");
     }

@@ -16,9 +16,12 @@ zone_name = "wusla.co"
 
 [vars]
 # "off" turns Hams cloud speech (sign-in instead of token) off for everyone. Redeploy.
-CLOUD_SPEECH = "on"
-# Audio per account per day.
+CLOUD_SPEECH = "off"
+# Audio per account per day, and on the day the account was made.
 USER_SECONDS_PER_DAY = "600"
+NEW_USER_SECONDS_PER_DAY = "120"
+# Audio per day, everyone together, sent to the Hams server (the Mac).
+MAC_SECONDS_PER_DAY = "14400"
 # Audio per day, everyone together, on the Cloudflare backup. Its free allowance is about 214 minutes.
 BACKUP_SECONDS_PER_DAY = "12000"
 

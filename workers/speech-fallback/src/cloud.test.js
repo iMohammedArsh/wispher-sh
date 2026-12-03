@@ -6,7 +6,10 @@ import { cleanUp, forgetSignIns } from "./cloud.js";
 import worker from "./index.js";
 
 const URL_ = "https://stt.example.com";
-const SIGN_IN = "sign-in-token-of-a-user";
+// Real sign-ins are 32 random bytes in base64url: 43 characters.
+const SIGN_IN = "a".repeat(43);
+const SECOND = "b".repeat(43);
+const STRANGER = "c".repeat(43);
 const realFetch = globalThis.fetch;
 const schema = readFileSync(new URL("../migrations/0001_usage.sql", import.meta.url), "utf8");
 
@@ -68,7 +71,7 @@ function setup(over = {}) {
       fetch: async (url, init) => {
         asked.push(String(url));
         const token = new Headers(init.headers).get("authorization").slice(7);
-        const users = { [SIGN_IN]: "user-1", "second-user-token": "user-2" };
+        const users = { [SIGN_IN]: "user-1", [SECOND]: "user-2" };
         return users[token]
           ? new Response(JSON.stringify({ user_id: users[token], plan: "free" }))
           : new Response("{}", { status: 401 });
@@ -99,7 +102,7 @@ test("a signed-in user is transcribed by the Mac with the server's token, not th
 
 test("an unknown sign-in is refused before anything is sent or counted", async () => {
   const { env, used } = setup();
-  const r = await worker.fetch(post({ token: "stranger" }), env);
+  const r = await worker.fetch(post({ token: STRANGER }), env);
   assert.equal(r.status, 401);
   assert.equal(seen.length, 0);
   assert.equal(used("user-1"), 0);
@@ -120,8 +123,8 @@ test("each account has its own daily limit", async () => {
   assert.match((await over.json()).error.message, /today/);
   assert.equal(used("user-1"), 8, "a refused recording isn't counted");
   assert.equal((await worker.fetch(post({ seconds: 2 }), env)).status, 200, "what is left can still be used");
-  assert.equal((await worker.fetch(post({ token: "second-user-token", seconds: 8 }), env)).status, 200);
-  assert.equal((await worker.fetch(post({ seconds: 11, token: "second-user-token" }), env)).status, 429);
+  assert.equal((await worker.fetch(post({ token: SECOND, seconds: 8 }), env)).status, 200);
+  assert.equal((await worker.fetch(post({ seconds: 11, token: SECOND }), env)).status, 429);
 });
 
 test("with the Mac down, Cloudflare transcribes until the shared allowance is used", async () => {
@@ -130,7 +133,7 @@ test("with the Mac down, Cloudflare transcribes until the shared allowance is us
   const first = await worker.fetch(post({ seconds: 9 }), env);
   assert.equal((await first.json()).text, "from Cloudflare");
   assert.equal(used("*backup"), 9);
-  const over = await worker.fetch(post({ token: "second-user-token", seconds: 9 }), env);
+  const over = await worker.fetch(post({ token: SECOND, seconds: 9 }), env);
   assert.equal(over.status, 503, "503 so the app can use its own model");
 });
 
@@ -193,5 +196,70 @@ test("old days are deleted", async () => {
   env.USAGE.db.exec("INSERT INTO usage VALUES ('user-1', '2000-01-01', 5)");
   await worker.fetch(post(), env);
   await cleanUp(env);
-  assert.equal(env.USAGE.db.prepare("SELECT COUNT(*) AS n FROM usage").get().n, 1);
+  const days = env.USAGE.db.prepare("SELECT DISTINCT day FROM usage").all().map((row) => row.day);
+  assert.deepEqual(days, [new Date().toISOString().slice(0, 10)]);
+});
+
+/** A WAV with a second, different format block after the audio, and junk after that. */
+function twoFormats(seconds) {
+  const honest = wav(seconds);
+  const extra = new Uint8Array(24 + 5000);
+  extra.set(honest.subarray(12, 36), 0);
+  new DataView(extra.buffer).setUint32(12, 10, true); // 10 Hz
+  const file = new Uint8Array(honest.length + extra.length);
+  file.set(honest);
+  file.set(extra, honest.length);
+  return file;
+}
+const fmtBlocks = (bytes) => Buffer.from(bytes).toString("latin1").split("fmt ").length - 1;
+
+test("only the checked audio is passed on, to the Mac and to Cloudflare", async () => {
+  let heard;
+  const { env, used } = setup({ AI: { run: async (_, input) => { heard = Buffer.from(input.audio, "base64"); return { text: "x" }; } } });
+  assert.equal((await worker.fetch(post({ file: twoFormats(2) }), env)).status, 200);
+  const sent = new Uint8Array(await seen[0].body.get("file").arrayBuffer());
+  assert.deepEqual(sent, wav(2), "a clean file: one format block, the audio, nothing else");
+  assert.equal(used("user-1"), 2);
+  mac(530);
+  await worker.fetch(post({ file: twoFormats(2) }), env);
+  assert.equal(fmtBlocks(heard), 1);
+  assert.equal(heard.length, 44 + 2 * 32000);
+});
+
+test("something that can't be a sign-in costs no lookup", async () => {
+  const { env, asked } = setup();
+  for (const token of ["stranger", "x".repeat(200), "no.dots.".repeat(6).slice(0, 43)]) {
+    assert.equal((await worker.fetch(post({ token }), env)).status, 401);
+  }
+  assert.equal(asked.length, 0);
+});
+
+test("a refused sign-in is remembered for a moment", async () => {
+  const { env, asked } = setup();
+  await worker.fetch(post({ token: STRANGER }), env);
+  await worker.fetch(post({ token: STRANGER }), env);
+  assert.equal(asked.length, 1);
+});
+
+test("the Mac has a daily total; after it, Cloudflare takes over within its own", async () => {
+  const { env, used } = setup({ MAC_SECONDS_PER_DAY: "3" });
+  assert.equal((await (await worker.fetch(post(), env)).json()).text, "from the Mac");
+  assert.equal((await (await worker.fetch(post(), env)).json()).text, "from Cloudflare");
+  assert.equal(seen.length, 1);
+  assert.equal(used("*mac"), 2);
+  assert.equal(used("*backup"), 2);
+});
+
+test("an account made today gets a smaller allowance", async () => {
+  const account = (created_at) => ({ fetch: async () => new Response(JSON.stringify({ user_id: "user-1", plan: "free", created_at })) });
+  const now = Math.floor(Date.now() / 1000);
+  const fresh = setup({ ACCOUNTS: account(now - 60), NEW_USER_SECONDS_PER_DAY: "3" });
+  assert.equal((await worker.fetch(post(), fresh.env)).status, 200);
+  const over = await worker.fetch(post(), fresh.env);
+  assert.equal(over.status, 429);
+  assert.match((await over.json()).error.message, /first day/);
+  forgetSignIns();
+  const older = setup({ ACCOUNTS: account(now - 2 * 24 * 3600), NEW_USER_SECONDS_PER_DAY: "3" });
+  await worker.fetch(post(), older.env);
+  assert.equal((await worker.fetch(post(), older.env)).status, 200);
 });

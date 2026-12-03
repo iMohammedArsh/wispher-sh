@@ -2,7 +2,7 @@
 
 Also the door to **Hams cloud speech** (`src/cloud.js`): a request that carries a Hams
 sign-in instead of the server token is checked with the account server (service binding),
-limited per day, and sent on with the Worker's own `HAMS_TOKEN`. The sign-in is never
+limited per day (per account, smaller on its first day, and a total for the Mac), copied into a clean WAV and sent on with the Worker's own `HAMS_TOKEN`. The sign-in is never
 forwarded, the counts (account id, day, seconds) are the only thing stored, and no audio
 or text is saved or logged. First deployment and local testing: `docs/cloud-speech-plan.md`.
 
