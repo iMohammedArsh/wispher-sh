@@ -1,5 +1,7 @@
 package com.wusla.hams.ui.theme
 
+import android.app.Activity
+import android.content.ContextWrapper
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -8,8 +10,13 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -138,9 +145,35 @@ object Tokens {
         @Composable get() = LocalHamsColors.current
 }
 
+/**
+ * Dark icons on a light look and light icons on a dark one, whatever the phone is set to:
+ * the user can choose Light or Dark here, and the clock must stay readable either way.
+ */
 @Composable
-fun HamsTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    val colors = if (dark) DarkColors else LightColors
+fun SystemBarsFollowTheme() {
+    val view = LocalView.current
+    val dark = Tokens.colors.dark
+    if (!view.isInEditMode) {
+        SideEffect {
+            var context = view.context
+            while (context is ContextWrapper && context !is Activity) context = context.baseContext
+            val window = (context as? Activity)?.window ?: return@SideEffect
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !dark
+            controller.isAppearanceLightNavigationBars = !dark
+        }
+    }
+}
+
+/** The app's look: the user's colour (You → Colour), or the built-in forest one. */
+@Composable
+fun HamsTheme(
+    appearance: Appearance = AppearanceStore.state.collectAsState().value,
+    systemDark: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit,
+) {
+    val dark = appearance.dark(systemDark)
+    val colors = remember(appearance, dark) { Palette.build(appearance, dark) }
     // Material components (menus, text fields, switches) pick up the same palette and font.
     val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
         primary = colors.primary, onPrimary = colors.primaryInk, background = colors.ground, onBackground = colors.text,

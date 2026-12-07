@@ -72,7 +72,7 @@ fun HeardWritten(
     }
 }
 
-private fun diffOf(raw: String, text: String): WordDiff =
+internal fun diffOf(raw: String, text: String): WordDiff =
     try {
         Parse.diff(wordDiffJson(raw, text))
     } catch (_: Throwable) {
@@ -80,7 +80,7 @@ private fun diffOf(raw: String, text: String): WordDiff =
         WordDiff(listOf(Run(RunKind.KEEP, raw.split(" "))), listOf(Run(RunKind.KEEP, text.split(" "))), 0, 0)
     }
 
-private fun runs(runs: List<Run>, colors: HamsColors): AnnotatedString = buildAnnotatedString {
+internal fun runs(runs: List<Run>, colors: HamsColors): AnnotatedString = buildAnnotatedString {
     var first = true
     for (run in runs) {
         val style = when (run.kind) {

@@ -10,11 +10,17 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import com.wusla.hams.core.FieldBridge
 import com.wusla.hams.core.FieldInfo
 import com.wusla.hams.core.FieldKind
 import com.wusla.hams.core.Hams
 import com.wusla.hams.core.Pad
+import com.wusla.hams.core.Phase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -87,7 +93,32 @@ fun Modifier.holdToTalk(enabled: Boolean, onBlocked: () -> Unit = {}): Modifier 
     val view = LocalView.current
     val focus = LocalFocusManager.current
     val packageName = view.context.packageName
-    pointerInput(enabled) {
+    // TalkBack can't hold a finger on the orb, so it gets the same thing as one action:
+    // double-tap starts listening, double-tap again stops and writes.
+    val toggle: () -> Boolean = toggle@{
+        val engine = Hams.engineOrNull
+        if (!enabled || engine == null) {
+            onBlocked()
+            return@toggle true
+        }
+        if (Hams.status.value.phase == Phase.RECORDING) {
+            engine.release(Pad.DICTATE)
+        } else {
+            focus.clearFocus()
+            TryField.attach(packageName)
+            engine.press(Pad.DICTATE)
+        }
+        true
+    }
+    semantics(mergeDescendants = true) {
+        role = Role.Button
+        contentDescription = when {
+            !enabled -> "Dictation. Not ready yet. Double-tap to finish setup."
+            Hams.status.value.phase == Phase.RECORDING -> "Listening. Double-tap to stop and write."
+            else -> "Dictation. Hold to talk, or double-tap to start."
+        }
+        onClick(label = if (Hams.status.value.phase == Phase.RECORDING) "Stop and write" else "Start listening") { toggle() }
+    }.pointerInput(enabled) {
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false)
             val engine = Hams.engineOrNull

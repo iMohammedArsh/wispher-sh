@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableStateOf
 import com.wusla.hams.ui.theme.HamsTheme
+import com.wusla.hams.ui.theme.SystemBarsFollowTheme
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -29,6 +30,7 @@ class MainActivity : ComponentActivity() {
         section.value = intent?.getStringExtra(EXTRA_SECTION)
         setContent {
             HamsTheme {
+                SystemBarsFollowTheme()
                 AppRoot(
                     section = section.value,
                     onSectionHandled = { section.value = null },

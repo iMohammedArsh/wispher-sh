@@ -2,10 +2,12 @@ package com.wusla.hams
 
 import android.app.Application
 import com.wusla.hams.core.Hams
+import com.wusla.hams.ui.theme.AppearanceStore
 
 class HamsApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        AppearanceStore.init(this)
         Hams.initAsync(this)
     }
 

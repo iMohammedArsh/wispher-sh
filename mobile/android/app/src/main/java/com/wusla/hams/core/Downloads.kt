@@ -20,6 +20,17 @@ import kotlinx.coroutines.withContext
  * screen is showing, and a second start for the same pack is ignored.
  */
 object Downloads {
+    /**
+     * One sentence for a failed download. The engine's message is already written for a person
+     * ("The download stopped. Check your internet…"), so it is shown as it is; anything else
+     * gets a plain lead-in. Either way the person is told that trying again resumes.
+     */
+    fun failureText(reason: String?): String {
+        val said = reason?.trim().orEmpty()
+        val first = if (said.isEmpty()) "The download stopped." else if (said.startsWith("The download")) said else "The download stopped. $said"
+        return if (first.contains("carries on") || first.contains("where it left off")) first else "$first Try again and it carries on where it left off."
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** Pack id → progress 0..1 while it downloads. */
@@ -48,7 +59,7 @@ object Downloads {
                 }
             }
             val result = io { downloadModel(id, listener) }
-            result.onFailure { failures[id] = it.message ?: "The download stopped." }
+            result.onFailure { failures[id] = failureText(it.message) }
             if (result.isSuccess && thenUse) {
                 io { SettingsDoc.parse(settingsJson()).edit { put("model", id) } }
                     .onSuccess { next -> io { saveSettingsJson(next.json.toString()) } }

@@ -75,6 +75,7 @@ fun SettingsScreen(model: AppModel, area: String?, requestMic: ((Boolean) -> Uni
                     "ai" -> AiArea(model)
                     "engine" -> EngineArea(model)
                     "styles" -> StylesArea(model)
+                    "colour" -> ColourArea()
                     "privacy" -> PrivacyArea(model)
                     "help" -> HelpArea(model)
                     "setup" -> {
@@ -137,8 +138,7 @@ private fun ModelArea(model: AppModel) {
                 Muted("Downloading… ${(progress * 100).toInt()}%")
             } else {
                 model.downloadFailures[m.id]?.let { why ->
-                    Text("The download stopped: $why", style = HamsType.small, color = c.negative)
-                    Muted("Download again and Hams carries on from where it stopped.")
+                    Text(why, style = HamsType.small, color = c.negative)
                     Spacer(Modifier.height(8.dp))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

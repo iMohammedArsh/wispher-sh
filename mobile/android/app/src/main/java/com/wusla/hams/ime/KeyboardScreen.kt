@@ -1,7 +1,6 @@
 package com.wusla.hams.ime
 
 import android.view.HapticFeedbackConstants
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -33,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,9 +53,11 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wusla.hams.core.Dictation
@@ -71,26 +73,34 @@ import com.wusla.hams.core.SettingsDoc
 import com.wusla.hams.core.io
 import com.wusla.hams.R
 import com.wusla.hams.ui.components.HamsIcon
+import com.wusla.hams.ui.components.LevelBars
 import com.wusla.hams.ui.components.Mark
-import com.wusla.hams.ui.components.DotMode
-import com.wusla.hams.ui.components.DotWave
+import com.wusla.hams.ui.components.diffOf
+import com.wusla.hams.ui.components.runs
 import com.wusla.hams.ui.theme.HamsShape
 import com.wusla.hams.ui.theme.HamsType
 import com.wusla.hams.ui.theme.Tokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /** Rewrite chips shown after a dictation: (style id, label). */
 private val REWRITES = listOf("messaging" to "Casual", "email" to "Formal", "docs" to "Tidy")
 
+/** One height in every phase, so the app above never jumps. */
+private val KEYBOARD_HEIGHT = 300.dp
+
 /**
- * The keyboard: one fixed height in every phase so the app above never jumps
+ * The keyboard: voice first, with no letter keys. One fixed height in every phase
  * (the same rule as the desktop overlay's fixed pill).
  *
- *   ┌ strip: Heard / Written of the last dictation, Undo + rewrite chips ┐
- *   │ dot pad: hold to talk · double-tap for hands-free · slide to cancel │
- *   └ 🌐  ,  .  ?  [ space ]  ⌫  ⏎                                       ┘
+ *   ┌ strip: language, Undo + rewrite chips (REC and the time while recording) ┐
+ *   │ pad:   hold to talk · after a dictation: what was written, wide mic bar    │
+ *   └ 🌐  ,  .  ?  [ language ]  ⌫  ⏎                                           ┘
+ *
+ * While recording, a voice panel covers the pad and the key row: live words, the
+ * level bars and the controls.
  */
 @Composable
 fun KeyboardScreen(service: HamsKeyboardService) {
@@ -143,77 +153,91 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     }
 
     val recording = status.phase == Phase.RECORDING
+    val working = status.phase == Phase.TRANSCRIBING || status.phase == Phase.POLISHING || status.phase == Phase.DELIVERING
     val paused by Mic.paused.collectAsState()
     val seconds = elapsedSeconds(status.startedAt, recording)
-    Box(Modifier.fillMaxWidth().background(c.ground).navigationBarsPadding().height(272.dp)) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 6.dp)) {
-        Strip(
-            modifier = Modifier.fillMaxWidth().height(70.dp),
-            last = last.takeIf { canUndo },
-            busy = busy,
-            notice = notice,
-            recording = recording,
-            paused = paused,
-            seconds = seconds,
-            kind = status.kind,
-            partial = partial,
-            language = language,
-            showLanguage = ready,
-            languages = languages,
-            onLanguage = { service.openApp("languages") },
-            onLongLanguage = { picker = true },
-            onPickLanguage = { code ->
-                language = code
-                scope.launch { io { setLanguage(code) }.onFailure { notice = it.message } }
-            },
-            packTip = packTip,
-            onPackTip = { service.openApp("languages") },
-            onDismissPackTip = {
-                packTip = false
-                tipPrefs.edit().putBoolean("pack_tip_dismissed", true).apply()
-            },
-            onUndo = {
-                scope.launch {
-                    io { undoLast() }.onSuccess { if (it) canUndo = false }
-                }
-            },
-            onRewrite = { style, label ->
-                busy = label
-                scope.launch {
-                    io { restyleLast(style) }.onFailure { notice = it.message }
-                    busy = null
-                }
-            },
-        )
-        Spacer(Modifier.height(6.dp))
-        MicPad(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            editor = editor,
-            ready = ready,
-            phase = status.phase,
-            locked = status.locked,
-            level = level,
-            paused = paused,
-            onNotice = { notice = it },
-            onOpenApp = { service.openApp(it) },
-        )
-        Spacer(Modifier.height(6.dp))
-        KeyRow(service, editor)
+    val undoable = last.takeIf { canUndo }
+    val spaceLabel = when {
+        language == "auto" || language.isEmpty() -> "Auto"
+        else -> catalog[language]?.title ?: language.uppercase()
     }
-    if (picker) {
-        LanguagePanel(
-            current = language,
-            codes = languages,
-            catalog = catalog,
-            onPick = { code ->
-                picker = false
-                language = code
-                scope.launch { io { setLanguage(code) }.onFailure { notice = it.message } }
-            },
-            onAdd = { picker = false; service.openApp("languages") },
-            onClose = { picker = false },
-        )
-    }
+
+    Box(Modifier.fillMaxWidth().background(c.ground).navigationBarsPadding().height(KEYBOARD_HEIGHT)) {
+        Column(Modifier.fillMaxSize().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 8.dp)) {
+            Strip(
+                modifier = Modifier.fillMaxWidth().height(46.dp),
+                last = undoable,
+                busy = busy,
+                notice = notice,
+                recording = recording,
+                paused = paused,
+                seconds = seconds,
+                kind = status.kind,
+                language = language,
+                showLanguage = ready,
+                onLanguage = { if (languages.size >= 2) picker = true else service.openApp("languages") },
+                onLongLanguage = { picker = true },
+                packTip = packTip,
+                onPackTip = { service.openApp("languages") },
+                onDismissPackTip = {
+                    packTip = false
+                    tipPrefs.edit().putBoolean("pack_tip_dismissed", true).apply()
+                },
+                onUndo = {
+                    scope.launch {
+                        io { undoLast() }.onSuccess { if (it) canUndo = false }
+                    }
+                },
+                onRewrite = { style, label ->
+                    busy = label
+                    scope.launch {
+                        io { restyleLast(style) }.onFailure { notice = it.message }
+                        busy = null
+                    }
+                },
+                onSettings = { service.openApp(null) },
+            )
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                Column(Modifier.fillMaxSize()) {
+                    MicPad(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        editor = editor,
+                        ready = ready,
+                        phase = status.phase,
+                        result = undoable.takeIf { notice == null && !working },
+                        onOpenApp = { service.openApp(it) },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    KeyRow(service, editor, spaceLabel)
+                }
+                if (recording) {
+                    VoicePanel(
+                        modifier = Modifier.fillMaxSize(),
+                        kind = status.kind,
+                        partial = partial,
+                        level = level,
+                        paused = paused,
+                        locked = status.locked,
+                        onNotice = { notice = it },
+                    )
+                }
+            }
+        }
+        if (picker) {
+            LanguagePanel(
+                current = language,
+                codes = languages,
+                catalog = catalog,
+                onPick = { code ->
+                    picker = false
+                    language = code
+                    scope.launch { io { setLanguage(code) }.onFailure { notice = it.message } }
+                },
+                onAdd = { picker = false; service.openApp("languages") },
+                onClose = { picker = false },
+            )
+        }
     }
 }
 
@@ -229,106 +253,88 @@ private fun Strip(
     paused: Boolean,
     seconds: Long,
     kind: DictationKind,
-    partial: String,
     language: String,
     showLanguage: Boolean,
-    languages: List<String>,
     onLanguage: () -> Unit,
     onLongLanguage: () -> Unit,
-    onPickLanguage: (String) -> Unit,
     packTip: Boolean,
     onPackTip: () -> Unit,
     onDismissPackTip: () -> Unit,
     onUndo: () -> Unit,
     onRewrite: (String, String) -> Unit,
+    onSettings: () -> Unit,
 ) {
     val c = Tokens.colors
-    Column(modifier.padding(horizontal = 6.dp), verticalArrangement = Arrangement.SpaceBetween) {
-      Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
+    Row(modifier.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         when {
-            recording -> Listening(kind, paused, seconds, partial, Modifier.fillMaxSize())
-            notice != null -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxSize()) {
+            recording -> Listening(kind, paused, seconds, Modifier.fillMaxSize().padding(horizontal = 4.dp))
+            notice != null -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp)) {
                 Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(c.live))
                 Spacer(Modifier.width(8.dp))
-                Text(notice, style = HamsType.body, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(notice, style = HamsType.small, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            last != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-                Text(
-                    last.text, style = HamsType.body.copy(fontSize = 15.sp), color = c.text,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-            else -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxSize()) {
-                Mark(size = 16, tint = c.voice)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "Hold the pad and speak. Hams cleans it up.",
-                    style = HamsType.small, color = c.muted, maxLines = 2,
-                )
-            }
-        }
-        }
-        if (showLanguage && !recording && languages.size < 2) {
-            Spacer(Modifier.width(8.dp))
-            LanguageChip(language, onLanguage, onLongLanguage)
-        }
-      }
-        val chips = showLanguage && languages.size >= 2
-        if (notice == null && !recording && (last != null || chips || packTip)) {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (chips) {
-                    // One tap per language: a fixed language is both the most accurate and the fastest.
-                    val current = language.takeIf { it != "auto" && it in languages } ?: "auto"
-                    LangPill("AUTO", current == "auto", onLongLanguage) { onPickLanguage("auto") }
-                    languages.forEach { code -> LangPill(code.uppercase(), current == code, onLongLanguage) { onPickLanguage(code) } }
+            else -> {
+                if (showLanguage) {
+                    LanguageChip(language, onLanguage, onLongLanguage)
+                    Spacer(Modifier.width(8.dp))
                 }
-                if (packTip) PackTip(onPackTip, onDismissPackTip)
-                if (last != null) {
-                    if (chips || packTip) Spacer(Modifier.width(4.dp))
-                    StripChip("Undo", icon = R.drawable.ic_undo, enabled = busy == null, onClick = onUndo)
-                    REWRITES.forEach { (style, label) ->
-                        StripChip(if (busy == label) "$label…" else label, enabled = busy == null) { onRewrite(style, label) }
+                Row(
+                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    when {
+                        packTip -> PackTip(onPackTip, onDismissPackTip)
+                        last != null -> {
+                            StripChip("Undo", icon = R.drawable.ic_undo, enabled = busy == null, onClick = onUndo)
+                            REWRITES.forEach { (style, label) ->
+                                StripChip(if (busy == label) "$label…" else label, enabled = busy == null) { onRewrite(style, label) }
+                            }
+                        }
+                        else -> {
+                            Mark(size = 14, tint = c.mint)
+                            Text("Hams cleans it up as you speak", style = HamsType.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(c.active)
+                        .semantics { contentDescription = "Open Hams settings" }
+                        .clickable(onClick = onSettings),
+                    contentAlignment = Alignment.Center,
+                ) { HamsIcon(R.drawable.ic_styles, tint = c.text, size = 18.dp) }
             }
         }
     }
 }
 
-/** While recording, the strip shows REC (or EDIT, or PAUSED), the time, and the words as they come. */
+/** While recording, the strip shows REC (or EDIT, or PAUSED) and the time. The words come in the voice panel. */
 @Composable
-private fun Listening(kind: DictationKind, paused: Boolean, seconds: Long, partial: String, modifier: Modifier) {
+private fun Listening(kind: DictationKind, paused: Boolean, seconds: Long, modifier: Modifier) {
     val c = Tokens.colors
     val pulse = rememberInfiniteTransition(label = "dot")
     val blink by pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "alpha")
-    Column(modifier, verticalArrangement = Arrangement.Center) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(if (paused) c.faint else c.live.copy(alpha = blink)))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                when {
-                    paused -> "PAUSED"
-                    kind == DictationKind.COMMAND -> "EDIT"
-                    else -> "REC"
-                },
-                style = HamsType.label.copy(letterSpacing = 1.2.sp), color = c.text,
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                "%02d:%02d".format(seconds / 60, seconds % 60),
-                style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 20.sp, fontWeight = FontWeight.Light),
-                color = c.text,
-            )
-        }
-        if (partial.isNotBlank()) {
-            Spacer(Modifier.height(4.dp))
-            Text(partial, style = HamsType.small, color = c.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(if (paused) c.faint else c.live.copy(alpha = blink)))
+        Spacer(Modifier.width(10.dp))
+        Text(
+            when {
+                paused -> "PAUSED"
+                kind == DictationKind.COMMAND -> "EDIT"
+                else -> "REC"
+            },
+            style = HamsType.label.copy(letterSpacing = 1.2.sp), color = c.text,
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            "%d:%02d".format(seconds / 60, seconds % 60),
+            style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 18.sp, fontWeight = FontWeight.Medium),
+            color = c.text,
+        )
     }
 }
 
@@ -354,6 +360,7 @@ private fun StripChip(text: String, icon: Int? = null, enabled: Boolean = true, 
         Modifier
             .clip(RoundedCornerShape(50))
             .background(c.surface)
+            .border(1.dp, c.border, RoundedCornerShape(50))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -366,7 +373,7 @@ private fun StripChip(text: String, icon: Int? = null, enabled: Boolean = true, 
     }
 }
 
-/** With fewer than two languages there is nothing to switch: a tap opens Languages in the app, a long press lists them. */
+/** The dictation language. With several, a tap lists them; with one or none a tap opens Languages in the app. A long press always lists them. */
 @Composable
 private fun LanguageChip(language: String, onTap: () -> Unit, onLongPress: () -> Unit) {
     val c = Tokens.colors
@@ -375,29 +382,13 @@ private fun LanguageChip(language: String, onTap: () -> Unit, onLongPress: () ->
         Modifier
             .clip(RoundedCornerShape(50))
             .background(c.surface)
+            .border(1.dp, c.border, RoundedCornerShape(50))
             .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }, onLongPress = { onLongPress() }) }
-            .semantics { contentDescription = "Dictation language: $label. Tap to add languages, hold for the list." }
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .semantics { contentDescription = "Dictation language: $label. Tap to change it." }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = HamsType.label, color = c.text)
-    }
-}
-
-/** One language in the strip. The selected one is filled; a long press lists all your languages. */
-@Composable
-private fun LangPill(label: String, selected: Boolean, onLongPress: () -> Unit, onClick: () -> Unit) {
-    val c = Tokens.colors
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) c.primary else c.surface)
-            .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }, onLongPress = { onLongPress() }) }
-            .semantics { contentDescription = "Dictate in $label" + if (selected) ", selected" else "" }
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, style = HamsType.label, color = if (selected) c.primaryInk else c.text)
+        Text(label, style = HamsType.label.copy(fontSize = 13.sp), color = c.text)
     }
 }
 
@@ -453,7 +444,7 @@ private fun LanguageRow(title: String, subtitle: String?, selected: Boolean, onC
 private fun PackTip(onOpen: () -> Unit, onDismiss: () -> Unit) {
     val c = Tokens.colors
     Row(
-        Modifier.clip(RoundedCornerShape(50)).background(c.surface),
+        Modifier.clip(RoundedCornerShape(50)).background(c.surface).border(1.dp, c.border, RoundedCornerShape(50)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -469,16 +460,19 @@ private fun PackTip(onOpen: () -> Unit, onDismiss: () -> Unit) {
 
 // ---- the mic pad ----------------------------------------------------------------------
 
+/**
+ * Where you hold to talk. Ready, it is a big pad with a mic. Right after a dictation
+ * it becomes what was written (with the changed words marked and what was heard under
+ * it) above a wide "keep talking" bar. The touch surface is the pad, or the bar, and
+ * it stays where it is while the voice panel opens over it, so the hold carries on.
+ */
 @Composable
 private fun MicPad(
     modifier: Modifier,
     editor: HamsKeyboardService.Editor,
     ready: Boolean,
     phase: Phase,
-    locked: Boolean,
-    level: Float,
-    paused: Boolean,
-    onNotice: (String) -> Unit,
+    result: Dictation?,
     onOpenApp: (String?) -> Unit,
 ) {
     val c = Tokens.colors
@@ -504,126 +498,242 @@ private fun MicPad(
     val cancelDistance = with(density) { 96.dp.toPx() }
     var cancelled by remember { mutableStateOf(false) }
 
-    val mode = when {
-        !ready || working -> DotMode.Working
-        blocker != null -> DotMode.Off
-        recording && paused -> DotMode.Paused
-        recording -> DotMode.Live
-        else -> DotMode.Idle
-    }
-    // Ink for the dots: plain text colour; green while working; forest/mint when editing a selection.
-    val tint = when {
-        mode == DotMode.Working -> c.data
-        pad == Pad.COMMAND -> if (c.dark) c.mint else c.primary
-        else -> c.text
+    // The hold gesture: press, hold until every finger is up, sliding sideways cancels.
+    val hold: Modifier = if (blocker != null) {
+        Modifier.clickable {
+            when (val target = blocker.second) {
+                "-" -> Unit
+                else -> onOpenApp(target)
+            }
+        }
+    } else {
+        Modifier.pointerInput(pad) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                cancelled = false
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                engine?.press(pad)
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id }
+                    if (change != null && !cancelled && abs(change.position.x - down.position.x) > cancelDistance) {
+                        cancelled = true
+                        view.performHapticFeedback(HapticFeedbackConstants.REJECT)
+                        engine?.cancel()
+                    }
+                    if (event.changes.none { it.pressed }) break
+                }
+                if (!cancelled) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_RELEASE)
+                engine?.release(pad)
+            }
+        }
     }
 
-    Box(
-        modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(c.surface)
-            .semantics { contentDescription = if (recording) "Recording. Release to insert." else "Hold to talk" },
-    ) {
-        // The touch surface is the whole card. The hands-free buttons sit above it as siblings,
-        // so pressing them never reaches the hold gesture.
-        Box(
-            Modifier
-                .fillMaxSize()
-                .then(
-                    if (blocker != null) {
-                        Modifier.clickable {
-                            when (val target = blocker.second) {
-                                "-" -> Unit
-                                else -> onOpenApp(target)
-                            }
-                        }
-                    } else {
-                        Modifier.pointerInput(pad) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                cancelled = false
-                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                engine?.press(pad)
-                                // Hold until every finger is up; sliding sideways cancels.
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id }
-                                    if (change != null && !cancelled && kotlin.math.abs(change.position.x - down.position.x) > cancelDistance) {
-                                        cancelled = true
-                                        view.performHapticFeedback(HapticFeedbackConstants.REJECT)
-                                        engine?.cancel()
-                                    }
-                                    if (event.changes.none { it.pressed }) break
-                                }
-                                if (!cancelled) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_RELEASE)
-                                engine?.release(pad)
-                            }
-                        }
-                    },
-                ),
-        ) {
-            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                DotWave(mode, level, Modifier.fillMaxWidth().weight(1f), tint)
-                Spacer(Modifier.height(4.dp))
-                Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
-                    when {
-                        blocker != null -> Text(
-                            blocker.first, style = HamsType.small, color = c.muted,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        )
-                        // Hands-free: the controls below sit on top of this row.
-                        recording && locked -> Unit
-                        recording -> Text(
-                            if (pad == Pad.COMMAND) "Say the change, then let go" else "Let go to insert  ·  slide sideways to cancel",
-                            style = HamsType.small, color = c.muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        )
-                        else -> Column(verticalArrangement = Arrangement.Center) {
-                            Text(
-                                when {
-                                    working -> when (phase) {
-                                        Phase.POLISHING -> "Polishing…"
-                                        Phase.DELIVERING -> "Writing…"
-                                        else -> "Transcribing…"
-                                    }
-                                    pad == Pad.COMMAND -> "Say how to change it"
-                                    else -> "Hold to talk"
-                                },
-                                style = HamsType.bodyStrong, color = c.text, maxLines = 1,
-                            )
-                            if (!working) {
-                                Text(
-                                    if (pad == Pad.COMMAND) "\"friendlier\", \"in Malayalam\"" else "Double-tap for hands-free",
-                                    style = HamsType.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
+    if (result != null && pad == Pad.DICTATE) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ResultCard(result, Modifier.weight(1f).fillMaxWidth())
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .clip(CircleShape)
+                    .background(if (blocker != null) c.control else c.voice)
+                    .semantics { contentDescription = if (recording) "Recording. Release to insert." else "Hold to keep talking" }
+                    .then(hold),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    HamsIcon(R.drawable.ic_mic, tint = if (blocker != null) c.muted else c.voiceInk, size = 24.dp)
+                    Text(
+                        blocker?.first ?: "Hold to keep talking",
+                        style = HamsType.bodyStrong.copy(fontSize = 16.sp),
+                        color = if (blocker != null) c.muted else c.voiceInk,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
-        if (recording && locked && blocker == null) {
-            Row(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 10.dp).height(44.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RoundButton(R.drawable.ic_close, "Cancel recording", filled = false) {
-                    view.performHapticFeedback(HapticFeedbackConstants.REJECT)
-                    engine?.cancel()
-                }
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(c.voice)
-                        .semantics { contentDescription = "Stop listening and insert" }
-                        .clickable {
-                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_RELEASE)
-                            engine?.stop()
+        return
+    }
+
+    val shape = RoundedCornerShape(24.dp)
+    Box(
+        modifier
+            .clip(shape)
+            .background(c.surface)
+            .border(1.dp, c.border, shape)
+            .semantics { contentDescription = if (recording) "Recording. Release to insert." else "Hold to talk" }
+            .then(hold),
+    ) {
+        Row(Modifier.fillMaxSize().padding(start = 18.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (blocker != null) {
+                    Text(blocker.first, style = HamsType.body, color = c.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Text(
+                        when {
+                            working -> when (phase) {
+                                Phase.POLISHING -> "Polishing…"
+                                Phase.DELIVERING -> "Writing…"
+                                else -> "Transcribing…"
+                            }
+                            pad == Pad.COMMAND -> "Say how to change it"
+                            else -> "Hold to talk"
                         },
-                    contentAlignment = Alignment.Center,
-                ) { Text("Stop listening", style = HamsType.bodyStrong, color = c.voiceInk) }
+                        style = HamsType.heading.copy(fontSize = 22.sp), color = c.text, maxLines = 1,
+                    )
+                    if (!working) {
+                        Text(
+                            if (pad == Pad.COMMAND) "\"friendlier\", \"in Malayalam\"" else "Double-tap to keep listening. Slide aside to cancel.",
+                            style = HamsType.small, color = c.muted, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            MicOrb(working = working, enabled = blocker == null, edit = pad == Pad.COMMAND)
+        }
+    }
+}
+
+/** The big mic: coral when ready (forest when editing a selection), a spinner while working, flat when it can't be used. */
+@Composable
+private fun MicOrb(working: Boolean, enabled: Boolean, edit: Boolean) {
+    val c = Tokens.colors
+    val body = when {
+        !enabled -> c.control
+        working -> c.active
+        edit -> c.primary
+        else -> c.voice
+    }
+    val ink = when {
+        !enabled -> c.muted
+        working -> c.data
+        edit -> c.primaryInk
+        else -> c.voiceInk
+    }
+    Box(Modifier.size(110.dp), contentAlignment = Alignment.Center) {
+        if (enabled && !working) Box(Modifier.size(110.dp).clip(CircleShape).background(body.copy(alpha = 0.28f)))
+        Box(Modifier.size(92.dp).clip(CircleShape).background(body), contentAlignment = Alignment.Center) {
+            if (working) {
+                CircularProgressIndicator(color = ink, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
+            } else {
+                HamsIcon(R.drawable.ic_mic, tint = ink, size = 38.dp)
+            }
+        }
+    }
+}
+
+/** What was written, with the words Hams changed marked and what was heard under it. */
+@Composable
+private fun ResultCard(result: Dictation, modifier: Modifier) {
+    val c = Tokens.colors
+    val diff = remember(result.raw, result.text) { diffOf(result.raw, result.text) }
+    val changed = result.raw.isNotBlank() && (diff.dropped > 0 || diff.added > 0)
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier.clip(shape).background(c.surface).border(1.dp, c.border, shape).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            HamsIcon(R.drawable.ic_check, tint = c.data, size = 12.dp)
+            Spacer(Modifier.width(6.dp))
+            Text("WRITTEN", style = HamsType.small.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp), color = c.data)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            runs(diff.written, c),
+            style = HamsType.written.copy(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium), color = c.text,
+            maxLines = if (changed) 2 else 3, overflow = TextOverflow.Ellipsis,
+        )
+        if (changed) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                buildAnnotatedString {
+                    append("Heard: ")
+                    append(runs(diff.heard, c))
+                },
+                style = HamsType.small.copy(fontSize = 12.sp, lineHeight = 16.sp), color = c.muted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+// ---- the voice panel (while recording) ---------------------------------------------------
+
+/**
+ * Over the pad and the key row while recording: the words as they come, the level
+ * bars, and the controls. It swallows touches so nothing underneath is pressed; the
+ * hold that started the recording is already tracked by the pad below it.
+ */
+@Composable
+private fun VoicePanel(
+    modifier: Modifier,
+    kind: DictationKind,
+    partial: String,
+    level: Float,
+    paused: Boolean,
+    locked: Boolean,
+    onNotice: (String) -> Unit,
+) {
+    val c = Tokens.colors
+    val view = LocalView.current
+    val engine = Hams.engineOrNull
+    Column(
+        modifier.background(c.ground).pointerInput(Unit) { detectTapGestures { } }.padding(horizontal = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.fillMaxWidth().height(68.dp)) {
+            if (partial.isBlank()) {
+                Text(
+                    if (kind == DictationKind.COMMAND) "Say what to change…" else "Say something…",
+                    style = HamsType.written.copy(fontSize = 21.sp, lineHeight = 28.sp), color = c.faint,
+                )
+            } else {
+                Text(
+                    partial,
+                    style = HamsType.written.copy(fontSize = 21.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium), color = c.text,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        LevelBars(level, live = !paused, color = c.voice, modifier = Modifier.fillMaxWidth().height(54.dp))
+        Row(Modifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (locked) "Hands-free is on" else "Slide sideways to cancel", style = HamsType.small.copy(fontSize = 12.sp), color = c.muted, modifier = Modifier.weight(1f))
+            if (locked) Text("Pause keeps what you said", style = HamsType.small.copy(fontSize = 12.sp), color = c.muted)
+        }
+        Row(Modifier.fillMaxWidth().height(52.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundButton(R.drawable.ic_close, "Cancel recording", filled = false) {
+                view.performHapticFeedback(HapticFeedbackConstants.REJECT)
+                engine?.cancel()
+            }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(c.primary)
+                    .then(
+                        if (locked) {
+                            Modifier
+                                .semantics { contentDescription = "Stop listening and insert" }
+                                .clickable {
+                                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_RELEASE)
+                                    engine?.stop()
+                                }
+                        } else {
+                            Modifier
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    if (locked) "Stop and write" else if (kind == DictationKind.COMMAND) "Release to change it" else "Release to write",
+                    style = HamsType.bodyStrong.copy(fontSize = 16.sp), color = c.primaryInk,
+                )
+            }
+            if (locked) {
                 RoundButton(
                     if (paused) R.drawable.ic_mic else null,
                     if (paused) "Resume recording" else "Pause recording", filled = false,
@@ -642,13 +752,13 @@ private fun MicPad(
 
 /** A round action on the recorder. A null `icon` draws the pause glyph (two bars). */
 @Composable
-private fun RoundButton(icon: Int?, description: String, filled: Boolean, onClick: () -> Unit) {
+private fun RoundButton(icon: Int?, description: String, filled: Boolean, size: Dp = 52.dp, onClick: () -> Unit) {
     val c = Tokens.colors
     Box(
         Modifier
-            .size(44.dp)
+            .size(size)
             .clip(CircleShape)
-            .background(if (filled) c.primary else c.control)
+            .background(if (filled) c.primary else c.active)
             .semantics { contentDescription = description }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -666,7 +776,7 @@ private fun RoundButton(icon: Int?, description: String, filled: Boolean, onClic
 // ---- the essential keys ------------------------------------------------------------------
 
 @Composable
-private fun KeyRow(service: HamsKeyboardService, editor: HamsKeyboardService.Editor) {
+private fun KeyRow(service: HamsKeyboardService, editor: HamsKeyboardService.Editor, spaceLabel: String) {
     val enterLabel = when (editor.enter) {
         FieldKinds.Enter.GO -> "Go"
         FieldKinds.Enter.SEARCH -> "Search"
@@ -676,13 +786,13 @@ private fun KeyRow(service: HamsKeyboardService, editor: HamsKeyboardService.Edi
         FieldKinds.Enter.PREVIOUS -> "Back"
         FieldKinds.Enter.NEWLINE -> "⏎"
     }
-    Row(Modifier.fillMaxWidth().height(50.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Key("", Modifier.weight(1f), icon = R.drawable.ic_globe, description = "Switch keyboard", onLongPress = { service.showPicker() }) { service.switchKeyboard() }
-        Key(",", Modifier.weight(0.8f)) { service.type(",") }
-        Key(".", Modifier.weight(0.8f)) { service.type(".") }
-        Key("?", Modifier.weight(0.8f)) { service.type("?") }
-        Key("space", Modifier.weight(3f), quiet = true) { service.type(" ") }
-        RepeatKey(Modifier.weight(1.2f), description = "Delete", onLongPress = { service.deleteWord() }) { service.backspace() }
+    Row(Modifier.fillMaxWidth().height(52.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Key("", Modifier.weight(1f), alt = true, icon = R.drawable.ic_globe, description = "Switch keyboard", onLongPress = { service.showPicker() }) { service.switchKeyboard() }
+        Key(",", Modifier.weight(1f)) { service.type(",") }
+        Key(".", Modifier.weight(1f)) { service.type(".") }
+        Key("?", Modifier.weight(1f)) { service.type("?") }
+        Key(spaceLabel, Modifier.weight(3f), quiet = true, description = "Space") { service.type(" ") }
+        RepeatKey(Modifier.weight(1.3f), description = "Delete", onLongPress = { service.deleteWord() }) { service.backspace() }
         Key(
             if (editor.enter == FieldKinds.Enter.NEWLINE) "" else enterLabel, Modifier.weight(1.4f),
             primary = true, icon = if (editor.enter == FieldKinds.Enter.NEWLINE) R.drawable.ic_enter else null,
@@ -697,6 +807,7 @@ private fun RowScope.Key(
     modifier: Modifier,
     primary: Boolean = false,
     quiet: Boolean = false,
+    alt: Boolean = false,
     icon: Int? = null,
     description: String? = null,
     onLongPress: (() -> Unit)? = null,
@@ -707,8 +818,14 @@ private fun RowScope.Key(
     Box(
         modifier
             .fillMaxHeight()
-            .clip(RoundedCornerShape(HamsShape.key))
-            .background(if (primary) c.primary else c.surface)
+            .clip(if (primary) RoundedCornerShape(26.dp) else RoundedCornerShape(HamsShape.key + 2.dp))
+            .background(
+                when {
+                    primary -> c.primary
+                    alt -> c.active
+                    else -> c.surface
+                },
+            )
             .semantics { contentDescription = description ?: label }
             .pointerInput(onLongPress) {
                 awaitEachGesture {
@@ -739,7 +856,7 @@ private fun RowScope.Key(
         if (icon != null) {
             HamsIcon(icon, tint = ink, size = 22.dp)
         } else {
-            Text(label, style = if (label.length > 2) HamsType.label else HamsType.heading, color = ink)
+            Text(label, style = if (label.length > 2) HamsType.label else HamsType.heading, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -760,8 +877,8 @@ private fun RowScope.RepeatKey(modifier: Modifier, description: String, onLongPr
     Box(
         modifier
             .fillMaxHeight()
-            .clip(RoundedCornerShape(HamsShape.key))
-            .background(c.surface)
+            .clip(RoundedCornerShape(HamsShape.key + 2.dp))
+            .background(c.active)
             .semantics { contentDescription = description }
             .pointerInput(Unit) {
                 awaitEachGesture {

@@ -32,7 +32,9 @@ import com.wusla.hams.ui.components.Panel
 import com.wusla.hams.ui.components.SectionTitle
 import com.wusla.hams.ui.components.ValueRow
 import com.wusla.hams.ui.openKeyboardSettings
+import com.wusla.hams.ui.theme.AppearanceStore
 import com.wusla.hams.ui.theme.HamsType
+import com.wusla.hams.ui.theme.Palette
 import com.wusla.hams.ui.theme.Tokens
 import java.text.NumberFormat
 import java.time.LocalDate
@@ -69,6 +71,11 @@ fun YouIndex(model: AppModel, setArea: (String) -> Unit) {
         ValueRow("Your words", "", { setArea("words") }, "Names, fixes and snippets", icon = R.drawable.ic_book, badge = model.suggestions.size)
         ValueRow("Styles", if (s.appStyles) "Per app" else "One style", { setArea("styles") }, icon = R.drawable.ic_styles)
         ValueRow("AI polish", if (s.aiProvider == "off") "Off" else provider, { setArea("ai") }, icon = R.drawable.ic_sparkle)
+        val look by AppearanceStore.state.collectAsState()
+        ValueRow(
+            "Colour", look.hue?.let { Palette.nameOf(it) } ?: "Forest", { setArea("colour") },
+            "Any colour you like, for the app and the keyboard", icon = R.drawable.ic_mark,
+        )
     }
 
     SectionTitle("Speech")

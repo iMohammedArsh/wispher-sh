@@ -205,8 +205,7 @@ private fun PackCard(model: AppModel, mine: List<String>, openPacks: () -> Unit)
             }
             !shown.installed -> {
                 model.downloadFailures[shown.id]?.let { why ->
-                    Text("The download stopped: $why", style = HamsType.small, color = c.negative)
-                    Muted("Try again and Hams carries on from where it stopped.")
+                    Text(why, style = HamsType.small, color = c.negative)
                     Spacer(Modifier.height(10.dp))
                 }
                 PrimaryButton(

@@ -1084,9 +1084,14 @@ impl HamsEngine {
     ) -> Result<Self> {
         let _ = std::fs::create_dir_all(data_dir);
         let store = Arc::new(Store::open(&std::path::Path::new(data_dir).join("hams.sqlite3"))?);
+        let first_run = SettingsStore::is_first_run(&store);
         let settings = Arc::new(SettingsStore::load(Arc::clone(&store)));
         let current = settings.get();
-        let adjusted = phone_defaults(current.clone());
+        let mut adjusted = phone_defaults(current.clone());
+        if first_run {
+            // The shared default is the Mac's; a phone starts on its own smaller model.
+            adjusted.model = models::MOBILE_DEFAULT.into();
+        }
         if adjusted != current {
             settings.save(adjusted)?;
         }

@@ -146,6 +146,12 @@ fun OnboardingScreen(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, o
                     body = "Android asks you to confirm, because any keyboard can see what you type. Hams only reads a few letters around your cursor, to space words properly.",
                 ) {
                     val context = LocalContext.current
+                    HowTo(
+                        "Tap the button below. Android opens its keyboard list.",
+                        "Find Hams and switch it on.",
+                        "Tap OK on Android's warning.",
+                        "Press Back to come here. This screen moves on by itself.",
+                    )
                     PrimaryButton("Open keyboard settings", { openKeyboardSettings(context) }, Modifier.fillMaxWidth())
                 }
 
@@ -155,6 +161,11 @@ fun OnboardingScreen(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, o
                     body = "Turning it on isn't enough: Android types with one keyboard at a time. Pick Hams from the list. You can switch back any time with the globe key.",
                 ) {
                     val context = LocalContext.current
+                    HowTo(
+                        "Tap the button below. A list of keyboards appears.",
+                        "Tap Hams in the list.",
+                        "Later, the globe key on any keyboard switches back.",
+                    )
                     PrimaryButton("Choose Hams", { showKeyboardPicker(context) }, Modifier.fillMaxWidth())
                 }
 
@@ -313,9 +324,7 @@ private fun ModelPage(model: AppModel) {
         } else if (chosen != null) {
             if (failure != null) {
                 // Stays until tried again, unlike a toast: someone away from the screen would miss it.
-                Text("The download stopped: $failure", style = HamsType.body, color = c.negative, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(4.dp))
-                Text("Hams carries on from where it stopped.", style = HamsType.small, color = c.muted, textAlign = TextAlign.Center)
+                Text(failure, style = HamsType.body, color = c.negative, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(12.dp))
             }
             PrimaryButton(if (failure != null) "Try again" else "Download for offline", { model.download(chosen) }, Modifier.fillMaxWidth())
@@ -374,5 +383,19 @@ private fun TryPage(model: AppModel, onDone: () -> Unit) {
             LinkButton("Skip for now", onDone, color = c.muted)
         }
         Spacer(Modifier.height(12.dp))
+    }
+}
+
+/** A short numbered list of what to do on a system screen Hams can't draw on. */
+@Composable
+private fun HowTo(vararg steps: String) {
+    val c = Tokens.colors
+    Column(Modifier.fillMaxWidth().padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        steps.forEachIndexed { index, text ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("${index + 1}", style = HamsType.small, color = c.data, modifier = Modifier.width(14.dp))
+                Text(text, style = HamsType.body, color = c.muted)
+            }
+        }
     }
 }
