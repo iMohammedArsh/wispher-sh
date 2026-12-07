@@ -1,4 +1,5 @@
 // One app-wide store, fed by Rust events. Components read it directly.
+import { notesToShow, markSeen, type Release } from "./whatsnew";
 import { api, errorText, on, type Account, type Permissions, type Settings, type SettingsView, type Status, type UpdateInfo, type UpdateProgress } from "./ipc";
 
 const idle: Status = {
@@ -40,6 +41,8 @@ class AppStore {
   permissions = $state.raw<Permissions | null>(null);
   /** Accessibility is granted but the shortcut still won't start: only a relaunch helps. */
   needsRestart = $state(false);
+  /** Notes for the version Hams just updated to, shown once (null when there are none). */
+  whatsNew = $state<Release | null>(null);
   #toastTimer: ReturnType<typeof setTimeout> | undefined;
   #rearmTries = 0;
   #rearming = false;
@@ -76,9 +79,20 @@ class AppStore {
     } catch (error) {
       this.notify(errorText(error), "error");
     }
+    try {
+      const version = await api.appVersion();
+      this.whatsNew = notesToShow(version, this.settings?.onboarding_done ?? false);
+    } catch {
+      // No notes is fine.
+    }
     // People grant permissions in System Settings and come back: look again then.
     void this.refreshPermissions();
     window.addEventListener("focus", () => void this.refreshPermissions());
+  }
+
+  dismissWhatsNew() {
+    if (this.whatsNew) markSeen(this.whatsNew.version);
+    this.whatsNew = null;
   }
 
   /**

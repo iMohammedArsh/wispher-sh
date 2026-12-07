@@ -23,7 +23,7 @@ const settings: Settings = {
   microphone: null,
   language: "auto",
   languages: ["en", "ml"],
-  model: "small",
+  model: "small-q5_1",
   speech: { engine: "local", remote_url: "", remote_model: "", fallback_local: true, remote_timeout_ms: 20000 },
   delivery: "paste_restore",
   remove_fillers: true,
@@ -230,7 +230,8 @@ let snippets: Snippet[] = [
 
 const models: ModelStatus[] = [
   { id: "base", file: "ggml-base.bin", label: "Base", size_mb: 148, multilingual: true, note: "Fastest. Good for clear English.", mobile: false, installed: false },
-  { id: "small", file: "ggml-small.bin", label: "Small", size_mb: 488, multilingual: true, note: "Recommended balance. Handles Malayalam and mixed speech.", mobile: false, installed: !location.search.includes("empty") },
+  { id: "small-q5_1", file: "ggml-small-q5_1.bin", label: "Small", size_mb: 181, multilingual: true, note: "Recommended. Handles Malayalam and mixed speech. As accurate as the full-size model in our tests, at 181 MB.", mobile: true, installed: !location.search.includes("empty") },
+  { id: "small", file: "ggml-small.bin", label: "Small · full size", size_mb: 466, multilingual: true, note: "The same model without compression. No more accurate than Small in our tests, and a bigger download.", mobile: false, installed: false },
   { id: "large-v3-turbo-q5", file: "ggml-large-v3-turbo-q5_0.bin", label: "Large v3 Turbo", size_mb: 574, multilingual: true, note: "Most accurate. Needs Apple Silicon or a fast CPU.", mobile: false, installed: false },
 ];
 

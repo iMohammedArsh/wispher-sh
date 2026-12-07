@@ -241,6 +241,23 @@ impl Default for PieceRules {
     }
 }
 
+impl PieceRules {
+    /// What a dictation uses: a sentence shows up after about a second of speech and
+    /// a short breath, not after six seconds. The first piece fixes the language when
+    /// it is "auto", so then it waits for enough speech to detect it; a language the
+    /// user chose needs no detection and can be cut early.
+    pub fn quick(language_is_fixed: bool) -> Self {
+        Self { first_min_s: if language_is_fixed { 1.0 } else { 3.0 }, min_s: 1.0, pause_ms: 400, max_s: 30 }
+    }
+
+    /// What a voice or meeting note uses: about two seconds of speech and a breath.
+    /// People talk on for an hour, so a piece is a little longer than a dictation's:
+    /// less work for the engine, and fewer fragments for Whisper to misread.
+    pub fn note(language_is_fixed: bool) -> Self {
+        Self { first_min_s: if language_is_fixed { 2.0 } else { 3.0 }, min_s: 2.0, pause_ms: 500, max_s: 30 }
+    }
+}
+
 /// How many samples of `buffer` (the recording not yet transcribed) make the next
 /// piece, or None to keep listening. The cut is in the middle of the latest pause
 /// with enough speech before it, so both sides keep some silence and no word is
@@ -594,6 +611,27 @@ mod tests {
         let audio = join(&[talk(rate, 4.0, 0.2), hush(rate, 0.8)]);
         assert_eq!(pause_cut(&audio, rate, &PieceRules::default(), true), None);
         assert!(pause_cut(&audio, rate, &PieceRules::default(), false).is_some());
+    }
+
+    #[test]
+    fn a_short_sentence_is_cut_after_a_breath_with_the_quick_rules() {
+        let rate = 16_000;
+        let audio = join(&[talk(rate, 1.5, 0.2), hush(rate, 0.5)]);
+        // Today's rules would still be listening.
+        assert_eq!(pause_cut(&audio, rate, &PieceRules::default(), true), None);
+        let cut = pause_cut(&audio, rate, &PieceRules::quick(true), true).unwrap();
+        assert!((1.5..2.0).contains(&seconds(cut, rate)), "cut at {}", seconds(cut, rate));
+        // "hi" alone is under a second of speech: no piece, it goes the normal way.
+        let hi = join(&[talk(rate, 0.5, 0.2), hush(rate, 0.8)]);
+        assert_eq!(pause_cut(&hi, rate, &PieceRules::quick(true), true), None);
+    }
+
+    #[test]
+    fn with_automatic_language_the_first_piece_waits_for_enough_speech_to_detect_it() {
+        let rate = 16_000;
+        let audio = join(&[talk(rate, 1.5, 0.2), hush(rate, 0.5)]);
+        assert_eq!(pause_cut(&audio, rate, &PieceRules::quick(false), true), None);
+        assert!(pause_cut(&audio, rate, &PieceRules::quick(false), false).is_some(), "later pieces are not held back");
     }
 
     #[test]

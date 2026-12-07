@@ -291,6 +291,41 @@ struct Chunks {
     lost: bool,
     /// The audio behind the last of `texts`, for a dictation written at pauses.
     previous: Option<Arc<RawAudio>>,
+    /// The pieces were cut at pauses (sentences), not at a fixed length (paragraphs).
+    by_pause: bool,
+}
+
+/// A paragraph of a note written in pieces is at least this long before a new one starts.
+const PARAGRAPH_CHARS: usize = 400;
+
+/// A note's pieces as one text. Chunks of half a minute are paragraphs of their own.
+/// Pieces cut at pauses are sentences: they run on, and a new paragraph starts at a
+/// sentence end once the paragraph is long enough. A stretch that couldn't be
+/// transcribed always stands alone.
+fn note_text(pieces: &[String], by_pause: bool) -> String {
+    if !by_pause {
+        return pieces.join("\n\n");
+    }
+    let mut text = String::new();
+    let mut paragraph = 0;
+    let mut previous: Option<&String> = None;
+    for piece in pieces {
+        if let Some(before) = previous {
+            let alone = notes::is_lost_marker(before) || notes::is_lost_marker(piece);
+            let sentence_ended = before.ends_with(['.', '?', '!']);
+            if alone || (sentence_ended && paragraph >= PARAGRAPH_CHARS) {
+                text.push_str("\n\n");
+                paragraph = 0;
+            } else {
+                text.push(' ');
+                paragraph += 1;
+            }
+        }
+        text.push_str(piece);
+        paragraph += piece.chars().count();
+        previous = Some(piece);
+    }
+    text
 }
 
 /// What the chunk task and the live preview share.
@@ -301,6 +336,98 @@ struct PreviewLink {
     chunk_busy: Arc<AtomicBool>,
     /// The raw text of the chunks finished so far, shown before the live words.
     done: Arc<Mutex<String>>,
+    /// A polished copy of the first part of `done`, swapped in while the speaker goes on.
+    refined: Arc<Mutex<Refined>>,
+    /// A polish of the finished pieces is in flight.
+    refining: Arc<AtomicBool>,
+}
+
+/// The finished pieces after a background polish: `polished` stands in for `source`
+/// (the raw text of those pieces) in what is shown. Only ever for show.
+#[derive(Default)]
+struct Refined {
+    source: String,
+    polished: String,
+}
+
+/// What is needed to polish the finished pieces while the speaker goes on.
+#[derive(Clone)]
+struct Refiner {
+    polisher: Arc<dyn Polisher>,
+    style_prompt: String,
+    vocabulary: Vec<String>,
+    /// Fewer words than this are not worth a call (the same rule as the final polish).
+    min_words: i64,
+}
+
+/// A recording asks for at most this many background polishes, so a long monologue
+/// can't run up a bill for text that is only being previewed.
+const MAX_REFINES: u32 = 40;
+
+/// What the overlay shows: the finished pieces (polished, if that has come back) and
+/// then the words still being said. Words that came after the polished part are plain.
+fn shown_text(done: &str, live: &str, refined: &Refined, options: &text::Options) -> String {
+    let join = |a: &str, b: &str| match (a.trim().is_empty(), b.trim().is_empty()) {
+        (true, _) => b.trim().to_string(),
+        (_, true) => a.trim().to_string(),
+        _ => format!("{} {}", a.trim(), b.trim()),
+    };
+    match done.strip_prefix(refined.source.as_str()).filter(|_| !refined.source.is_empty()) {
+        Some(after) => join(&refined.polished, &text::clean(&join(after, live), options)),
+        None => text::clean(&join(done, live), options),
+    }
+}
+
+/// Polish the finished pieces in the background and show the result in place of
+/// their raw text. One at a time; when it finishes, anything newer is polished next.
+/// What the user finally gets is still made by the final pass.
+fn kick_refine(refiner: &Refiner, link: &PreviewLink, ui: &Arc<dyn Ui>, options: &text::Options, stopped: &tokio::sync::watch::Receiver<bool>, count: &Arc<std::sync::atomic::AtomicU32>, emit: bool) {
+    if link.refining.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let (refiner, link, ui, options, stopped, count) =
+        (refiner.clone(), link.clone(), Arc::clone(ui), options.clone(), stopped.clone(), Arc::clone(count));
+    tokio::spawn(async move {
+        loop {
+            let source = link.done.lock().clone();
+            let words = store::word_count(&source);
+            let wanted = !*stopped.borrow()
+                && words >= refiner.min_words
+                && link.refined.lock().source != source
+                && count.fetch_add(1, Ordering::AcqRel) < MAX_REFINES;
+            if wanted {
+                let cleaned = text::clean(&source, &options);
+                let request = llm::Request {
+                    task: Task::Polish { transcript: cleaned.clone() },
+                    style_prompt: refiner.style_prompt.clone(),
+                    vocabulary: refiner.vocabulary.clone(),
+                };
+                match refiner.polisher.run(request).await {
+                    Ok(polished) if llm::prompts::vet_polish(&cleaned, &polished).is_ok() && !*stopped.borrow() => {
+                        let refined = Refined { source: source.clone(), polished: polished.trim().to_string() };
+                        let now = link.done.lock().clone();
+                        // Only while what was polished is still the start of what was said.
+                        if now.starts_with(&source) {
+                            let view = shown_text(&now, "", &refined, &options);
+                            *link.refined.lock() = refined;
+                            // With the live preview on, its next pass shows this along with the live words.
+                            if emit {
+                                ui.partial(&view);
+                            }
+                        }
+                    }
+                    Ok(_) => tracing::debug!("A background polish was not used"),
+                    Err(error) => tracing::debug!("A background polish failed: {error}"),
+                }
+            }
+            link.refining.store(false, Ordering::Release);
+            // A piece may have come in just as this one ended.
+            let newer = link.refined.lock().source != *link.done.lock();
+            if !wanted || !newer || link.refining.swap(true, Ordering::AcqRel) {
+                break;
+            }
+        }
+    });
 }
 
 /// Marks a chunk as being transcribed until dropped.
@@ -591,7 +718,8 @@ impl Actor {
             .then(|| spawn_preview(&self.deps, &settings, &link, &preview_stop));
         let started_at = store::now_ms();
         let draft = note.and_then(|n| n.id).map(|id| (id, started_at));
-        let chunks = matches!(kind, Kind::Note | Kind::Dictate).then(|| spawn_chunks(&self.deps, &settings, kind, link, draft));
+        let refiner = (kind == Kind::Dictate).then(|| self.refiner(&settings, target.as_ref())).flatten();
+        let chunks = matches!(kind, Kind::Note | Kind::Dictate).then(|| spawn_chunks(&self.deps, &settings, kind, link, draft, refiner));
         let session = self.next_session;
         self.next_session += 1;
         let rec = Recording {
@@ -611,6 +739,27 @@ impl Actor {
         };
         self.deps.ui.status(&recording_status(&rec));
         self.state = State::Recording(rec);
+    }
+
+    /// What polishes the finished sentences while the speaker goes on, if the AI is on and
+    /// this app's style gets a polish at all (code apps don't).
+    fn refiner(&self, settings: &Settings, target: Option<&AppTarget>) -> Option<Refiner> {
+        let polisher = (self.deps.polisher)(settings);
+        if !polisher.enabled() {
+            return None;
+        }
+        let resolved = styles::resolve(
+            target.map(|t| (t.id.as_str(), t.name.as_str())),
+            settings.app_styles,
+            &settings.app_rules,
+            &settings.style_overrides,
+        );
+        resolved.polish.then(|| Refiner {
+            polisher,
+            style_prompt: resolved.prompt.clone(),
+            vocabulary: text::vocabulary(&self.deps.store.dictionary().unwrap_or_default()),
+            min_words: settings.ai.smart_skip_words as i64,
+        })
     }
 
     fn cancel(&mut self) {
@@ -744,8 +893,7 @@ fn spawn_preview(deps: &Deps, settings: &Settings, link: &PreviewLink, stop: &Ar
             }
             if let Some(heard) = heard {
                 let earlier = link.done.lock().clone();
-                let joined = if earlier.is_empty() { heard } else { format!("{earlier} {heard}") };
-                let text = text::clean(&joined, &options);
+                let text = shown_text(&earlier, &heard, &link.refined.lock(), &options);
                 if text != shown {
                     ui.partial(&text);
                     shown = text;
@@ -764,7 +912,7 @@ fn spawn_preview(deps: &Deps, settings: &Settings, link: &PreviewLink, stop: &Ar
 /// (`draft`: id and start time) and reports it. A dictation keeps the raw
 /// Whisper text, so that "scratch that" and the like still work across a chunk
 /// boundary once the whole text is cleaned in one go.
-fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink, draft: Option<(i64, i64)>) -> ChunkTask {
+fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink, draft: Option<(i64, i64)>, refiner: Option<Refiner>) -> ChunkTask {
     let (recorder, stt, ui) = (Arc::clone(&deps.recorder), Arc::clone(&deps.stt), Arc::clone(&deps.ui));
     let store = Arc::clone(&deps.store);
     let mut request = stt_request(settings, &deps.store.dictionary().unwrap_or_default());
@@ -776,10 +924,11 @@ fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink,
     let stt_probe = Arc::clone(&stt);
     let (stop, mut stopped) = tokio::sync::watch::channel(false);
     let chunks = tokio::spawn(async move {
-        // A dictation can be cut wherever the speaker pauses; notes keep their long
-        // pieces. Automatic means a Hams server (asked once, then remembered). The
-        // question is asked here, not when recording starts, so it can't delay that.
-        let at_pauses = kind == Kind::Dictate
+        // A dictation or a note can be cut wherever the speaker pauses (a note's pieces
+        // are a little longer, see `PieceRules::note`). Automatic means a Hams server
+        // (asked once, then remembered). The question is asked here, not when
+        // recording starts, so it can't delay that.
+        let at_pauses = matches!(kind, Kind::Dictate | Kind::Note)
             && match pause_pieces {
                 Some(on) => on,
                 None => {
@@ -787,9 +936,14 @@ fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink,
                         && tokio::task::spawn_blocking(move || stt_probe.judges_speech()).await.unwrap_or(false)
                 }
             };
+        let language_is_fixed = request.language != "auto";
+        let rules = if kind == Kind::Note { PieceRules::note(language_is_fixed) } else { PieceRules::quick(language_is_fixed) };
         let poll = if at_pauses { PIECE_POLL } else { CHUNK_POLL };
         let show = at_pauses && !preview_shows;
-        let mut out = Chunks::default();
+        let mut out = Chunks { by_pause: at_pauses, ..Chunks::default() };
+        // Only a dictation written in pieces has finished sentences to polish early.
+        let refiner = refiner.filter(|_| at_pauses);
+        let refines = Arc::new(std::sync::atomic::AtomicU32::new(0));
         loop {
             tokio::select! {
                 _ = tokio::time::sleep(poll) => {}
@@ -801,7 +955,7 @@ fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink,
             let first = out.texts.is_empty();
             let heard = tokio::task::spawn_blocking(move || {
                 let captured = if at_pauses {
-                    recorder.drain_at_pause(&PieceRules::default(), first)?
+                    recorder.drain_at_pause(&rules, first)?
                 } else {
                     recorder.drain(seconds)?
                 };
@@ -849,7 +1003,7 @@ fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink,
             out.texts.push(text);
             out.previous = audio;
             if kind == Kind::Note {
-                let so_far = out.texts.join("\n\n");
+                let so_far = note_text(&out.texts, at_pauses);
                 if let Some((id, started_at)) = draft {
                     if let Err(error) = store.update_note_draft(id, &so_far, store::now_ms() - started_at) {
                         tracing::error!("Could not save the note so far: {error}");
@@ -858,11 +1012,16 @@ fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink,
                 ui.note_progress(&so_far);
             } else {
                 let so_far = out.texts.join(" ");
+                *link.done.lock() = so_far.clone();
                 // Nothing new is shown once the recording has ended.
                 if show && !*stopped.borrow() {
-                    ui.partial(&text::clean(&so_far, &options));
+                    ui.partial(&shown_text(&so_far, "", &link.refined.lock(), &options));
                 }
-                *link.done.lock() = so_far;
+                if let Some(refiner) = &refiner {
+                    if !*stopped.borrow() {
+                        kick_refine(refiner, &link, &ui, &options, &stopped, &refines, show);
+                    }
+                }
             }
         }
         out
@@ -914,7 +1073,7 @@ async fn process_note(deps: &Deps, job: Job, note: ChunkTask) {
     deps.ui.status(&status(Phase::Transcribing));
 
     let _ = note.stop.send(true);
-    let Chunks { texts: mut chunks, language, audio_ms, mut lost, .. } = note.chunks.await.unwrap_or_default();
+    let Chunks { texts: mut chunks, language, audio_ms, mut lost, by_pause, .. } = note.chunks.await.unwrap_or_default();
     let recorder = Arc::clone(&deps.recorder);
     let rest = match blocking(move || recorder.stop()).await {
         Ok(rest) => rest,
@@ -958,7 +1117,7 @@ async fn process_note(deps: &Deps, job: Job, note: ChunkTask) {
         }
     }
 
-    let transcript = text::apply_replacements(&chunks.join("\n\n"), &dictionary);
+    let transcript = text::apply_replacements(&note_text(&chunks, by_pause), &dictionary);
     if transcript.trim().is_empty() {
         discard();
         return deps.ui.status(&Status { message: Some("No speech was heard, so no note was saved.".into()), ..status(Phase::Error) });
@@ -1822,6 +1981,51 @@ mod tests {
         *h.stt.queue.lock() = texts.iter().map(|t| Ok(t.to_string())).collect();
     }
 
+    fn in_pieces_with_ai(polished: &str) -> Harness {
+        let h = harness("unused", Some(Ok(polished.to_string())));
+        h.settings.save(Settings { pause_pieces: Some(true), ..Settings::default() }).unwrap();
+        h
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_finished_sentence_is_polished_in_place_while_the_speaker_goes_on() {
+        let h = in_pieces_with_ai("Send the report to Anna, please.");
+        *h.recorder.pauses.lock() = 1;
+        heard(&h, &["send the report to anna", "and call ben"]);
+        h.press();
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        let partials = h.ui.partials.lock().clone();
+        assert_eq!(partials.first().map(String::as_str), Some("Send the report to anna"), "the raw words come first: {partials:?}");
+        assert_eq!(partials.last().map(String::as_str), Some("Send the report to Anna, please."), "then the polished sentence replaces them: {partials:?}");
+        assert!(h.delivered().is_empty(), "the preview is only for show");
+        h.release();
+        settle().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn too_few_words_are_not_sent_for_a_background_polish() {
+        let h = in_pieces_with_ai("Hi, there.");
+        *h.recorder.pauses.lock() = 1;
+        heard(&h, &["hi there", "ok"]);
+        h.press();
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        assert_eq!(*h.ui.partials.lock(), vec!["Hi there".to_string()]);
+        h.release();
+        settle().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn no_background_polish_without_an_ai_provider() {
+        let h = in_pieces("unused");
+        *h.recorder.pauses.lock() = 1;
+        heard(&h, &["send the report to anna", "and call ben"]);
+        h.press();
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        assert_eq!(h.ui.partials.lock().len(), 1);
+        h.release();
+        settle().await;
+    }
+
     #[tokio::test(start_paused = true)]
     async fn sentences_are_shown_at_each_pause_and_pasted_once_at_the_end() {
         let h = in_pieces("unused");
@@ -1917,16 +2121,24 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn notes_and_command_mode_are_not_cut_at_pauses() {
+    async fn command_mode_is_not_cut_at_pauses() {
         let h = in_pieces("hello there");
         *h.recorder.pauses.lock() = 1;
         h.send(Input::Hotkey(HotkeyAction::Pressed(Binding::Command)));
         tokio::time::sleep(Duration::from_millis(600)).await;
         h.send(Input::Hotkey(HotkeyAction::Released(Binding::Command)));
         settle().await;
+        assert!(h.recorder.firsts.lock().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_note_is_cut_at_pauses_only_when_pieces_are_on() {
+        let h = harness("hello there", None);
+        h.settings.save(Settings { pause_pieces: Some(false), ..Settings::default() }).unwrap();
+        *h.recorder.pauses.lock() = 1;
         h.send(Input::Note(Some(NoteOptions::default())));
         tokio::time::sleep(Duration::from_millis(600)).await;
-        assert!(h.recorder.firsts.lock().is_empty());
+        assert!(h.recorder.firsts.lock().is_empty(), "off: the half-minute chunks, as before");
     }
 
     #[tokio::test(start_paused = true)]
@@ -2110,6 +2322,47 @@ mod tests {
         let last = h.ui.statuses.lock().last().cloned().unwrap();
         assert_eq!((last.phase, last.kind), (Phase::Done, Kind::Note));
         assert!(h.store.history("", 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn pieces_of_a_note_run_on_and_a_long_paragraph_breaks_at_a_sentence_end() {
+        let s = |t: &str| t.to_string();
+        // Half-minute chunks stay paragraphs, as they always were.
+        assert_eq!(note_text(&[s("One."), s("Two.")], false), "One.\n\nTwo.");
+        // Sentences cut at pauses run on.
+        assert_eq!(note_text(&[s("One."), s("Two"), s("three.")], true), "One. Two three.");
+        let long = "word ".repeat(90) + "end.";
+        let text = note_text(&[long.clone(), s("Next sentence."), s("And one more.")], true);
+        assert_eq!(text, format!("{long}\n\nNext sentence. And one more."));
+        // A long paragraph does not break in the middle of a sentence.
+        let open = "word ".repeat(90);
+        assert!(!note_text(&[s(open.trim_end()), s("goes on.")], true).contains("\n\n"));
+        // A stretch that could not be transcribed stands alone.
+        let lost = notes::lost_marker(60_000, 7_000);
+        assert_eq!(note_text(&[s("Before."), lost.clone(), s("After.")], true), format!("Before.\n\n{lost}\n\nAfter."));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_note_in_pieces_shows_each_sentence_as_it_is_heard_and_is_saved_as_one_paragraph() {
+        let h = harness("unused", None);
+        h.settings.save(Settings { pause_pieces: Some(true), ..Settings::default() }).unwrap();
+        *h.recorder.pauses.lock() = 2;
+        heard(&h, &["We agreed to ship on Friday.", "Anna writes the notes.", "Thanks everyone."]);
+
+        h.send(Input::Note(None));
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        assert_eq!(
+            *h.ui.notes.lock(),
+            vec!["We agreed to ship on Friday.".to_string(), "We agreed to ship on Friday. Anna writes the notes.".to_string()],
+            "the note grows a sentence at a time while recording"
+        );
+        assert!(h.recorder.asked.lock().is_empty(), "no half-minute chunks");
+        assert_eq!(*h.recorder.firsts.lock(), vec![true, false]);
+
+        h.send(Input::Note(None));
+        settle().await;
+        let notes = h.store.notes("").unwrap();
+        assert_eq!(notes[0].transcript, "We agreed to ship on Friday. Anna writes the notes. Thanks everyone.");
     }
 
     #[tokio::test(start_paused = true)]

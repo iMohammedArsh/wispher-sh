@@ -38,10 +38,10 @@ pub const CATALOG: &[ModelInfo] = &[
     ModelInfo {
         id: "small",
         file: "ggml-small.bin",
-        label: "Small",
+        label: "Small · full size",
         size_mb: 466,
         multilingual: true,
-        note: "Recommended balance. Handles Malayalam and mixed speech.",
+        note: "The same model without compression. No more accurate than Small in our tests, and a bigger download.",
         mobile: false,
     },
     ModelInfo {
@@ -86,7 +86,7 @@ pub const CATALOG: &[ModelInfo] = &[
         label: "Small",
         size_mb: 181,
         multilingual: true,
-        note: "More accurate. Handles Malayalam and mixed speech. Best on recent phones.",
+        note: "Recommended. Handles Malayalam and mixed speech. As accurate as the full-size model in our tests, at 181 MB.",
         mobile: true,
     },
     ModelInfo {
@@ -165,12 +165,26 @@ pub struct ModelStatus {
 }
 
 /// Models for this kind of device: phones get the `mobile` ones, computers the rest.
+/// The compressed Small is the Mac default too: on 120 LibriSpeech test-clean clips, clean and
+/// with a fan at -30 dB, its word error rate matched the full-size model (3.1% both, difference
+/// +0.0 points, interval -0.1 to +0.2; `hams-bench compare`, 2026-12-03) in a 181 MB download
+/// instead of 466 MB. It is listed on the Mac although it is built for phones.
+pub const DESKTOP_DEFAULT: &str = "small-q5_1";
+
 pub fn statuses(mobile: bool) -> Vec<ModelStatus> {
-    CATALOG
+    let mut list: Vec<ModelStatus> = CATALOG
         .iter()
-        .filter(|m| m.mobile == mobile)
+        .filter(|m| m.mobile == mobile || (!mobile && m.id == DESKTOP_DEFAULT))
         .map(|m| ModelStatus { info: *m, installed: is_installed(m.id) })
-        .collect()
+        .collect();
+    if !mobile {
+        // The recommended one first, after Base.
+        if let Some(at) = list.iter().position(|m| m.info.id == DESKTOP_DEFAULT) {
+            let default = list.remove(at);
+            list.insert(1.min(list.len()), default);
+        }
+    }
+    list
 }
 
 /// How long a download may receive nothing before it's reported as stalled.
@@ -308,6 +322,17 @@ pub fn delete(id: &str) -> AppResult<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_mac_lists_the_default_second_and_phones_do_not_gain_a_duplicate() {
+        let desktop: Vec<_> = statuses(false).iter().map(|m| m.info.id).collect();
+        assert_eq!(desktop[1], DESKTOP_DEFAULT);
+        assert_eq!(desktop.iter().filter(|id| **id == DESKTOP_DEFAULT).count(), 1);
+        assert!(desktop.contains(&"small"), "the full-size model stays for people who chose it");
+        let phone: Vec<_> = statuses(true).iter().map(|m| m.info.id).collect();
+        assert_eq!(phone.iter().filter(|id| **id == DESKTOP_DEFAULT).count(), 1);
+        assert!(info(DESKTOP_DEFAULT).is_some_and(|m| m.multilingual));
+    }
+
     #[test]
     fn catalog_ids_and_files_are_unique() {
         for (i, a) in super::CATALOG.iter().enumerate() {

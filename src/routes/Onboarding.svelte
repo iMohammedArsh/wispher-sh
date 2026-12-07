@@ -14,7 +14,7 @@
   let downloading = $state<string | null>(null);
   let downloadError = $state<string | null>(null);
   /** The size the model note recommends: handles accents and mixed speech. */
-  const RECOMMENDED = "small";
+  const RECOMMENDED = "small-q5_1";
 
   const s = $derived(app.settings);
   const permissions = $derived(app.permissions);
@@ -238,7 +238,7 @@
       {#if chosen && !chosen.installed}
         <div class="download">
           {#if downloading}
-            <progress max="1" value={progress[downloading] ?? 0}></progress>
+            <progress max="1" value={progress[downloading] ?? 0} aria-label="Downloading the speech model"></progress>
             <span class="small muted num">{Math.round((progress[downloading] ?? 0) * 100)}% of {chosen.size_mb} MB</span>
             <button onclick={() => api.cancelModelDownload(downloading!)}>Cancel</button>
           {:else}

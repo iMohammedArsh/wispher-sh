@@ -252,7 +252,7 @@
 {#snippet toggle(title: string, detail: string, checked: boolean, onchange: (on: boolean) => void, disabled = false)}
   <label class="switch-row">
     <span class="text"><strong>{title}</strong><span>{detail}</span></span>
-    <input class="switch" type="checkbox" {checked} {disabled} onchange={(e) => onchange(e.currentTarget.checked)} />
+    <input class="switch" type="checkbox" role="switch" {checked} {disabled} onchange={(e) => onchange(e.currentTarget.checked)} />
   </label>
 {/snippet}
 
@@ -442,7 +442,7 @@
                   <td class="num muted">{m.size_mb} MB</td>
                   <td class="act">
                     {#if progress[m.id] !== undefined}
-                      <span class="progress"><progress max="1" value={progress[m.id]}></progress><span class="small muted num">{Math.round(progress[m.id] * 100)}%</span></span>
+                      <span class="progress"><progress max="1" value={progress[m.id]} aria-label="Downloading {m.label}"></progress><span class="small muted num">{Math.round(progress[m.id] * 100)}%</span></span>
                     {:else if s.model === m.id && m.installed}
                       <span class="pill ok">In use</span>
                     {:else if m.installed}
@@ -703,7 +703,7 @@
           {#if app.update}
             {#if app.updateProgress !== undefined}
               <span class="progress">
-                <progress max="1" value={app.updateProgress ?? undefined}></progress>
+                <progress max="1" value={app.updateProgress ?? undefined} aria-label="Installing update"></progress>
                 <span class="small muted num">{app.updateProgress === null ? "Downloading" : app.updateProgress >= 1 ? "Installing" : `${Math.round(app.updateProgress * 100)}%`}</span>
               </span>
             {:else}

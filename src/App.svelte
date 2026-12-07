@@ -121,6 +121,17 @@
 
   <main>
     <div class="drag top" data-tauri-drag-region></div>
+    {#if app.whatsNew && !showOnboarding}
+      <section class="whatsnew" aria-label="What's new in Hams {app.whatsNew.version}">
+        <div class="head">
+          <strong>What's new in Hams {app.whatsNew.version}</strong>
+          <button class="small" onclick={() => app.dismissWhatsNew()}>Got it</button>
+        </div>
+        <ul>
+          {#each app.whatsNew.items as item}<li>{item}</li>{/each}
+        </ul>
+      </section>
+    {/if}
     {#if showOnboarding}
       <Onboarding />
     {:else if app.route === "home"}
@@ -171,6 +182,10 @@
   .update strong { display: block; font-weight: 600; }
   .update .small { display: block; }
   .update progress { width: 56px; }
+  .whatsnew { margin: 0 0 22px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--bg, transparent); font-size: 13px; }
+  .whatsnew .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+  .whatsnew strong { font-size: 14px; font-weight: 600; }
+  .whatsnew ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: var(--text); }
   .state { display: flex; align-items: center; gap: 8px; padding: 10px 10px 2px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); }
   .state kbd { height: 20px; font-size: 12px; }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--data); flex: none; }

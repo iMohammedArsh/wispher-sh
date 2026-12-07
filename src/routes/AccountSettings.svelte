@@ -39,7 +39,7 @@
     </label>
     <label class="switch-row">
       <span class="text"><strong>Product news by email</strong><span>New features now and then. Sign-in and security emails are always sent.</span></span>
-      <input class="switch" type="checkbox" checked={account.prefs.news} onchange={(e) => { const news = e.currentTarget.checked; void update(() => api.accountSetNews(news)); }} />
+      <input class="switch" type="checkbox" role="switch" checked={account.prefs.news} onchange={(e) => { const news = e.currentTarget.checked; void update(() => api.accountSetNews(news)); }} />
     </label>
   </div>
 

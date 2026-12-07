@@ -190,7 +190,7 @@ impl Default for Settings {
             microphone: None,
             language: "auto".into(),
             languages: Vec::new(),
-            model: "small".into(),
+            model: crate::stt::models::DESKTOP_DEFAULT.into(),
             speech: SpeechSettings::default(),
             delivery: DeliveryMode::PasteRestore,
             remove_fillers: true,
@@ -308,6 +308,11 @@ pub struct SettingsStore {
 }
 
 impl SettingsStore {
+    /// Whether nothing has been saved yet: a first run, which takes the platform's defaults.
+    pub fn is_first_run(store: &Store) -> bool {
+        matches!(store.get_json::<Settings>(SETTINGS_KEY), Ok(None))
+    }
+
     pub fn load(store: Arc<Store>) -> Self {
         let stored = store.get_json::<Settings>(SETTINGS_KEY).map(|found| {
             found.map(|mut settings| {
@@ -397,7 +402,7 @@ mod tests {
     fn unknown_fields_and_missing_fields_still_load() {
         let settings: Settings = serde_json::from_str(r#"{"language":"ml","future_field":1}"#).unwrap();
         assert_eq!(settings.language, "ml");
-        assert_eq!(settings.model, "small");
+        assert_eq!(settings.model, "small-q5_1");
     }
 
     #[test]

@@ -5,27 +5,43 @@
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
   import type { Status } from "../lib/ipc";
+  import { createReveal } from "../lib/reveal";
 
   const BARS = 11;
   let status = $state<Status | null>(null);
   /** The last few mic levels, oldest first: the bars scroll like a waveform. */
   let levels = $state<number[]>(Array(BARS).fill(0));
   let partial = $state("");
+  /** Set for a moment when earlier words were polished in place, so the change is seen but not jarring. */
+  let settled = $state(false);
+  let settledTimer: ReturnType<typeof setTimeout> | undefined;
+  // New words are written out a word at a time, not dropped in as a whole sentence.
+  // Finished sentences that come back polished are swapped in place, with a brief shimmer.
+  const reveal = createReveal((text, rewrote) => {
+    partial = text;
+    if (rewrote) {
+      settled = true;
+      clearTimeout(settledTimer);
+      settledTimer = setTimeout(() => (settled = false), 450);
+    }
+  });
   let now = $state(Date.now());
 
   onMount(() => {
     const unlisten = [
       listen<Status>("status", (e) => {
-        if (e.payload.phase !== "recording") partial = "";
+        if (e.payload.phase !== "recording") reveal.clear();
         if (e.payload.phase === "recording" && status?.phase !== "recording") levels = Array(BARS).fill(0);
         status = e.payload;
       }),
-      listen<string>("partial", (e) => (partial = e.payload)),
+      listen<string>("partial", (e) => reveal.set(e.payload)),
       listen<number>("level", (e) => (levels = [...levels.slice(1), e.payload])),
     ];
     invoke<Status>("get_status").then((s) => (status = s)).catch(() => {});
     const timer = setInterval(() => (now = Date.now()), 250);
     return () => {
+      reveal.stop();
+      clearTimeout(settledTimer);
       clearInterval(timer);
       unlisten.forEach((p) => p.then((f) => f()));
     };
@@ -48,7 +64,7 @@
 {#if captioned}
   <div class="caption" aria-live="polite">
     <div class="lines">
-      {#if partial}<p>{partial}</p>{:else}<p class="hint">Listening…</p>{/if}
+      {#if partial}<p class:settled>{partial}</p>{:else}<p class="hint">Listening…</p>{/if}
     </div>
   </div>
 {/if}
@@ -112,6 +128,8 @@
   .lines { display: flex; flex-direction: column; justify-content: flex-end; max-height: 2.7em; overflow: hidden; line-height: 1.35; }
   .caption p { margin: 0; flex: none; }
   .caption .hint { opacity: 0.55; }
+  .caption p.settled { animation: settle 450ms ease-out; }
+  @keyframes settle { from { opacity: 0.6; } to { opacity: 1; } }
   .pill.error { border-radius: 16px; padding: 0 16px; justify-content: flex-start; }
 
   .icon {
@@ -136,5 +154,5 @@
 
   @keyframes pulse { 50% { opacity: 0.35; } }
   @keyframes think { 50% { transform: scaleY(1); opacity: 1; } }
-  @media (prefers-reduced-motion: reduce) { .dot, .bars.thinking span { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .dot, .bars.thinking span, .caption p.settled { animation: none; } }
 </style>

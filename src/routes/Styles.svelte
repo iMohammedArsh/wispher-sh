@@ -122,7 +122,7 @@
     </div>
     {#if s}
       <label class="row toggle">
-        <input class="switch" type="checkbox" checked={s.app_styles} onchange={(e) => app.save({ app_styles: e.currentTarget.checked })} />
+        <input class="switch" type="checkbox" role="switch" checked={s.app_styles} onchange={(e) => app.save({ app_styles: e.currentTarget.checked })} />
         Match the app
       </label>
     {/if}
@@ -188,7 +188,7 @@
             <strong>Polish with AI</strong>
             <span>{style.polish ? "Rewrites for grammar and this style." : "Off by default here: an AI rewrite can break code and commands."}</span>
           </span>
-          <input class="switch" type="checkbox" checked={polishOf(style)} onchange={(e) => setOverride(style, { polish: e.currentTarget.checked })} />
+          <input class="switch" type="checkbox" role="switch" checked={polishOf(style)} onchange={(e) => setOverride(style, { polish: e.currentTarget.checked })} />
         </label>
 
         <div class="try">

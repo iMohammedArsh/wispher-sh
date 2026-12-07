@@ -138,6 +138,10 @@ pub fn fallback_title(transcript: &str) -> String {
 
 /// What stands in the transcript for a stretch that couldn't be transcribed, so
 /// nothing goes missing without saying so.
+pub fn is_lost_marker(text: &str) -> bool {
+    text.starts_with("[Couldn't transcribe ") && text.ends_with(']')
+}
+
 pub fn lost_marker(at_ms: u64, length_ms: u64) -> String {
     let clock = |ms: u64| format!("{}:{:02}", ms / 60_000, ms / 1000 % 60);
     format!("[Couldn't transcribe {} of audio at {}]", clock(length_ms), clock(at_ms))

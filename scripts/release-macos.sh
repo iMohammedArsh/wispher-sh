@@ -27,6 +27,11 @@ requirement=$(sed -n "s/^REQUIREMENT='\(.*\)'$/\1/p" site/public/install.sh)
 
 version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
 tag="v$version"
+# People see "What's new" once after updating; it needs an entry for this version.
+if ! grep -q "version: \"$version\"" src/lib/whatsnew.ts; then
+  echo "No entry for $version in src/lib/whatsnew.ts. Add what changed for people, then run this again." >&2
+  exit 1
+fi
 # One universal build (Apple Silicon + Intel) serves both updater platforms.
 rustup target add aarch64-apple-darwin x86_64-apple-darwin >/dev/null
 commit=$(git rev-parse HEAD)

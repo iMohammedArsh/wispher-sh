@@ -5,6 +5,7 @@
   import { app } from "../lib/state.svelte";
   import { clockTime, dayLabel, duration, groupedNumber, lengthLabel } from "../lib/format";
   import { noteMarkdown, parseSummary } from "../lib/summary";
+  import { createReveal } from "../lib/reveal";
   import Icon from "../components/Icon.svelte";
   import ConfirmButton from "../components/ConfirmButton.svelte";
 
@@ -18,6 +19,8 @@
   let filter = $state<number | typeof UNFILED | null>(null);
   let selectedId = $state<number | null>(null);
   let live = $state("");
+  // The note is written out a word at a time as the engine hears it.
+  const writing = createReveal((text) => (live = text));
   let loaded = $state(false);
   let now = $state(Date.now());
 
@@ -64,7 +67,7 @@
 
   $effect(() => {
     const subscriptions = [
-      on<string>("note-progress", (text) => (live = text)),
+      on<string>("note-progress", (text) => writing.set(text)),
       on<number>("level", (level) => (micLevel = level)),
       on<number>("system-level", (level) => (callLevel = level)),
     ];
@@ -101,7 +104,7 @@
     if (wasActive && !noteActive) {
       selectedId = null;
       filter = null;
-      live = "";
+      writing.clear();
       micLevel = callLevel = 0;
       void load();
     }
@@ -109,7 +112,7 @@
   });
 
   async function start(meeting: boolean) {
-    live = "";
+    writing.clear();
     await app.run(async () => {
       let project: number | null = startProject && startProject !== NEW ? Number(startProject) : null;
       if (startProject === NEW && newName.trim()) {
@@ -195,7 +198,7 @@
       {/if}
       {#if callAudioAvailable}
         <label class="call" title="Records what your Mac plays, so the other people on a call are in the meeting note">
-          <input class="switch" type="checkbox" bind:checked={callAudio} />
+          <input class="switch" type="checkbox" role="switch" bind:checked={callAudio} />
           <span>Include call audio in meetings</span>
         </label>
       {/if}

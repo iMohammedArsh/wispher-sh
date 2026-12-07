@@ -171,12 +171,16 @@ fn usable_model(request: &SttRequest) -> AppResult<String> {
 /// some languages (it takes Malayalam for almost anything but Malayalam: 0 of 12 real
 /// clips right with an English-first list, against 11 of 12 for Small), so Small does
 /// it when it's installed. It is also quicker.
-fn detector_for(model: &str, small_installed: bool) -> &str {
-    if model == "large-v3-turbo" && small_installed {
-        "small"
-    } else {
-        model
+fn detector_for<'a>(model: &'a str, small: Option<&'a str>) -> &'a str {
+    match small {
+        Some(small) if model == "large-v3-turbo" => small,
+        _ => model,
     }
+}
+
+/// The Small model that is on this computer, if any (the compressed one is the default).
+fn installed_small() -> Option<&'static str> {
+    ["small", models::DESKTOP_DEFAULT].into_iter().find(|id| models::is_installed(id))
 }
 
 /// Segments Whisper thinks are probably not speech are dropped above this
@@ -400,7 +404,7 @@ impl WhisperEngine {
         if english_only(&model) {
             return Ok("en".into());
         }
-        let detector = detector_for(&model, models::is_installed("small"));
+        let detector = detector_for(&model, installed_small());
         let loaded = self.ensure_loaded(slot, detector)?;
         let started = std::time::Instant::now();
         let chosen = self.detect(loaded, samples, &request.languages);
@@ -511,9 +515,10 @@ mod tests {
 
     #[test]
     fn small_listens_for_the_language_when_turbo_writes() {
-        assert_eq!(detector_for("large-v3-turbo", true), "small");
-        assert_eq!(detector_for("large-v3-turbo", false), "large-v3-turbo");
-        assert_eq!(detector_for("small-q5_1", true), "small-q5_1");
+        assert_eq!(detector_for("large-v3-turbo", Some("small")), "small");
+        assert_eq!(detector_for("large-v3-turbo", Some("small-q5_1")), "small-q5_1");
+        assert_eq!(detector_for("large-v3-turbo", None), "large-v3-turbo");
+        assert_eq!(detector_for("small-q5_1", Some("small")), "small-q5_1");
     }
 
     #[test]
