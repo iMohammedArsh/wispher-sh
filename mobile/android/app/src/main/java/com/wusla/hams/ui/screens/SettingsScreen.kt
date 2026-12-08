@@ -74,7 +74,6 @@ fun SettingsScreen(model: AppModel, area: String?, requestMic: ((Boolean) -> Uni
                     "speech" -> CleanUpArea(model)
                     "ai" -> AiArea(model)
                     "engine" -> EngineArea(model)
-                    "styles" -> StylesArea(model)
                     "colour" -> ColourArea()
                     "privacy" -> PrivacyArea(model)
                     "help" -> HelpArea(model)
@@ -362,52 +361,6 @@ private fun AiArea(model: AppModel) {
                     Chip(if (n == 0) "Never" else "$n words", { model.save { editAi { put("smart_skip_words", n) } } }, selected = s.smartSkipWords == n)
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun StylesArea(model: AppModel) {
-    val c = Tokens.colors
-    val s = model.settings ?: return
-    val scope = rememberCoroutineScope()
-    var sample by remember { mutableStateOf("um so I think we should uh move the meeting to thursday if that works for everyone") }
-    var chosen by remember { mutableStateOf("messaging") }
-    var result by remember { mutableStateOf<String?>(null) }
-    var trying by remember { mutableStateOf(false) }
-
-    ScreenTitle("Styles", "Hams writes differently for chats, email and documents.")
-    Panel {
-        SwitchRow("Match the app", "WhatsApp gets a chat style, Gmail an email style, and so on", s.appStyles, { v -> model.save { edit { put("app_styles", v) } } })
-    }
-    Spacer(Modifier.height(12.dp))
-    Panel {
-        model.styles.forEachIndexed { i, style ->
-            if (i > 0) Rule()
-            Column(Modifier.padding(vertical = 10.dp)) {
-                Text(style.label, style = HamsType.bodyStrong, color = c.text)
-                Text(style.prompt, style = HamsType.small, color = c.muted)
-            }
-        }
-    }
-    SectionTitle("Try it")
-    Panel {
-        Field(sample, { sample = it }, "Spoken text", singleLine = false)
-        Spacer(Modifier.height(8.dp))
-        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            model.styles.forEach { style -> Chip(style.label, { chosen = style.id; result = null }, selected = chosen == style.id) }
-        }
-        Spacer(Modifier.height(10.dp))
-        QuietButton(if (trying) "Writing…" else "Write it", {
-            trying = true
-            scope.launch {
-                result = io { Parse.restyled(styleTry(chosen, sample)).text }.getOrElse { it.message }
-                trying = false
-            }
-        }, enabled = !trying && sample.isNotBlank())
-        result?.let {
-            Spacer(Modifier.height(12.dp))
-            HeardWritten(sample, it, summary = true)
         }
     }
 }

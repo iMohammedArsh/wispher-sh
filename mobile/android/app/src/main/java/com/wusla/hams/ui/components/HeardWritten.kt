@@ -40,15 +40,18 @@ fun HeardWritten(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     summary: Boolean = false,
+    /** The highlight behind changed words; set it when the card behind is itself the soft green. */
+    mark: androidx.compose.ui.graphics.Color? = null,
 ) {
     val colors = Tokens.colors
+    val markColor = mark ?: colors.dataSoft
     val diff = remember(raw, text) { diffOf(raw, text) }
     val same = raw.isBlank() || (diff.dropped == 0 && diff.added == 0)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
         if (!same) {
             if (!compact) Text("You said", style = HamsType.small, color = colors.faint)
             Text(
-                runs(diff.heard, colors),
+                runs(diff.heard, colors, markColor),
                 style = HamsType.small.copy(fontSize = if (compact) 13.sp else 14.sp), color = colors.muted,
                 maxLines = if (compact) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
             )
@@ -56,7 +59,7 @@ fun HeardWritten(
         }
         if (!compact && !same) Text("Hams wrote", style = HamsType.small, color = colors.faint)
         Text(
-            runs(diff.written, colors),
+            runs(diff.written, colors, markColor),
             style = if (compact) HamsType.written.copy(fontSize = 16.sp, lineHeight = 23.sp) else HamsType.written.copy(fontSize = 19.sp, lineHeight = 27.sp),
             color = colors.text,
             maxLines = if (compact) 3 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
@@ -80,13 +83,13 @@ internal fun diffOf(raw: String, text: String): WordDiff =
         WordDiff(listOf(Run(RunKind.KEEP, raw.split(" "))), listOf(Run(RunKind.KEEP, text.split(" "))), 0, 0)
     }
 
-internal fun runs(runs: List<Run>, colors: HamsColors): AnnotatedString = buildAnnotatedString {
+internal fun runs(runs: List<Run>, colors: HamsColors, mark: androidx.compose.ui.graphics.Color = colors.dataSoft): AnnotatedString = buildAnnotatedString {
     var first = true
     for (run in runs) {
         val style = when (run.kind) {
             RunKind.KEEP -> null
             RunKind.DROP -> SpanStyle(color = colors.faint, textDecoration = TextDecoration.LineThrough)
-            RunKind.ADD -> SpanStyle(color = colors.text, background = colors.dataSoft)
+            RunKind.ADD -> SpanStyle(color = colors.text, background = mark)
         }
         for (word in run.words) {
             if (word == "\n") {

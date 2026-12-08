@@ -81,6 +81,7 @@ import com.wusla.hams.ui.screens.HomeScreen
 import com.wusla.hams.ui.screens.OnboardingScreen
 import com.wusla.hams.ui.screens.SettingsScreen
 import com.wusla.hams.ui.screens.SignInScreen
+import com.wusla.hams.ui.screens.StylesScreen
 import com.wusla.hams.ui.screens.WordsScreen
 import com.wusla.hams.ui.theme.HamsType
 import com.wusla.hams.ui.theme.Tokens
@@ -89,6 +90,7 @@ import kotlinx.coroutines.delay
 enum class Tab(val label: String, val icon: Int) {
     Home("Home", R.drawable.ic_home),
     Words("Words", R.drawable.ic_book),
+    Styles("Styles", R.drawable.ic_styles),
     You("You", R.drawable.ic_person),
 }
 
@@ -157,11 +159,12 @@ fun AppRoot(section: String?, onSectionHandled: () -> Unit, requestMic: ((Boolea
                     ) { (current, area) ->
                         when (current) {
                             Tab.Home -> HomeScreen(model, requestMic) { a ->
-                                if (a == "words") tab = Tab.Words else { tab = Tab.You; settingsArea = a }
+                                when (a) { "words" -> tab = Tab.Words; "styles" -> tab = Tab.Styles; else -> { tab = Tab.You; settingsArea = a } }
                             }
-                            Tab.Words -> WordsScreen(model) { tab = Tab.Home }
+                            Tab.Words -> WordsScreen(model)
+                            Tab.Styles -> StylesScreen(model)
                             Tab.You -> SettingsScreen(model, area, requestMic) { next ->
-                                if (next == "words") tab = Tab.Words else settingsArea = next
+                                when (next) { "words" -> tab = Tab.Words; "styles" -> tab = Tab.Styles; else -> settingsArea = next }
                             }
                         }
                     }
@@ -228,7 +231,7 @@ private fun TabBar(current: Tab, pendingSuggestions: Int, modifier: Modifier, on
         Tab.entries.forEach { tab ->
             val selected = tab == current
             val fill by animateColorAsState(if (selected) c.dataSoft else c.surface, label = "tab")
-            val ink = if (selected) c.data else c.muted
+            val ink = if (selected) c.data else c.muted // c.data is picked for contrast on dataSoft
             Column(
                 Modifier
                     .weight(1f)

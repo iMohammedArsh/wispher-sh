@@ -30,6 +30,7 @@ import com.wusla.hams.core.Stats
 import com.wusla.hams.ui.AppModel
 import com.wusla.hams.ui.components.Panel
 import com.wusla.hams.ui.components.SectionTitle
+import com.wusla.hams.ui.components.SwitchRow
 import com.wusla.hams.ui.components.ValueRow
 import com.wusla.hams.ui.openKeyboardSettings
 import com.wusla.hams.ui.theme.AppearanceStore
@@ -66,10 +67,17 @@ fun YouIndex(model: AppModel, setArea: (String) -> Unit) {
 
     model.stats?.let { StatsCard(it) }
 
+    // The switch people look for first: words appearing while you speak.
+    Spacer(Modifier.height(12.dp))
+    Panel(padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
+        SwitchRow(
+            "Show words while I speak", "Live words on the talk card and the keyboard. Uses more battery.",
+            s.livePreview, { v -> model.save { edit { put("live_preview", v) } } },
+        )
+    }
+
     SectionTitle("Make it yours")
     Panel(padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
-        ValueRow("Your words", "", { setArea("words") }, "Names, fixes and snippets", icon = R.drawable.ic_book, badge = model.suggestions.size)
-        ValueRow("Styles", if (s.appStyles) "Per app" else "One style", { setArea("styles") }, icon = R.drawable.ic_styles)
         ValueRow("AI polish", if (s.aiProvider == "off") "Off" else provider, { setArea("ai") }, icon = R.drawable.ic_sparkle)
         val look by AppearanceStore.state.collectAsState()
         ValueRow(
