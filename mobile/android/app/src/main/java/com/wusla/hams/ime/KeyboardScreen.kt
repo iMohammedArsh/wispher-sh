@@ -216,6 +216,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                         modifier = Modifier.fillMaxSize(),
                         kind = status.kind,
                         partial = partial,
+                        liveWords = status.preview || status.kind == DictationKind.COMMAND,
                         level = level,
                         paused = paused,
                         locked = status.locked,
@@ -672,6 +673,7 @@ private fun VoicePanel(
     modifier: Modifier,
     kind: DictationKind,
     partial: String,
+    liveWords: Boolean,
     level: Float,
     paused: Boolean,
     locked: Boolean,
@@ -687,8 +689,12 @@ private fun VoicePanel(
         Box(Modifier.fillMaxWidth().height(68.dp)) {
             if (partial.isBlank()) {
                 Text(
-                    if (kind == DictationKind.COMMAND) "Say what to change…" else "Say something…",
-                    style = HamsType.written.copy(fontSize = 21.sp, lineHeight = 28.sp), color = c.faint,
+                    when {
+                        kind == DictationKind.COMMAND -> "Say what to change…"
+                        liveWords -> "Say something…"
+                        else -> "Listening… turn on Live preview in the app (You → Clean-up) to see words as you speak."
+                    },
+                    style = HamsType.written.copy(fontSize = if (liveWords) 21.sp else 16.sp, lineHeight = if (liveWords) 28.sp else 22.sp), color = c.faint,
                 )
             } else {
                 Text(

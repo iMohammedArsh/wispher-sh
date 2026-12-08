@@ -9,6 +9,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.sp
+import com.wusla.hams.ui.components.LevelBars
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -182,7 +187,7 @@ private fun greeting(): String = when (Calendar.getInstance().get(Calendar.HOUR_
     else -> "Hello, night owl"
 }
 
-/** The orb, or the one setup step still missing. */
+/** The talk card: say it right here. Hold the mic; the words appear as you speak. */
 @Composable
 private fun Hero(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, openSettings: (String) -> Unit) {
     val context = LocalContext.current
@@ -193,80 +198,106 @@ private fun Hero(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, openS
     val partial by Hams.partial.collectAsState()
     val tried by TryField.text.collectAsState()
     val ready = setup.micAllowed && setup.speechReady
-    val mood = orbMood(status.phase, ready)
+    val phase = status.phase
+    val listening = ready && phase == Phase.RECORDING
+    val working = ready && (phase == Phase.TRANSCRIBING || phase == Phase.POLISHING || phase == Phase.DELIVERING)
+    val shape = RoundedCornerShape(28.dp)
 
-    Panel(padding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp)) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                Modifier.size(232.dp).holdToTalk(ready) {
-                    if (!setup.micAllowed) requestMic { model.refreshSetup() } else openSettings("model")
-                },
-                contentAlignment = Alignment.Center,
-            ) { Orb(mood, level, diameter = 232.dp) }
-
-            AnimatedContent(Triple(status.phase, ready, status.locked), transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "hint") { (phase, ok, locked) ->
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.heightIn(min = 64.dp)) {
-                    val (title, line) = when {
-                        !setup.micAllowed -> "Let Hams hear you" to "Tap the orb to allow the microphone."
-                        !setup.speechReady -> "One step left" to "Tap the orb to set up speech."
-                        phase == Phase.RECORDING -> (if (locked) "Listening · tap to finish" else "Listening…") to "Let go when you're done."
-                        phase == Phase.TRANSCRIBING || phase == Phase.POLISHING || phase == Phase.DELIVERING -> "Writing it down…" to " "
-                        else -> "Hold to talk" to "Try it right here. Say anything, then let go."
-                    }
-                    Text(title, style = HamsType.heading, color = c.text, textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(4.dp))
-                    Text(line, style = HamsType.body, color = c.muted, textAlign = TextAlign.Center)
-                    if (ok && phase == Phase.RECORDING && partial.isNotBlank()) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(partial, style = HamsType.body, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.fillMaxWidth().clip(shape).background(c.primary).padding(20.dp).heightIn(min = 212.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    when {
+                        listening -> if (status.locked) "LISTENING · TAP TO FINISH" else "LISTENING"
+                        working -> "WRITING IT DOWN"
+                        else -> "TRY IT HERE"
+                    },
+                    style = HamsType.small.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp),
+                    color = c.primaryInk.copy(alpha = 0.85f),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            val line = when {
+                !setup.micAllowed -> "Tap the mic to let Hams hear you."
+                !setup.speechReady -> "One step left. Tap the mic to set up speech."
+                listening && partial.isNotBlank() -> partial
+                listening -> "Go on, I'm listening."
+                working -> "Just a moment…"
+                else -> "Hold the mic, say it, let go."
+            }
+            AnimatedContent(line, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "line") { text ->
+                Text(
+                    text,
+                    style = HamsType.title.copy(fontSize = if (text.length > 60) 20.sp else 30.sp, lineHeight = if (text.length > 60) 27.sp else 36.sp),
+                    color = c.primaryInk, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Box(Modifier.weight(1f).height(40.dp), contentAlignment = Alignment.CenterStart) {
+                    LevelBars(level, listening, c.primaryInk, Modifier.fillMaxWidth(0.8f).height(40.dp))
+                }
+                Box(
+                    Modifier.size(96.dp).holdToTalk(ready) {
+                        if (!setup.micAllowed) requestMic { model.refreshSetup() } else openSettings("model")
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val ring by animateFloatAsState(if (listening) 14f + level.coerceIn(0f, 1f) * 10f else 8f, label = "ring")
+                    Box(Modifier.size(76.dp + (ring - 8f).dp).clip(CircleShape).background(c.voice.copy(alpha = 0.28f)), contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier.size(76.dp).clip(CircleShape).background(if (ready) c.voice else c.voice.copy(alpha = 0.45f)),
+                            contentAlignment = Alignment.Center,
+                        ) { HamsIcon(R.drawable.ic_mic, tint = c.voiceInk, size = 32.dp) }
                     }
                 }
-            }
-
-            AnimatedVisibility(tried.isNotBlank(), enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                Column(Modifier.padding(top = 16.dp).fillMaxWidth()) {
-                    Panel(color = c.dataSoft, padding = PaddingValues(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Just now", style = HamsType.small, color = c.data, modifier = Modifier.weight(1f))
-                            Text(
-                                "Clear", style = HamsType.label, color = c.data,
-                                modifier = Modifier.bounceClick { TryField.clear() }.padding(4.dp),
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Text(tried.trim(), style = HamsType.written, color = c.text, modifier = Modifier.animateContentSize())
-                    }
-                }
-            }
-
-            if (ready && (!setup.keyboardEnabled || !setup.keyboardSelected)) {
-                Spacer(Modifier.height(16.dp))
-                KeyboardNudge(setup.keyboardEnabled, { openKeyboardSettings(context) }, { showKeyboardPicker(context) })
             }
         }
+
+        AnimatedVisibility(tried.isNotBlank(), enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            Panel(color = c.dataSoft, padding = PaddingValues(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Just now", style = HamsType.small, color = c.data, modifier = Modifier.weight(1f))
+                    Text("Clear", style = HamsType.label, color = c.data, modifier = Modifier.bounceClick { TryField.clear() }.padding(4.dp))
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(tried.trim(), style = HamsType.written, color = c.text, modifier = Modifier.animateContentSize())
+            }
+        }
+
+        // One quiet line about the keyboard, as a row with its own state.
+        if (ready) KeyboardRow(setup.keyboardEnabled, setup.keyboardSelected, { openKeyboardSettings(context) }, { showKeyboardPicker(context) })
     }
 }
 
+/** Is the Hams keyboard on, and is it the one in use? One line, one action. */
 @Composable
-private fun KeyboardNudge(enabled: Boolean, turnOn: () -> Unit, pick: () -> Unit) {
+private fun KeyboardRow(enabled: Boolean, selected: Boolean, turnOn: () -> Unit, pick: () -> Unit) {
     val c = Tokens.colors
+    val shape = RoundedCornerShape(20.dp)
     Row(
-        Modifier.fillMaxWidth().padding(top = 4.dp),
+        Modifier.fillMaxWidth().height(52.dp).clip(shape).background(c.surface).border(1.dp, c.border, shape).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(40.dp).clip(CircleShape), contentAlignment = Alignment.Center) {
-            HamsIcon(R.drawable.ic_keyboard, tint = c.muted)
-        }
+        Box(Modifier.size(8.dp).clip(CircleShape).background(if (enabled && selected) c.mint else c.control))
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Use it in every app", style = HamsType.bodyStrong, color = c.text)
+        Text(
+            when {
+                !enabled -> "Hams keyboard is off"
+                !selected -> "Hams keyboard is on, not in use"
+                else -> "Hams keyboard is on"
+            },
+            style = HamsType.bodyStrong, color = c.text, modifier = Modifier.weight(1f),
+        )
+        if (!(enabled && selected)) {
             Text(
-                if (enabled) "Switch to the Hams keyboard while typing." else "Turn on the Hams keyboard.",
-                style = HamsType.small, color = c.muted,
+                if (enabled) "Switch" else "Turn on", style = HamsType.bodyStrong, color = c.data,
+                modifier = Modifier.bounceClick { if (enabled) pick() else turnOn() }.padding(horizontal = 4.dp, vertical = 8.dp),
             )
         }
-        Spacer(Modifier.width(8.dp))
-        if (enabled) QuietButton("Switch", pick) else PrimaryButton("Turn on", turnOn)
     }
 }
 
@@ -283,7 +314,7 @@ fun orbMood(phase: Phase, ready: Boolean): OrbMood = when {
 @Composable
 fun DictationCard(model: AppModel, item: HistoryItem, open: Boolean, onToggle: () -> Unit) {
     val c = Tokens.colors
-    Panel(modifier = Modifier.bounceClick(onClick = onToggle).animateContentSize(), padding = PaddingValues(18.dp)) {
+    Panel(modifier = Modifier.bounceClick(onClick = onToggle).animateContentSize().border(1.dp, c.border, RoundedCornerShape(24.dp)), padding = PaddingValues(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(c.voice))
             Spacer(Modifier.width(8.dp))

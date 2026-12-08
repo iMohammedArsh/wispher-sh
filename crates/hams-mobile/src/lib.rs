@@ -412,8 +412,10 @@ fn phone_defaults(mut settings: Settings) -> Settings {
     }
     // Paste/clipboard modes don't apply: the keyboard inserts directly.
     settings.delivery = DeliveryMode::Paste;
-    // Not until pieces have been timed on a real phone: more passes, more battery.
-    settings.pause_pieces = Some(false);
+    // Automatic: the words show while you speak when a Hams speech server does the
+    // transcribing (the server does the work, so the phone's battery doesn't pay), and
+    // not for the phone's own engine, where every extra piece is another pass.
+    settings.pause_pieces = None;
     settings
 }
 
@@ -1091,6 +1093,9 @@ impl HamsEngine {
         if first_run {
             // The shared default is the Mac's; a phone starts on its own smaller model.
             adjusted.model = models::MOBILE_DEFAULT.into();
+            // Words appear while you speak from the first dictation; it can be turned
+            // off in You -> Clean-up if the battery matters more.
+            adjusted.live_preview = true;
         }
         if adjusted != current {
             settings.save(adjusted)?;

@@ -25,6 +25,7 @@ import com.wusla.hams.R
 import com.wusla.hams.ui.components.HamsIcon
 import com.wusla.hams.ui.components.bounceClick
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,7 +61,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -81,7 +86,11 @@ import com.wusla.hams.ui.theme.HamsType
 import com.wusla.hams.ui.theme.Tokens
 import kotlinx.coroutines.delay
 
-enum class Tab(val label: String, val icon: Int) { Home("Home", R.drawable.ic_home), You("You", R.drawable.ic_person) }
+enum class Tab(val label: String, val icon: Int) {
+    Home("Home", R.drawable.ic_home),
+    Words("Words", R.drawable.ic_book),
+    You("You", R.drawable.ic_person),
+}
 
 @Composable
 fun AppRoot(section: String?, onSectionHandled: () -> Unit, requestMic: ((Boolean) -> Unit) -> Unit) {
@@ -147,11 +156,12 @@ fun AppRoot(section: String?, onSectionHandled: () -> Unit, requestMic: ((Boolea
                         label = "screen",
                     ) { (current, area) ->
                         when (current) {
-                            Tab.Home -> HomeScreen(model, requestMic) { a -> tab = Tab.You; settingsArea = a }
-                            Tab.You -> if (area == "words") {
-                                WordsScreen(model) { settingsArea = null }
-                            } else {
-                                SettingsScreen(model, area, requestMic) { settingsArea = it }
+                            Tab.Home -> HomeScreen(model, requestMic) { a ->
+                                if (a == "words") tab = Tab.Words else { tab = Tab.You; settingsArea = a }
+                            }
+                            Tab.Words -> WordsScreen(model) { tab = Tab.Home }
+                            Tab.You -> SettingsScreen(model, area, requestMic) { next ->
+                                if (next == "words") tab = Tab.Words else settingsArea = next
                             }
                         }
                     }
@@ -193,43 +203,50 @@ private fun DownloadDialog(model: AppModel) {
     }
 }
 
-/** A floating forest pill with the two places in the app. */
+/**
+ * A floating bar with the places in the app: a light surface with a thin border, and the
+ * current place in the soft "written" green. Each tab shows its icon over its name.
+ */
 @Composable
 private fun TabBar(current: Tab, pendingSuggestions: Int, modifier: Modifier, onSelect: (Tab) -> Unit) {
     val c = Tokens.colors
-    // Forest on paper by day; a lifted night-green by night.
-    val bar = if (c.dark) c.active else c.primary
-    val ink = if (c.dark) c.text else c.primaryInk
+    val shape = RoundedCornerShape(32.dp)
     Row(
         modifier
             .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 20.dp)
             .padding(bottom = 14.dp)
-            .shadow(16.dp, RoundedCornerShape(50), ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f))
-            .clip(RoundedCornerShape(50))
-            .background(bar)
+            .fillMaxWidth()
+            .shadow(14.dp, shape, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.18f))
+            .clip(shape)
+            .background(c.surface)
+            .border(1.dp, c.border, shape)
             .padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Tab.entries.forEach { tab ->
             val selected = tab == current
-            val fill by animateColorAsState(if (selected) ink.copy(alpha = 0.16f) else bar, label = "tab")
-            Row(
+            val fill by animateColorAsState(if (selected) c.dataSoft else c.surface, label = "tab")
+            val ink = if (selected) c.data else c.muted
+            Column(
                 Modifier
-                    .clip(RoundedCornerShape(50))
+                    .weight(1f)
+                    .height(52.dp)
+                    .clip(RoundedCornerShape(26.dp))
                     .background(fill)
-                    .bounceClick { onSelect(tab) }
-                    .padding(horizontal = 22.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .semantics { contentDescription = tab.label + if (selected) ", selected" else "" }
+                    .bounceClick { onSelect(tab) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) {
                 Box {
-                    HamsIcon(tab.icon, tint = if (selected) ink else ink.copy(alpha = 0.6f), size = 22.dp)
-                    if (tab == Tab.You && pendingSuggestions > 0) {
+                    HamsIcon(tab.icon, tint = ink, size = 22.dp)
+                    if (tab == Tab.Words && pendingSuggestions > 0) {
                         Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(CircleShape).background(c.voice))
                     }
                 }
-                Spacer(Modifier.width(8.dp))
-                Text(tab.label, style = HamsType.bodyStrong, color = if (selected) ink else ink.copy(alpha = 0.6f))
+                Text(tab.label, style = HamsType.small.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold), color = ink)
             }
         }
     }

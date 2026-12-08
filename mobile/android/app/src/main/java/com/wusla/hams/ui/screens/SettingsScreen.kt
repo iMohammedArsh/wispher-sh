@@ -160,7 +160,7 @@ private fun CleanUpArea(model: AppModel) {
         Rule()
         SwitchRow("Voice commands", "\"new line\", \"new paragraph\", \"scratch that\", \"fire emoji\" → 🔥", s.voiceCommands, { v -> model.save { edit { put("voice_commands", v) } } })
         Rule()
-        SwitchRow("Live preview", "Show words while you speak (uses more battery)", s.livePreview, { v -> model.save { edit { put("live_preview", v) } } })
+        SwitchRow("Live preview", "See your words appear while you speak. Uses more battery; off if you prefer.", s.livePreview, { v -> model.save { edit { put("live_preview", v) } } })
         Rule()
         SwitchRow("Double-tap for hands-free", "Tap the mic twice to keep recording without holding", s.doubleTapLock, { v -> model.save { edit { put("double_tap_lock", v) } } })
         Rule()
