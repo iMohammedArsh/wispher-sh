@@ -409,6 +409,9 @@ fn transcriber() -> Arc<dyn Transcriber> {
 
 /// Settings that make sense on a phone, applied once on first run (and whenever
 /// a desktop-only value turns up).
+/// Set once the phone has been given live words by default (see `HamsEngine::new`).
+const LIVE_WORDS_DEFAULT_KEY: &str = "phone_live_words_default";
+
 fn phone_defaults(mut settings: Settings) -> Settings {
     if !models::info(&settings.model).is_some_and(|m| m.mobile) {
         settings.model = models::MOBILE_DEFAULT.into();
@@ -1147,6 +1150,12 @@ impl HamsEngine {
             // off in You -> Clean-up if the battery matters more.
             adjusted.live_preview = true;
         }
+        // Phones that were set up before words-while-you-speak became the default get it
+        // once, too. Asked once only (the marker), so turning it off later sticks.
+        if !first_run && store.get_json::<bool>(LIVE_WORDS_DEFAULT_KEY).ok().flatten().is_none() {
+            adjusted.live_preview = true;
+        }
+        let _ = store.set_json(LIVE_WORDS_DEFAULT_KEY, &true);
         if adjusted != current {
             settings.save(adjusted)?;
         }

@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -208,8 +207,10 @@ private fun Hero(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, openS
         }
     }
     val clock = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
-    // Taller while you speak, so the words have room.
-    val cardHeight by animateDpAsState(if (listening) 340.dp else 236.dp, label = "card")
+    // Always the same height, so the mic never moves under the finger: the first tap of a
+    // double tap starts recording, and the second must still land on the mic (it used to
+    // slide down as the card grew, so hands-free never started).
+    val cardHeight = 300.dp
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(
