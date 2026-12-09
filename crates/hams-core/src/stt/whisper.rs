@@ -183,6 +183,22 @@ fn installed_small() -> Option<&'static str> {
     ["small", models::DESKTOP_DEFAULT].into_iter().find(|id| models::is_installed(id))
 }
 
+/// The language a preview pass writes in when nothing is fixed: `recent`, else the
+/// first of the user's languages, else English.
+fn pick_preview_language(recent: Option<String>, languages: &[String]) -> String {
+    recent
+        .or_else(|| languages.iter().find(|l| !is_auto(l)).cloned())
+        .unwrap_or_else(|| "en".into())
+}
+
+/// Languages stock Whisper can't write at all, so decoding them without their pack only
+/// produces text that looks like an answer (measured: about 100% of characters wrong).
+const NEEDS_A_PACK: &[&str] = &["ml"];
+
+fn needs_a_pack(language: &str, have_pack: bool) -> bool {
+    NEEDS_A_PACK.contains(&language) && !have_pack
+}
+
 /// Segments Whisper thinks are probably not speech are dropped above this
 /// probability.
 const NO_SPEECH_LIMIT: f32 = 0.8;
@@ -291,7 +307,9 @@ fn decode(
     // turned quiet or accented audio into a minute of waiting.
     params.set_temperature_inc(0.0);
     params.set_max_tokens(max_tokens_for(samples.len(), language));
-    params.set_audio_ctx(audio_ctx_for(samples.len(), SHORT_AUDIO_CTX));
+    // A preview is only shown, never pasted, so it may encode just the audio there is
+    // (1 s of speech then costs a fraction of a full 30 s window).
+    params.set_audio_ctx(audio_ctx_for(samples.len(), SHORT_AUDIO_CTX || request.preview));
     params.set_language(Some(language));
     let prompt = vocabulary_prompt(&request.vocabulary);
     if !prompt.is_empty() {
@@ -387,6 +405,18 @@ impl WhisperEngine {
         pick.code
     }
 
+    /// A guess for a preview pass that must not run detection: the language last heard
+    /// for sure, else the main language the user speaks, else English.
+    fn preview_language(&self, request: &SttRequest) -> String {
+        let recent = self
+            .recent
+            .lock()
+            .as_ref()
+            .filter(|(_, at)| at.elapsed() < RECENT_LANGUAGE_TTL)
+            .map(|(code, _)| code.clone());
+        pick_preview_language(recent, &request.languages)
+    }
+
     /// The language to write in: the fixed one, or what is heard among the languages
     /// the user speaks.
     fn language_for(&self, slot: &mut Vec<Loaded>, samples: &[f32], request: &SttRequest) -> AppResult<String> {
@@ -403,6 +433,11 @@ impl WhisperEngine {
         let model = usable_model(request)?;
         if english_only(&model) {
             return Ok("en".into());
+        }
+        if request.preview {
+            // Detection is a second encoder pass; a preview never pays for it. The
+            // controller detects once (without `preview`) and then pins the language.
+            return Ok(self.preview_language(request));
         }
         let detector = detector_for(&model, installed_small());
         let loaded = self.ensure_loaded(slot, detector)?;
@@ -430,6 +465,12 @@ impl WhisperEngine {
         #[cfg(feature = "conformer")]
         if let Some(text) = self.run_conformer(samples, &language, cancel)? {
             return Ok(text);
+        }
+        // No stock Whisper can write Malayalam: it answers in other scripts, or in Malayalam
+        // letters that are only the sounds. With no pack for it, refuse instead of writing
+        // that. (The server has the pack, and a phone is told to use the server.)
+        if needs_a_pack(&language, models::language_pack(&language).is_some()) {
+            return Err(AppError::Transcription("language needs a model".into()));
         }
         // A language pack knows its language far better than any general model.
         let loaded = match models::language_pack(&language) {
@@ -493,6 +534,30 @@ impl Transcriber for WhisperEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn malayalam_is_refused_without_its_pack_and_nothing_else_is() {
+        assert!(needs_a_pack("ml", false));
+        assert!(!needs_a_pack("ml", true));
+        assert!(!needs_a_pack("en", false));
+        assert!(!needs_a_pack("hi", false));
+    }
+
+    #[test]
+    fn a_preview_never_detects_it_uses_what_is_known() {
+        let two = vec!["ml".to_string(), "en".to_string()];
+        assert_eq!(pick_preview_language(Some("en".into()), &two), "en", "the language last heard for sure wins");
+        assert_eq!(pick_preview_language(None, &two), "ml", "else the main language");
+        assert_eq!(pick_preview_language(None, &["auto".to_string(), "hi".to_string()]), "hi");
+        assert_eq!(pick_preview_language(None, &[]), "en", "else English");
+    }
+
+    #[test]
+    fn a_preview_encodes_only_the_audio_there_is() {
+        // 1 s of speech: 50 frames plus margin, far below the 1500 of a full window.
+        assert!(audio_ctx_for(16_000, true) <= 384);
+        assert_eq!(audio_ctx_for(16_000, false), 0);
+    }
 
     #[test]
     fn english_only_models_are_kept_only_when_english_is_all_that_is_wanted() {
@@ -608,6 +673,69 @@ mod tests {
         println!("{:?} in {:?}", text, started.elapsed());
         let lower = text.to_lowercase();
         assert!(lower.contains("hello") && lower.contains("dictation"), "got {text:?}");
+    }
+
+    /// What a live-preview pass saves: the same growing clip, once as a normal pass and once
+    /// marked `preview` (the encoder looks only at the audio there is, no language
+    /// detection). Prints median times and the text of each, so the speed-up and what it
+    /// costs in words can be read. Same fixture as `real_speech_is_transcribed`:
+    /// `HAMS_TEST_WAV=/tmp/hams.wav HAMS_TEST_MODEL=small-q5_1 cargo test --release a_preview_pass -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn a_preview_pass_is_faster_than_a_normal_one_and_still_readable() {
+        let path = std::env::var("HAMS_TEST_WAV").expect("set HAMS_TEST_WAV");
+        let model = std::env::var("HAMS_TEST_MODEL").unwrap_or_else(|_| "small".into());
+        let (raw, rate) = read_wav(&path);
+        let samples = crate::audio::dsp::prepare(&raw, rate).samples;
+        let engine = WhisperEngine::new();
+        let request = |preview: bool| SttRequest { language: "en".into(), model: model.clone(), preview, ..SttRequest::default() };
+        engine.transcribe(&samples[..16_000], &request(false)).unwrap(); // load the model
+        let median = |preview: bool, clip: &[f32]| {
+            let mut times = Vec::new();
+            let mut text = String::new();
+            for _ in 0..5 {
+                let started = std::time::Instant::now();
+                text = engine.transcribe(clip, &request(preview)).unwrap();
+                times.push(started.elapsed());
+            }
+            times.sort();
+            (times[2], text)
+        };
+        for seconds in [1.25_f32, 2.0, 3.0, 4.0] {
+            let clip = &samples[..((seconds * 16_000.0) as usize).min(samples.len())];
+            let (normal, normal_text) = median(false, clip);
+            let (preview, preview_text) = median(true, clip);
+            println!(
+                "{seconds:.2}s of audio: normal {normal:?} {normal_text:?} | preview {preview:?} {preview_text:?} ({:.1}x faster)",
+                normal.as_secs_f32() / preview.as_secs_f32().max(0.0001)
+            );
+        }
+    }
+
+    /// What stock Whisper writes when it is told to write a language it can't spell, and what
+    /// the script guard says about it. For reproducing "Malayalam comes out as Hindi and ?":
+    /// `HAMS_TEST_WAV=clip.wav HAMS_TEST_LANGS=ml,hi,kn HAMS_TEST_MODEL=small-q5_1 cargo test --release
+    /// stock_whisper_output -- --ignored --nocapture`. Prints lengths and verdicts, and the text
+    /// itself (this is a test of a clip you chose, not a dictation).
+    #[test]
+    #[ignore]
+    fn stock_whisper_output_is_checked_by_the_script_guard() {
+        let path = std::env::var("HAMS_TEST_WAV").expect("set HAMS_TEST_WAV");
+        let model = std::env::var("HAMS_TEST_MODEL").unwrap_or_else(|_| "small".into());
+        let langs = std::env::var("HAMS_TEST_LANGS").unwrap_or_else(|_| "ml".into());
+        let (raw, rate) = read_wav(&path);
+        let samples = crate::audio::dsp::prepare(&raw, rate).samples;
+        let engine = WhisperEngine::new();
+        for language in langs.split(',') {
+            let request = SttRequest { language: language.into(), model: model.clone(), ..SttRequest::default() };
+            let text = engine.transcribe(&samples, &request).unwrap_or_else(|e| format!("<error: {e}>"));
+            println!(
+                "forced {language}: {text:?} | {} chars, broken marks: {}, wrong script: {}",
+                text.chars().count(),
+                text.contains('\u{FFFD}'),
+                crate::stt::script::wrong_script(&text, &request)
+            );
+        }
     }
 
     /// A transcription that is cancelled stops within a step or two instead of

@@ -80,6 +80,10 @@ fun SettingsScreen(model: AppModel, area: String?, requestMic: ((Boolean) -> Uni
                     "setup" -> {
                         ScreenTitle("Setup check", "Everything Hams needs to type for you. Tap a row that isn't done to fix it.")
                         SetupChecklist(model, requestMic, openArea = { setArea(it) })
+                        SectionTitle("Speech check")
+                        Muted("Is the speech model here, is your server awake, and can it write Malayalam?")
+                        Spacer(Modifier.height(8.dp))
+                        SpeechCheckCard()
                         if (model.rulesVersion > 0) {
                             Muted("Writing rules ${model.rulesVersion}. Hams fetches newer emoji names and voice commands by itself.")
                         }

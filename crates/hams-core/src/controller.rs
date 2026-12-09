@@ -35,7 +35,9 @@ const TAP: Duration = Duration::from_millis(220);
 /// How long to wait for the second tap of a double-tap.
 const DOUBLE_TAP_WINDOW: Duration = Duration::from_millis(350);
 /// Live preview: how often the recent audio is re-transcribed, and how much of it.
-const PREVIEW_EVERY: Duration = Duration::from_millis(1_000);
+/// The first pass comes sooner, so the first words show within a second of speaking.
+const PREVIEW_FIRST: Duration = Duration::from_millis(400);
+const PREVIEW_EVERY: Duration = Duration::from_millis(500);
 pub const PREVIEW_WINDOW_SECONDS: u32 = 20;
 /// Long recordings (voice notes and dictations): transcribe about this much audio
 /// at a time while the user is still talking, so only the last piece is left to
@@ -56,6 +58,10 @@ const SAME_VOICE_DB: f32 = 12.0;
 const PREVIEW_LANGUAGE_MIN_SAMPLES: usize = 3 * 16_000;
 /// Shorter notes aren't worth an AI summary.
 const NOTE_SUMMARY_MIN_WORDS: i64 = 30;
+/// A dictation whose speech-to-text failed is kept (memory only) this long for "Try again",
+/// and only if it is no longer than this: a minute of audio is a few MB, an hour is not.
+const RETRY_KEEP: Duration = Duration::from_secs(10 * 60);
+const RETAIN_MAX_SECONDS: f32 = 60.0;
 /// Learning from fields: wait for the paste to land, then re-read the field
 /// every few seconds until the text has settled after an edit (or give up).
 const FIELD_SETTLE: Duration = Duration::from_millis(700);
@@ -187,6 +193,8 @@ pub struct Status {
     pub meeting: bool,
     /// The computer's audio is being recorded along with the mic.
     pub system_audio: bool,
+    /// The recording is still here and "Try again" would send it once more (on an error).
+    pub can_retry: bool,
 }
 
 // ---- inputs ----------------------------------------------------------------------
@@ -205,6 +213,28 @@ pub enum Input {
     PasteLast,
     TapExpired(u64),
     Finished(u64),
+    /// Send the last dictation that failed in speech-to-text once more.
+    Retry,
+    /// From a finished job: keep this failed dictation for [`Input::Retry`].
+    Retain(Box<Retained>),
+}
+
+/// A dictation whose speech-to-text failed, kept in memory only so "Try again" can send it
+/// again. Never written to disk, never logged; dropped when the next recording starts, on
+/// the next retry, or after [`RETRY_KEEP`].
+#[derive(Clone)]
+pub struct Retained {
+    audio: Arc<RawAudio>,
+    target: Option<AppTarget>,
+    locked: bool,
+    started_at: i64,
+}
+
+impl std::fmt::Debug for Retained {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Not the samples: they are what someone said.
+        write!(f, "Retained({} samples)", self.audio.samples.len())
+    }
 }
 
 /// Cheap, cloneable handle used by everything that talks to the controller.
@@ -223,7 +253,7 @@ impl Controller {
             Err(error) => tracing::error!("Could not recover unfinished notes: {error}"),
         }
         let (tx, rx) = mpsc::unbounded_channel();
-        let actor = Actor { deps, tx: tx.clone(), state: State::Idle, next_session: 1 };
+        let actor = Actor { deps, tx: tx.clone(), state: State::Idle, next_session: 1, retained: None };
         tokio::spawn(actor.run(rx));
         Self { tx }
     }
@@ -293,6 +323,31 @@ struct Chunks {
     previous: Option<Arc<RawAudio>>,
     /// The pieces were cut at pauses (sentences), not at a fixed length (paragraphs).
     by_pause: bool,
+    /// Every piece of a dictation, as recorded and in order, so a failed dictation can be sent
+    /// again as a whole. Memory only; empty for a note.
+    heard: Vec<Arc<RawAudio>>,
+    /// The dictation is too long to keep for a retry.
+    too_long: bool,
+    /// A piece of a dictation couldn't be transcribed: what to tell the user. The dictation
+    /// then fails as a whole instead of pasting the pieces that did work.
+    failure: Option<String>,
+}
+
+impl Chunks {
+    /// Remember a piece's audio for a retry, unless the recording has got too long.
+    fn keep(&mut self, raw: &Arc<RawAudio>) {
+        if self.too_long {
+            return;
+        }
+        let seconds = |a: &RawAudio| a.samples.len() as f32 / a.rate.max(1) as f32;
+        let total: f32 = self.heard.iter().map(|a| seconds(a)).sum::<f32>() + seconds(raw);
+        if total > RETAIN_MAX_SECONDS {
+            self.too_long = true;
+            self.heard.clear();
+        } else {
+            self.heard.push(Arc::clone(raw));
+        }
+    }
 }
 
 /// A paragraph of a note written in pieces is at least this long before a new one starts.
@@ -469,6 +524,8 @@ struct Actor {
     tx: UnboundedSender<Input>,
     state: State,
     next_session: u64,
+    /// The last dictation that failed in speech-to-text, for "Try again" (memory only).
+    retained: Option<(Instant, Retained)>,
 }
 
 impl Actor {
@@ -542,7 +599,48 @@ impl Actor {
                     self.state = State::Idle;
                 }
             }
+            Input::Retain(retained) => self.retained = Some((Instant::now(), *retained)),
+            Input::Retry => self.retry(),
         }
+    }
+
+    /// Send the last failed dictation through speech-to-text once more, if it is still here.
+    fn retry(&mut self) {
+        if !matches!(self.state, State::Idle) {
+            return;
+        }
+        let Some((kept_at, retained)) = self.retained.take() else { return };
+        if kept_at.elapsed() > RETRY_KEEP {
+            return;
+        }
+        let job = Job { kind: Kind::Dictate, locked: retained.locked, target: retained.target.clone(), started_at: retained.started_at, note: None };
+        let session = self.next_session;
+        self.next_session += 1;
+        self.state = State::Processing(session);
+        self.run_job(session, job, None, Some(retained));
+    }
+
+    /// Run a finished recording through the pipeline on its own task, then tell the actor.
+    fn run_job(&self, session: u64, job: Job, chunks: Option<ChunkTask>, retry: Option<Retained>) {
+        let (deps, tx) = (self.deps.clone(), self.tx.clone());
+        tokio::spawn(async move {
+            let mut keep = None;
+            let work = async {
+                match (job.kind, chunks) {
+                    (Kind::Note, Some(chunks)) => process_note(&deps, job, chunks).await,
+                    (_, chunks) => process(&deps, job, chunks, retry, &mut keep).await,
+                }
+            };
+            // A bug while processing must still end the job, or Hams stays "busy" for good.
+            if AssertUnwindSafe(work).catch_unwind().await.is_err() {
+                tracing::error!("Processing a dictation hit a bug and recovered");
+                deps.ui.status(&Status { phase: Phase::Error, message: Some(RECOVERED.into()), ..Status::default() });
+            }
+            if let Some(retained) = keep {
+                let _ = tx.send(Input::Retain(Box::new(retained)));
+            }
+            let _ = tx.send(Input::Finished(session));
+        });
     }
 
     async fn toggle_note(&mut self, options: Option<NoteOptions>) {
@@ -648,6 +746,8 @@ impl Actor {
             self.deps.ui.sign_in_needed();
             return;
         }
+        // A new recording replaces the one kept for "Try again".
+        self.retained = None;
         let settings = self.deps.settings.get();
         let desktop = Arc::clone(&self.deps.desktop);
         let recorder = Arc::clone(&self.deps.recorder);
@@ -714,7 +814,7 @@ impl Actor {
         };
         let link = PreviewLink::default();
         let preview_stop = Arc::new(AtomicBool::new(false));
-        let preview = (settings.live_preview && kind == Kind::Dictate)
+        let preview = (settings.live_preview && kind == Kind::Dictate && preview_possible(&self.deps, &settings))
             .then(|| spawn_preview(&self.deps, &settings, &link, &preview_stop));
         let started_at = store::now_ms();
         let draft = note.and_then(|n| n.id).map(|id| (id, started_at));
@@ -782,22 +882,8 @@ impl Actor {
         rec.stop_tasks();
         self.deps.recording.store(false, Ordering::Release);
         self.state = State::Processing(rec.session);
-        let (deps, tx, session) = (self.deps.clone(), self.tx.clone(), rec.session);
         let job = Job { kind: rec.kind, locked: rec.mode == Mode::Locked, target: rec.target, started_at: rec.started_at, note: rec.note };
-        tokio::spawn(async move {
-            let work = async {
-                match (job.kind, chunks) {
-                    (Kind::Note, Some(chunks)) => process_note(&deps, job, chunks).await,
-                    (_, chunks) => process(&deps, job, chunks).await,
-                }
-            };
-            // A bug while processing must still end the job, or Hams stays "busy" for good.
-            if AssertUnwindSafe(work).catch_unwind().await.is_err() {
-                tracing::error!("Processing a dictation hit a bug and recovered");
-                deps.ui.status(&Status { phase: Phase::Error, message: Some(RECOVERED.into()), ..Status::default() });
-            }
-            let _ = tx.send(Input::Finished(session));
-        });
+        self.run_job(rec.session, job, chunks, None);
     }
 
     fn paste_last(&self) {
@@ -852,6 +938,7 @@ fn call_audio_missing(note: Option<NoteRun>) -> bool {
 fn spawn_preview(deps: &Deps, settings: &Settings, link: &PreviewLink, stop: &Arc<AtomicBool>) -> JoinHandle<()> {
     let (recorder, stt, ui) = (Arc::clone(&deps.recorder), Arc::clone(&deps.stt), Arc::clone(&deps.ui));
     let mut request = stt_request(settings, &deps.store.dictionary().unwrap_or_default());
+    request.preview = true;
     let options = text::Options { voice_commands: settings.voice_commands, remove_fillers: settings.remove_fillers };
     let (link, stop) = (link.clone(), Arc::clone(stop));
     let cancel: CancelFn = {
@@ -862,8 +949,12 @@ fn spawn_preview(deps: &Deps, settings: &Settings, link: &PreviewLink, stop: &Ar
         let mut shown = String::new();
         let mut language_locked = false;
         let mut last_pass = Duration::ZERO;
+        let began_recording = Instant::now();
+        let mut first_words = true;
         loop {
-            tokio::time::sleep(PREVIEW_EVERY.max(last_pass)).await;
+            // Until words have shown, look again quickly: the first ones matter most.
+            let every = if first_words { PREVIEW_FIRST } else { PREVIEW_EVERY };
+            tokio::time::sleep(every.max(last_pass)).await;
             if link.chunk_busy.load(Ordering::Acquire) {
                 last_pass = Duration::ZERO;
                 continue;
@@ -874,8 +965,12 @@ fn spawn_preview(deps: &Deps, settings: &Settings, link: &PreviewLink, stop: &Ar
             let heard = tokio::task::spawn_blocking(move || {
                 let captured = recorder.snapshot().filter(|c| c.has_speech)?;
                 pass.quiet = captured.quiet;
-                let language = (lock && captured.samples.len() >= PREVIEW_LANGUAGE_MIN_SAMPLES)
-                    .then(|| stt.resolve_language(&captured.samples, &pass));
+                // Detection is the one place a preview must not be marked as one: a
+                // preview pass would only guess, and the guess would get pinned.
+                let language = (lock && captured.samples.len() >= PREVIEW_LANGUAGE_MIN_SAMPLES).then(|| {
+                    let detect = SttRequest { preview: false, ..pass.clone() };
+                    stt.resolve_language(&captured.samples, &detect)
+                });
                 if let Some(language) = &language {
                     pass.language = language.clone();
                 }
@@ -895,12 +990,23 @@ fn spawn_preview(deps: &Deps, settings: &Settings, link: &PreviewLink, stop: &Ar
                 let earlier = link.done.lock().clone();
                 let text = shown_text(&earlier, &heard, &link.refined.lock(), &options);
                 if text != shown {
+                    if first_words && !text.is_empty() {
+                        first_words = false;
+                        // Timing only, never the words.
+                        tracing::info!("Live words: first after {} ms of recording", began_recording.elapsed().as_millis());
+                    }
                     ui.partial(&text);
                     shown = text;
                 }
             }
         }
     })
+}
+
+/// A live preview can run: the engine can do a pass on this device right now (a server
+/// can't, and a router can only if the device's own model is downloaded).
+fn preview_possible(deps: &Deps, settings: &Settings) -> bool {
+    deps.stt.can_preview(&stt_request(settings, &[]))
 }
 
 /// While recording, take about 30 s of audio at a time (cut at a pause),
@@ -920,7 +1026,7 @@ fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink,
     let (pause_pieces, speech) = (settings.pause_pieces, settings.speech.engine);
     // The live preview shows the finished pieces before its own words, if it can run:
     // it can't with a hosted engine, and then the pieces are all there is to show.
-    let preview_shows = settings.live_preview && speech == SpeechEngine::Local;
+    let preview_shows = settings.live_preview && preview_possible(deps, settings);
     let stt_probe = Arc::clone(&stt);
     let (stop, mut stopped) = tokio::sync::watch::channel(false);
     let chunks = tokio::spawn(async move {
@@ -963,7 +1069,8 @@ fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink,
                 if !captured.has_speech {
                     return Some((None, Ok(String::new()), length, None));
                 }
-                let audio = captured.raw.clone().filter(|_| at_pauses);
+                // Kept for a retry (a dictation) and for the rejoin rule (pieces at pauses).
+                let audio = captured.raw.clone();
                 // The live preview steps aside until this chunk is done.
                 let _busy = BusyGuard::new(&busy);
                 let mut chunk_request = SttRequest { quiet: captured.quiet, raw: captured.raw.clone(), ..chunk_request };
@@ -985,12 +1092,21 @@ fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink,
                 request.language = language.clone();
                 out.language = Some(language);
             }
+            if kind == Kind::Dictate {
+                if let Some(raw) = &audio {
+                    out.keep(raw);
+                }
+            }
+            let audio = audio.filter(|_| at_pauses);
             let text = match heard {
                 Ok(heard) if kind == Kind::Note => text::clean(&heard, &options),
                 Ok(heard) => heard.trim().to_string(),
                 Err(error) => {
                     tracing::warn!("A chunk of the recording couldn't be transcribed: {error}");
                     if kind != Kind::Note {
+                        // Not dropped: a dictation with a missing sentence would be pasted as if
+                        // it were all there. It fails as a whole, and can be tried again.
+                        out.failure.get_or_insert_with(|| error.user_message());
                         continue;
                     }
                     out.lost = true;
@@ -1223,6 +1339,7 @@ fn stt_request(settings: &Settings, dictionary: &[store::DictionaryEntry]) -> St
         // Set per recording, from `Captured::quiet`.
         quiet: false,
         raw: None,
+        preview: false,
     }
 }
 
@@ -1281,7 +1398,35 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send + '
     tokio::task::spawn_blocking(f).await.map_err(|e| AppError::Other(e.to_string()))?
 }
 
-async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>) {
+/// The whole dictation as one recording, for a retry: its pieces and the last bit, as long as
+/// it is short enough and was recorded at one rate. `None` means it can't be kept.
+fn whole_recording(heard: &[Arc<RawAudio>], tail: Option<&Arc<RawAudio>>, too_long: bool) -> Option<Arc<RawAudio>> {
+    if too_long {
+        return None;
+    }
+    let parts: Vec<&Arc<RawAudio>> = heard.iter().chain(tail).collect();
+    let first = parts.first()?;
+    if parts.len() == 1 {
+        return Some(Arc::clone(first));
+    }
+    if parts.iter().any(|p| p.rate != first.rate) {
+        return None;
+    }
+    let samples = parts.iter().flat_map(|p| p.samples.iter().copied()).collect();
+    Some(Arc::new(RawAudio { samples, rate: first.rate }))
+}
+
+/// A recording as speech-to-text wants it, with the untouched audio kept for a hosted engine.
+fn captured_from(raw: Arc<RawAudio>) -> Captured {
+    let mut captured = dsp::prepare(&raw.samples, raw.rate);
+    captured.raw = Some(raw);
+    captured
+}
+
+/// `retry` is a recording kept from a failure: it is sent again as one piece, with nothing
+/// read from the recorder. On a speech-to-text failure `keep` gets the recording (if it is
+/// short enough), so "Try again" has something to send.
+async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>, retry: Option<Retained>, keep: &mut Option<Retained>) {
     let released = Instant::now();
     let status = |phase: Phase| Status {
         phase,
@@ -1295,6 +1440,13 @@ async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>) {
         tracing::warn!("Dictation failed: {error}");
         deps.ui.status(&Status { message: Some(error.user_message()), ..status(Phase::Error) });
     };
+    // A speech-to-text failure fails the whole dictation (never a pasted part of it) and keeps
+    // the recording in memory, so "Try again" can send it once more.
+    let give_up = |message: String, whole: Option<Arc<RawAudio>>, keep: &mut Option<Retained>| {
+        let can_retry = whole.is_some();
+        *keep = whole.map(|audio| Retained { audio, target: job.target.clone(), locked: job.locked, started_at: job.started_at });
+        deps.ui.status(&Status { message: Some(message), can_retry, ..status(Phase::Error) });
+    };
 
     deps.ui.status(&status(Phase::Transcribing));
     // A long dictation was already transcribed piece by piece while the user
@@ -1305,13 +1457,16 @@ async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>) {
         task.chunks
     });
     let recorder = Arc::clone(&deps.recorder);
-    let stopped = blocking(move || recorder.stop()).await;
-    let (mut pieces, language, previous) = match chunks {
+    let stopped = match &retry {
+        Some(again) => Ok(captured_from(Arc::clone(&again.audio))),
+        None => blocking(move || recorder.stop()).await,
+    };
+    let (mut pieces, language, previous, heard, too_long, failure) = match chunks {
         Some(task) => {
-            let Chunks { texts, language, previous, .. } = task.await.unwrap_or_default();
-            (texts, language, previous)
+            let Chunks { texts, language, previous, heard, too_long, failure, .. } = task.await.unwrap_or_default();
+            (texts, language, previous, heard, too_long, failure)
         }
-        None => (Vec::new(), None, None),
+        None => (Vec::new(), None, None, Vec::new(), false, None),
     };
     let earlier = pieces.len();
     let mut captured = match stopped {
@@ -1324,6 +1479,10 @@ async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>) {
         captured.has_speech,
         captured.quiet
     );
+    // A piece failed while recording and nothing was said after it: nothing more to try.
+    if let (Some(message), false) = (&failure, captured.has_speech) {
+        return give_up(message.clone(), whole_recording(&heard, captured.raw.as_ref(), too_long), keep);
+    }
     // The device's own speech check is what loses quiet voices. A Hams server looks at the
     // untouched recording with the better check, so give it anything with real signal.
     if !captured.has_speech && pieces.is_empty() {
@@ -1376,9 +1535,15 @@ async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>) {
                     }
                 }
             }
-            Err(error) if pieces.is_empty() => return fail(error),
-            Err(error) => tracing::warn!("The end of a dictation couldn't be transcribed: {error}"),
+            Err(error) => {
+                tracing::warn!("The end of a dictation couldn't be transcribed: {error}");
+                return give_up(error.user_message(), whole_recording(&heard, captured.raw.as_ref(), too_long), keep);
+            }
         }
+    }
+    // A piece before this one failed: pasting the rest would hide a missing sentence.
+    if let Some(message) = failure {
+        return give_up(message, whole_recording(&heard, captured.raw.as_ref(), too_long), keep);
     }
     let mut raw = pieces.join(" ");
     if stt::looks_invented(&raw, quiet) {
@@ -1635,6 +1800,10 @@ mod tests {
         preview_cancelled: AtomicBool,
         /// Behaves like a Hams server: it looks for speech itself.
         judges: AtomicBool,
+        /// Like a server alone: a live-preview pass can't run.
+        no_preview: AtomicBool,
+        /// Whether each transcription was a live-preview pass.
+        previews: Mutex<Vec<bool>>,
         /// The first transcription takes until this is set (a slow piece).
         slow_until: Mutex<Option<Arc<AtomicBool>>>,
         /// A slow transcription has started.
@@ -1646,7 +1815,11 @@ mod tests {
         fn judges_speech(&self) -> bool {
             self.judges.load(Ordering::SeqCst)
         }
+        fn can_preview(&self, _: &SttRequest) -> bool {
+            !self.no_preview.load(Ordering::SeqCst)
+        }
         fn transcribe(&self, _: &[f32], request: &SttRequest) -> AppResult<String> {
+            self.previews.lock().push(request.preview);
             self.languages.lock().push(request.language.clone());
             self.quiet.lock().push(request.quiet);
             let wait = self.slow_until.lock().take();
@@ -1937,7 +2110,7 @@ mod tests {
         h.settings.save(Settings { live_preview: true, ..Settings::default() }).unwrap();
         h.stt.hang_preview.store(true, Ordering::SeqCst);
         h.press();
-        tokio::time::sleep(Duration::from_millis(999)).await;
+        tokio::time::sleep(Duration::from_millis(399)).await;
         tokio::time::advance(Duration::from_millis(5)).await; // the first preview pass starts and gets stuck in the engine
         until("the preview pass to start", || h.stt.preview_entered.load(Ordering::SeqCst)).await;
         assert!(h.delivered().is_empty());
@@ -2108,16 +2281,50 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_hosted_engine_cannot_preview_so_the_pieces_are_shown_even_with_live_preview_on() {
+    async fn a_hosted_engine_that_cannot_preview_shows_the_pieces_even_with_live_preview_on() {
         let h = hosted(true, None);
+        h.stt.no_preview.store(true, Ordering::SeqCst);
         let mut settings = h.settings.get();
         settings.live_preview = true;
         h.settings.save(settings).unwrap();
         h.press();
         tokio::time::sleep(Duration::from_millis(900)).await;
         assert_eq!(*h.ui.partials.lock(), vec!["Hello there".to_string()]);
+        assert!(h.ui.statuses.lock().iter().all(|s| !s.preview), "no live words are promised");
         h.release();
         settle().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_hosted_engine_with_the_phone_model_shows_live_words_and_the_servers_sentences() {
+        // The server writes the final text in pieces; this device's model shows the words
+        // of the sentence still being said.
+        let h = hosted(true, None);
+        let mut settings = h.settings.get();
+        settings.live_preview = true;
+        h.settings.save(settings).unwrap();
+        *h.stt.preview.lock() = Some("and call ben".into());
+        heard(&h, &["Send the report to Anna."]);
+        h.press();
+        tokio::time::sleep(Duration::from_millis(1_500)).await;
+        let partials = h.ui.partials.lock().clone();
+        assert!(h.ui.statuses.lock().iter().any(|s| s.phase == Phase::Recording && s.preview), "live words are promised");
+        assert_eq!(partials.last().map(String::as_str), Some("Send the report to Anna. and call ben"), "{partials:?}");
+        h.release();
+        settle().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn live_words_show_within_a_second_of_starting_to_speak() {
+        let h = harness("hello there", None);
+        h.settings.save(Settings { live_preview: true, ..Settings::default() }).unwrap();
+        h.press();
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        assert_eq!(*h.ui.partials.lock(), vec!["Hello there".to_string()], "the first pass comes at 400 ms, not a second in");
+        assert!(h.stt.previews.lock().iter().any(|p| *p), "the pass is marked as a preview, so a local engine may take its shortcuts");
+        h.release();
+        settle().await;
+        assert!(!h.stt.previews.lock().last().copied().unwrap_or(false), "the final pass is not a preview");
     }
 
     #[tokio::test(start_paused = true)]
@@ -2155,9 +2362,14 @@ mod tests {
         assert_eq!(h.stt.detections.lock().len(), 2, "detected once");
     }
 
+    fn last_error(h: &Harness) -> Option<Status> {
+        h.ui.statuses.lock().iter().rev().find(|s| s.phase == Phase::Error).cloned()
+    }
+
     #[tokio::test(start_paused = true)]
-    async fn a_failing_piece_does_not_lose_the_others() {
+    async fn a_failing_piece_fails_the_dictation_instead_of_pasting_a_text_with_a_hole() {
         let h = in_pieces("unused");
+        *h.recorder.tail_level.lock() = Some(0.3);
         *h.recorder.pauses.lock() = 2;
         let failed = || Err(AppError::Transcription("boom".into()));
         *h.stt.queue.lock() = [Ok("Meet me at noon.".to_string()), failed(), failed(), Ok("Bring the keys.".to_string())].into();
@@ -2165,7 +2377,85 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(900)).await;
         h.release();
         settle().await;
+        assert!(h.delivered().is_empty(), "nothing partial is pasted");
+        let error = last_error(&h).expect("the failure is reported");
+        assert!(error.can_retry, "the recording was kept for another try");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn try_again_sends_the_kept_recording_and_pastes_the_whole_text() {
+        let h = in_pieces("unused");
+        *h.recorder.tail_level.lock() = Some(0.3);
+        *h.recorder.pauses.lock() = 2;
+        let failed = || Err(AppError::Transcription("boom".into()));
+        *h.stt.queue.lock() = [Ok("Meet me at noon.".to_string()), failed(), failed(), Ok("Bring the keys.".to_string())].into();
+        h.press();
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        h.release();
+        settle().await;
+        assert!(h.delivered().is_empty());
+        let starts = *h.recorder.starts.lock();
+
+        *h.stt.queue.lock() = [Ok("Meet me at noon. Bring the keys.".to_string())].into();
+        h.send(Input::Retry);
+        settle().await;
         assert_eq!(h.delivered(), vec!["Meet me at noon. Bring the keys.".to_string()]);
+        assert_eq!(*h.recorder.starts.lock(), starts, "the mic is not opened again");
+        assert_eq!(h.phases().last(), Some(&Phase::Done));
+        // It is used up: a second Try again does nothing.
+        h.send(Input::Retry);
+        settle().await;
+        assert_eq!(h.delivered().len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_new_recording_drops_the_one_kept_for_try_again() {
+        let h = harness("unused", None);
+        *h.recorder.tail_level.lock() = Some(0.3);
+        *h.stt.queue.lock() = [Err(AppError::Transcription("boom".into()))].into();
+        h.press();
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        h.release();
+        settle().await;
+        assert!(last_error(&h).is_some_and(|e| e.can_retry));
+        // Say something else (it works), then Try again must find nothing to send.
+        *h.stt.queue.lock() = [Ok("Something new.".to_string())].into();
+        h.press();
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        h.release();
+        settle().await;
+        assert_eq!(h.delivered(), vec!["Something new.".to_string()]);
+        h.send(Input::Retry);
+        settle().await;
+        assert_eq!(h.delivered().len(), 1, "the old recording is gone");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_recording_too_long_to_keep_is_still_reported_but_not_retried() {
+        let h = harness("unused", None);
+        *h.stt.queue.lock() = [Err(AppError::Transcription("boom".into()))].into();
+        // No untouched audio at all (like a recorder that can't hand it over): nothing to keep.
+        h.press();
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        h.release();
+        settle().await;
+        let error = last_error(&h).expect("reported");
+        assert!(!error.can_retry);
+    }
+
+    #[test]
+    fn a_dictation_is_kept_whole_only_when_it_is_short_and_at_one_rate() {
+        let audio = |seconds: usize, rate: u32| Arc::new(RawAudio { samples: vec![0.1; seconds * rate as usize], rate });
+        let kept = whole_recording(&[audio(10, 16_000), audio(10, 16_000)], Some(&audio(5, 16_000)), false).unwrap();
+        assert_eq!(kept.samples.len(), 25 * 16_000);
+        assert!(whole_recording(&[audio(10, 16_000)], Some(&audio(5, 48_000)), false).is_none(), "rates differ");
+        assert!(whole_recording(&[audio(10, 16_000)], None, true).is_none(), "too long");
+        assert!(whole_recording(&[], None, false).is_none(), "nothing to keep");
+        let mut chunks = Chunks::default();
+        for _ in 0..7 {
+            chunks.keep(&audio(10, 16_000));
+        }
+        assert!(chunks.too_long && chunks.heard.is_empty(), "past a minute nothing is kept");
     }
 
     #[tokio::test(start_paused = true)]
@@ -2251,16 +2541,17 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_failing_last_piece_still_delivers_what_was_already_heard() {
+    async fn a_failing_last_piece_fails_the_dictation_and_keeps_it_for_a_retry() {
         let h = harness("unused", None);
+        *h.recorder.tail_level.lock() = Some(0.3);
         *h.recorder.chunks.lock() = 1;
         *h.stt.queue.lock() = [Ok("Meet me at noon.".to_string()), Err(AppError::Transcription("boom".into()))].into();
         h.press();
         tokio::time::sleep(Duration::from_millis(2_500)).await;
         h.release();
         settle().await;
-        assert_eq!(h.delivered(), vec!["Meet me at noon.".to_string()]);
-        assert_eq!(h.phases().last(), Some(&Phase::Done));
+        assert!(h.delivered().is_empty(), "the end is missing, so nothing half-written is pasted");
+        assert!(last_error(&h).is_some_and(|e| e.can_retry));
     }
 
     #[tokio::test(start_paused = true)]

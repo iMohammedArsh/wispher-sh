@@ -125,6 +125,8 @@ pub struct DictationStatus {
     pub app: Option<String>,
     /// Live preview is on for this recording.
     pub preview: bool,
+    /// On an error: the recording is still here, and `retry()` would send it once more.
+    pub can_retry: bool,
 }
 
 impl From<&controller::Status> for DictationStatus {
@@ -151,6 +153,7 @@ impl From<&controller::Status> for DictationStatus {
             text: status.text.clone(),
             app: status.app.clone(),
             preview: status.preview,
+            can_retry: status.can_retry,
         }
     }
 }
@@ -539,6 +542,7 @@ impl HamsEngine {
                 text: None,
                 app: None,
                 preview: false,
+                can_retry: false,
             });
             return;
         }
@@ -561,6 +565,12 @@ impl HamsEngine {
     /// Finish the current recording and insert it.
     pub fn stop(&self) {
         self.controller.send(Input::Stop);
+    }
+
+    /// Send the last dictation that failed in speech-to-text once more (`can_retry` on its
+    /// error). The recording is only in memory and is gone after ten minutes or a new recording.
+    pub fn retry(&self) {
+        self.controller.send(Input::Retry);
     }
 
     /// Throw the current recording away.
@@ -805,6 +815,46 @@ impl HamsEngine {
             "url": speech.remote_url,
             "has_token": self.secrets.has_account(stt::remote::TOKEN_ACCOUNT),
             "fallback_note": self.routed.note(),
+        }))
+    }
+
+    /// JSON for the "Speech check" card: `{engine, phone_model: {id, label, installed},
+    /// server: {reachable, hams, packs, error}, malayalam, languages}`. `malayalam` is
+    /// `ready`, `phone_cannot` (the phone has no Malayalam model and no server is set),
+    /// `server_unreachable`, `server_refused` or `server_has_no_pack`. Slow when a server is
+    /// set (a network call): call it off the main thread.
+    pub fn speech_check(&self) -> Result<String> {
+        let settings = self.settings.get();
+        let engine = match settings.speech.engine {
+            SpeechEngine::Local => "phone",
+            SpeechEngine::Remote => "server",
+            SpeechEngine::Cloud => "cloud",
+        };
+        let label = models::info(&settings.model).map(|m| m.label).unwrap_or("Unknown");
+        let phone_model = serde_json::json!({ "id": settings.model, "label": label, "installed": models::is_installed(&settings.model) });
+        let (server, malayalam) = match self.routed.server_info() {
+            None => {
+                let ready = models::language_pack("ml").is_some();
+                (serde_json::Value::Null, if ready { "ready" } else { "phone_cannot" })
+            }
+            Some(Ok(info)) => {
+                let ready = info.packs.iter().any(|p| p == "ml");
+                (
+                    serde_json::json!({ "reachable": true, "hams": info.hams, "packs": info.packs, "error": null }),
+                    if ready { "ready" } else { "server_has_no_pack" },
+                )
+            }
+            Some(Err(error)) => {
+                let state = if error.unreachable { "server_unreachable" } else { "server_refused" };
+                (serde_json::json!({ "reachable": !error.unreachable, "hams": false, "packs": [], "error": error.message }), state)
+            }
+        };
+        json(&serde_json::json!({
+            "engine": engine,
+            "phone_model": phone_model,
+            "server": server,
+            "malayalam": malayalam,
+            "languages": settings.languages,
         }))
     }
 

@@ -923,6 +923,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_restyle_last(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_retry(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_rules_version(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_save_settings_json(
@@ -944,6 +946,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hams_mobile_checksum_method_hamsengine_snippet_upsert(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_snippets_json(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_speech_check(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_speech_ready(
     ): Int
@@ -1132,6 +1136,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_restyle_last(`ptr`: Long,`style`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_hams_mobile_fn_method_hamsengine_retry(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_rules_version(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_hams_mobile_fn_method_hamsengine_save_settings_json(`ptr`: Long,`settings`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1153,6 +1159,8 @@ internal object UniffiLib {
     external fun uniffi_hams_mobile_fn_method_hamsengine_snippet_upsert(`ptr`: Long,`trigger`: RustBuffer.ByValue,`expansion`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_snippets_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hams_mobile_fn_method_hamsengine_speech_check(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_speech_ready(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
@@ -1489,6 +1497,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_restyle_last() and 0xFFFF) != 57723) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_retry() and 0xFFFF) != 51491) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_rules_version() and 0xFFFF) != 1444) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1520,6 +1531,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_snippets_json() and 0xFFFF) != 42711) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_speech_check() and 0xFFFF) != 1290) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_speech_ready() and 0xFFFF) != 20864) {
@@ -2672,6 +2686,12 @@ public interface HamsEngineInterface {
     fun `restyleLast`(`style`: kotlin.String): kotlin.String
     
     /**
+     * Send the last dictation that failed in speech-to-text once more (`can_retry` on its
+     * error). The recording is only in memory and is gone after ten minutes or a new recording.
+     */
+    fun `retry`()
+    
+    /**
      * The version of the writing rules in force (emoji names, voice commands, prompts).
      */
     fun `rulesVersion`(): kotlin.ULong
@@ -2727,6 +2747,15 @@ public interface HamsEngineInterface {
     fun `snippetUpsert`(`trigger`: kotlin.String, `expansion`: kotlin.String)
     
     fun `snippetsJson`(): kotlin.String
+    
+    /**
+     * JSON for the "Speech check" card: `{engine, phone_model: {id, label, installed},
+     * server: {reachable, hams, packs, error}, malayalam, languages}`. `malayalam` is
+     * `ready`, `phone_cannot` (the phone has no Malayalam model and no server is set),
+     * `server_unreachable`, `server_refused` or `server_has_no_pack`. Slow when a server is
+     * set (a network call): call it off the main thread.
+     */
+    fun `speechCheck`(): kotlin.String
     
     /**
      * Whether dictation has something to run on: Hams cloud, a server that has an
@@ -3634,6 +3663,22 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 
     
     /**
+     * Send the last dictation that failed in speech-to-text once more (`can_retry` on its
+     * error). The recording is only in memory and is gone after ten minutes or a new recording.
+     */override fun `retry`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_retry(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
      * The version of the writing rules in force (emoji names, voice commands, prompts).
      */override fun `rulesVersion`(): kotlin.ULong {
             return FfiConverterULong.lift(
@@ -3815,6 +3860,27 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
     callWithHandle {
     uniffiRustCallWithError(HamsException) { _status ->
     UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_snippets_json(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * JSON for the "Speech check" card: `{engine, phone_model: {id, label, installed},
+     * server: {reachable, hams, packs, error}, malayalam, languages}`. `malayalam` is
+     * `ready`, `phone_cannot` (the phone has no Malayalam model and no server is set),
+     * `server_unreachable`, `server_refused` or `server_has_no_pack`. Slow when a server is
+     * set (a network call): call it off the main thread.
+     */
+    @Throws(HamsException::class)override fun `speechCheck`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_speech_check(
         it,
         _status)
 }
@@ -5395,6 +5461,11 @@ data class DictationStatus (
      * Live preview is on for this recording.
      */
     var `preview`: kotlin.Boolean
+    , 
+    /**
+     * On an error: the recording is still here, and `retry()` would send it once more.
+     */
+    var `canRetry`: kotlin.Boolean
     
 ){
     
@@ -5419,6 +5490,7 @@ public object FfiConverterTypeDictationStatus: FfiConverterRustBuffer<DictationS
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -5430,7 +5502,8 @@ public object FfiConverterTypeDictationStatus: FfiConverterRustBuffer<DictationS
             FfiConverterOptionalString.allocationSize(value.`message`) +
             FfiConverterOptionalString.allocationSize(value.`text`) +
             FfiConverterOptionalString.allocationSize(value.`app`) +
-            FfiConverterBoolean.allocationSize(value.`preview`)
+            FfiConverterBoolean.allocationSize(value.`preview`) +
+            FfiConverterBoolean.allocationSize(value.`canRetry`)
     )
 
     override fun write(value: DictationStatus, buf: ByteBuffer) {
@@ -5442,6 +5515,7 @@ public object FfiConverterTypeDictationStatus: FfiConverterRustBuffer<DictationS
             FfiConverterOptionalString.write(value.`text`, buf)
             FfiConverterOptionalString.write(value.`app`, buf)
             FfiConverterBoolean.write(value.`preview`, buf)
+            FfiConverterBoolean.write(value.`canRetry`, buf)
     }
 }
 

@@ -13,6 +13,7 @@ const idle: Status = {
   preview: false,
   meeting: false,
   system_audio: false,
+  can_retry: false,
 };
 
 export type Route = "home" | "history" | "notes" | "dictionary" | "snippets" | "styles" | "settings";

@@ -4,6 +4,7 @@ pub mod languages;
 pub mod models;
 pub mod remote;
 mod routed;
+pub mod script;
 #[cfg(feature = "local-stt")]
 mod whisper;
 
@@ -38,6 +39,10 @@ pub struct SttRequest {
     /// The untouched recording, for a hosted engine that does its own clean-up.
     /// Local engines ignore it.
     pub raw: Option<Arc<crate::audio::RawAudio>>,
+    /// A live-preview pass: only shown while the person is still talking, never
+    /// pasted. A local engine may trade accuracy for speed (encode only the audio
+    /// there is, never detect the language), so the first words come quickly.
+    pub preview: bool,
 }
 
 /// Speech-to-text. Synchronous: callers run it on a blocking thread.
@@ -60,6 +65,12 @@ pub trait Transcriber: Send + Sync {
     /// that check is what loses quiet voices. May block briefly (asks the server once).
     fn judges_speech(&self) -> bool {
         false
+    }
+    /// Whether a live-preview pass (`request.preview`) can run on this device right
+    /// now. A server can't (the last seconds would be uploaded over and over); a
+    /// router can when the model is on this device.
+    fn can_preview(&self, _request: &SttRequest) -> bool {
+        true
     }
     /// Load the model ahead of time so the first dictation is fast.
     fn warm_up(&self, _model: &str) {}

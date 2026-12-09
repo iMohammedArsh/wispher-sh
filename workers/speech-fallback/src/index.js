@@ -59,6 +59,13 @@ async function backup(request, body, env) {
   }
   const file = form.get("file");
   if (!file || typeof file === "string") return json({ error: { message: "No audio in the upload." } }, 400);
+  // Cloudflare's Whisper can't write Malayalam: it answers in Hindi letters. A recording
+  // that is known to be Malayalam gets an honest 503 ("the Mac is needed"), not that.
+  // (A bilingual list is answered: the speaker may have used the other language, and the
+  // app drops a result in the wrong script.)
+  if (String(form.get("language") || "").trim() === "ml") {
+    return json({ error: { message: "Malayalam needs the Mac's speech server. The backup can't write it." } }, 503);
+  }
   return workersAi(form, await file.arrayBuffer(), env);
 }
 

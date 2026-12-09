@@ -503,6 +503,8 @@ export type Status_Deserialize = {
 	meeting: boolean,
 	/**  The computer's audio is being recorded along with the mic. */
 	system_audio: boolean,
+	/**  The recording is still here and "Try again" would send it once more (on an error). */
+	can_retry: boolean,
 };
 
 export type Status_Serialize = {
@@ -521,6 +523,8 @@ export type Status_Serialize = {
 	meeting: boolean,
 	/**  The computer's audio is being recorded along with the mic. */
 	system_audio: boolean,
+	/**  The recording is still here and "Try again" would send it once more (on an error). */
+	can_retry: boolean,
 };
 
 export type Style = "default" | "messaging" | "email" | "code" | "docs";

@@ -60,6 +60,7 @@ import com.wusla.hams.core.io
 import com.wusla.hams.ui.AppModel
 import com.wusla.hams.ui.TryField
 import com.wusla.hams.ui.TryFieldLifecycle
+import com.wusla.hams.ui.components.Chip
 import com.wusla.hams.ui.components.ConfirmLink
 import com.wusla.hams.ui.components.Field
 import com.wusla.hams.ui.components.HamsIcon
@@ -74,6 +75,7 @@ import com.wusla.hams.ui.components.QuietButton
 import com.wusla.hams.ui.components.RoundIcon
 import com.wusla.hams.ui.components.SectionTitle
 import com.wusla.hams.ui.components.bounceClick
+import com.wusla.hams.ui.components.liveTail
 import com.wusla.hams.ui.holdToTalk
 import com.wusla.hams.ui.openKeyboardSettings
 import com.wusla.hams.ui.showKeyboardPicker
@@ -176,6 +178,9 @@ private fun Greeting(model: AppModel, openSettings: (String) -> Unit, onSearch: 
     }
 }
 
+/** Stands for "the words being said" in the talk card (never shown as text). */
+private const val LIVE = "\u0000live"
+
 /** The talk card: say it right here. Hold the mic; the words appear as you speak. */
 @Composable
 private fun Hero(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, openSettings: (String) -> Unit) {
@@ -231,17 +236,26 @@ private fun Hero(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, openS
             val line = when {
                 !setup.micAllowed -> "Tap the mic to let Hams hear you."
                 !setup.speechReady -> "One step left. Tap the mic to set up speech."
-                listening && partial.isNotBlank() -> partial
+                listening && partial.isNotBlank() -> LIVE
                 listening -> "Go on, I'm listening."
                 working -> "Just a moment…"
+                phase == Phase.ERROR && !status.message.isNullOrBlank() -> status.message.orEmpty()
                 else -> "Hold the mic and talk."
             }
-            AnimatedContent(line, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "line") { text ->
+            // The crossfade is for changes of state. Live words are drawn as they come, so
+            // a new word never fades the whole line out and in again.
+            AnimatedContent(line, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "line") { shown ->
+                val text = if (shown == LIVE) liveTail(partial, 120) else shown
                 Text(
                     text,
                     style = HamsType.title.copy(fontSize = if (text.length > 60) 20.sp else 30.sp, lineHeight = if (text.length > 60) 27.sp else 36.sp),
                     color = c.primaryInk, maxLines = 4, overflow = TextOverflow.Ellipsis,
                 )
+            }
+            if (ready && phase == Phase.ERROR && status.canRetry) {
+                // The recording is still here: send it again instead of speaking it all again.
+                Spacer(Modifier.height(10.dp))
+                Chip("Try again", onClick = { Hams.engineOrNull?.retry() })
             }
             Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.Bottom) {

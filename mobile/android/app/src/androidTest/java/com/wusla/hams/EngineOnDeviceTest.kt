@@ -36,6 +36,8 @@ class EngineOnDeviceTest {
         var paceMs = 10L
         val text = StringBuilder()
         val statuses = CopyOnWriteArrayList<DictationStatus>()
+        /** Each live-words update, with the time it arrived. */
+        val partials = CopyOnWriteArrayList<Pair<Long, String>>()
 
         /** Which recording the microphone thread belongs to; a stop or a new start ends it. */
         @Volatile private var recording = 0
@@ -78,7 +80,9 @@ class EngineOnDeviceTest {
             statuses.add(status)
         }
         override fun onLevel(level: Float) {}
-        override fun onPartial(text: String) {}
+        override fun onPartial(text: String) {
+            partials.add(System.currentTimeMillis() to text)
+        }
         override fun onAccountChanged() {}
         override fun onDataChanged() {}
         override fun log(level: UByte, message: String) {}
@@ -217,6 +221,59 @@ class EngineOnDeviceTest {
             assertTrue("filler removed: $written", !written.lowercase().startsWith("um"))
         }
 
+    }
+
+    /**
+     * The first words must show quickly: press, speak, and the live words appear in about
+     * a second, not after a pause. Audio is fed at real-time pace like the microphone.
+     * Logcat (tag HamsTest) has the milliseconds from press to the first words; an
+     * emulator is slower than a phone, so only a loose bound is asserted here.
+     */
+    @Test
+    fun liveWordsAppearQuicklyAfterTheFirstWords() {
+        // Whisper uses 4 threads; on a 1-core emulator every pass fights the others and the
+        // timing says nothing about a phone (a pass took 14 s there).
+        org.junit.Assume.assumeTrue("needs 2 or more cores", Runtime.getRuntime().availableProcessors() >= 2)
+        com.wusla.hams.core.Hams.init(context)
+        val dir = File(context.cacheDir, "engine-live-${System.nanoTime()}").apply { mkdirs() }
+        val host = FakeField()
+        val engine = signedInEngine(dir, host)
+        host.engine = engine
+        host.paceMs = 50
+        host.pcm = pcmOf(testContext.assets.open("dictation.wav").use { it.readBytes() })
+        engine.downloadModel("base-q5_1", object : DownloadListener {
+            override fun onProgress(fraction: Float) {}
+        })
+        assertTrue("model downloaded", engine.modelReady())
+        val settings = org.json.JSONObject(engine.settingsJson()).getJSONObject("settings")
+        settings.put("live_preview", true)
+        engine.saveSettingsJson(settings.toString())
+        // A first dictation loads the model, so the timed one measures steady state.
+        engine.press(Pad.DICTATE); Thread.sleep(1_500); engine.release(Pad.DICTATE)
+        val warm = System.currentTimeMillis() + 180_000
+        while (host.statuses.none { it.phase == Phase.DONE || it.phase == Phase.ERROR }) {
+            assertTrue("warm-up timed out", System.currentTimeMillis() < warm)
+            Thread.sleep(50)
+        }
+
+        host.statuses.clear()
+        host.partials.clear()
+        host.text.setLength(0)
+        val pressed = System.currentTimeMillis()
+        engine.press(Pad.DICTATE)
+        Thread.sleep(host.pcm.size / 32L + 500)
+        engine.release(Pad.DICTATE)
+        val first = host.partials.firstOrNull()
+        val firstAfter = first?.let { it.first - pressed }
+        android.util.Log.i("HamsTest", "Live words: first after $firstAfter ms from press, ${host.partials.size} updates, ${first?.second?.length ?: 0} characters")
+        assertTrue("no live words at all", first != null)
+        assertTrue("first words after $firstAfter ms", firstAfter!! < 4_000)
+        val deadline = System.currentTimeMillis() + 90_000
+        while (host.statuses.none { it.phase == Phase.DONE || it.phase == Phase.ERROR }) {
+            assertTrue("timed out", System.currentTimeMillis() < deadline)
+            Thread.sleep(20)
+        }
+        assertTrue("final text: ${host.text}", host.text.toString().lowercase().contains("dictation test"))
     }
 
     /**

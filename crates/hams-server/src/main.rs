@@ -98,7 +98,29 @@ async fn info(State(app): State<App>, headers: HeaderMap) -> Response {
     if !authorised(&app, &headers) {
         return failure(StatusCode::UNAUTHORIZED, "wrong or missing token");
     }
-    Json(json!({ "hams_server": true, "accepts_raw": true, "model": *app.model, "version": env!("CARGO_PKG_VERSION") })).into_response()
+    Json(json!({
+        "hams_server": true,
+        "accepts_raw": true,
+        "model": *app.model,
+        "version": env!("CARGO_PKG_VERSION"),
+        // The languages this server has a dedicated model for (Malayalam), so an app can say
+        // "ready" or "this server has no Malayalam model" instead of guessing.
+        "packs": installed_packs(),
+    }))
+    .into_response()
+}
+
+/// Language codes with a pack installed on this computer (Whisper pack or Conformer).
+fn installed_packs() -> Vec<&'static str> {
+    let mut codes: Vec<&'static str> = models::LANGUAGE_PACKS
+        .iter()
+        .chain(models::CONFORMER_PACKS)
+        .map(|(code, _)| *code)
+        .filter(|code| models::language_pack(code).is_some() || models::conformer_pack(code).is_some())
+        .collect();
+    codes.sort_unstable();
+    codes.dedup();
+    codes
 }
 
 #[derive(Default)]
@@ -407,6 +429,7 @@ mod tests {
         assert_eq!(client.get(format!("{url}/v1/hams")).send().unwrap().status(), 401);
         let info: serde_json::Value = client.get(format!("{url}/v1/hams")).bearer_auth("secret-secret-secret").send().unwrap().json().unwrap();
         assert_eq!(info["accepts_raw"], true);
+        assert!(info["packs"].is_array(), "the server lists the language packs it has");
         // The test page and health check are public; they carry no audio or secrets.
         assert_eq!(client.get(format!("{url}/health")).send().unwrap().status(), 200);
     }

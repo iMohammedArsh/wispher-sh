@@ -53,6 +53,7 @@ Before saying a change is done: `npm run check` and `npm test` for frontend, `ca
 - Tap/hold timing lives here (`TAP` 220 ms, `DOUBLE_TAP_WINDOW` 350 ms), not in the keyboard layer.
 - Dependencies are traits in `Deps` (`Recorder`, `Transcriber`, `Desktop`, `Polisher`, `Ui`). The controller tests drive the actor with fakes under paused time: extend them when behaviour changes.
 - Pipeline order: `text::clean` → snippet expansion (whole utterance, skips AI) or AI polish (skipped for code apps and under `smart_skip_words`) → `apply_replacements` (after polish, so the AI can't undo dictionary fixes) → `Style::finish` → deliver → write history **after** delivery.
+- A speech-to-text failure fails the whole dictation (never paste the pieces that worked) and keeps the recording in memory only for `Input::Retry` (60 s, 10 min). Text in a script the user doesn't speak (`stt/script.rs`) is an error, whichever engine wrote it; a server outage never falls back to a model that can't write the language (Malayalam).
 - Dictating into Hams itself is forced to copy-only.
 - Mic lifetime: the stream exists only between `PushRecorder::start` and `stop`/`cancel`. No always-on or warm mic (removed on purpose).
 - Keyboard: `input/matcher.rs` is a pure state machine; the OS layers only translate key codes. macOS uses a raw-FFI `CGEventTap` (the `core-graphics` wrapper can't drop events). Windows keeps `Ctrl+Shift+Space` because AltGr reports Ctrl+RightAlt.

@@ -195,7 +195,7 @@ object Hams {
 
     fun idleStatus() = DictationStatus(
         phase = Phase.IDLE, kind = DictationKind.DICTATE, locked = false, startedAt = 0L,
-        message = null, text = null, app = null, preview = false,
+        message = null, text = null, app = null, preview = false, canRetry = false,
     )
 }
 

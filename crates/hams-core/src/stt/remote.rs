@@ -29,6 +29,15 @@ pub struct RemoteConfig {
     pub timeout: Duration,
 }
 
+/// What `GET /v1/hams` said.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ServerInfo {
+    /// It is a Hams server (other servers answer 404).
+    pub hams: bool,
+    /// Languages it has a dedicated model for.
+    pub packs: Vec<String>,
+}
+
 /// A server that's been reached.
 #[derive(Debug, Clone)]
 pub struct Probe {
@@ -195,6 +204,37 @@ impl RemoteEngine {
         accepts
     }
 
+    /// Ask the server what it is and which language packs it has (`GET /v1/hams`). Always asks,
+    /// never uses the remembered answer: this is what the Speech check shows.
+    pub fn server_info(&self) -> Result<ServerInfo, RemoteError> {
+        let url = endpoint(&self.config.url).map_err(refused)?;
+        let info = Url::parse(&url).and_then(|u| u.join("/v1/hams")).map_err(|e| refused(e.to_string()))?;
+        let mut call = self.client.get(info).timeout(Duration::from_secs(5));
+        if let Some(token) = self.config.token.as_deref().filter(|t| !t.is_empty()) {
+            call = call.bearer_auth(token);
+        }
+        let response = call.send().map_err(|e| RemoteError {
+            message: format!("Can't reach the speech server: {}", e.without_url()),
+            unreachable: true,
+            status: None,
+            detail: None,
+        })?;
+        let status = response.status();
+        if status.as_u16() == 401 || status.as_u16() == 403 {
+            return Err(RemoteError { message: "The speech server refused the token.".into(), unreachable: false, status: Some(status.as_u16()), detail: None });
+        }
+        if status.is_server_error() {
+            return Err(RemoteError { message: "The speech server isn't answering.".into(), unreachable: true, status: Some(status.as_u16()), detail: None });
+        }
+        let json: serde_json::Value = if status.is_success() { response.json().unwrap_or_default() } else { serde_json::Value::Null };
+        let packs = json
+            .get("packs")
+            .and_then(|p| p.as_array())
+            .map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
+        Ok(ServerInfo { hams: json.get("hams_server").and_then(|v| v.as_bool()) == Some(true), packs })
+    }
+
     /// Is this a Hams server, which wants the untouched recording and decides for itself
     /// whether anyone spoke? (May ask the server once; remembered after that.)
     pub fn is_hams_server(&self) -> bool {
@@ -294,6 +334,10 @@ impl Transcriber for RemoteEngine {
     /// seconds every second. That's too much audio to upload, so it's off here.
     fn transcribe_cancellable(&self, _: &[f32], _: &SttRequest, _: &CancelFn) -> AppResult<String> {
         Err(AppError::Transcription("live preview isn't available with a hosted speech engine".into()))
+    }
+
+    fn can_preview(&self, _: &SttRequest) -> bool {
+        false
     }
 
     fn resolve_language(&self, _: &[f32], request: &SttRequest) -> String {
@@ -433,6 +477,30 @@ mod tests {
     fn with_raw() -> SttRequest {
         let raw = crate::audio::RawAudio { samples: vec![0.01; 48_000], rate: 48_000 };
         SttRequest { raw: Some(std::sync::Arc::new(raw)), ..english() }
+    }
+
+    #[test]
+    fn the_server_says_which_language_packs_it_has() {
+        let (url, _seen) = serve_paths(vec![("/v1/hams", "200 OK", r#"{"hams_server":true,"accepts_raw":true,"packs":["ml"]}"#)]);
+        let info = RemoteEngine::new(config(url)).unwrap().server_info().unwrap();
+        assert_eq!(info, ServerInfo { hams: true, packs: vec!["ml".into()] });
+    }
+
+    #[test]
+    fn another_kind_of_server_is_not_a_hams_server_and_has_no_packs() {
+        let (url, _seen) = serve_paths(vec![("/v1/hams", "404 Not Found", "{}")]);
+        let info = RemoteEngine::new(config(url)).unwrap().server_info().unwrap();
+        assert_eq!(info, ServerInfo { hams: false, packs: vec![] });
+    }
+
+    #[test]
+    fn a_server_that_is_down_or_refuses_the_token_is_told_apart() {
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let down = RemoteEngine::new(config(format!("http://127.0.0.1:{port}"))).unwrap().server_info().unwrap_err();
+        assert!(down.unreachable, "{down:?}");
+        let (url, _seen) = serve_paths(vec![("/v1/hams", "401 Unauthorized", "{}")]);
+        let refused = RemoteEngine::new(config(url)).unwrap().server_info().unwrap_err();
+        assert!(!refused.unreachable && refused.status == Some(401), "{refused:?}");
     }
 
     #[test]

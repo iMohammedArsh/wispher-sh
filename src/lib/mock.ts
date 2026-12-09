@@ -174,7 +174,7 @@ const SAID = [
 ];
 const status = (phase: Status["phase"], started_at = 0): Status => ({
   phase, kind: "note", locked: true, started_at, message: null, text: null, app: null, preview: false,
-  meeting: options.meeting, system_audio: options.system_audio,
+  meeting: options.meeting, system_audio: options.system_audio, can_retry: false,
 });
 
 function finishMockNote(save: boolean) {
@@ -284,7 +284,7 @@ export function mockCall(command: string, args: Record<string, unknown> = {}): u
   switch (command) {
     case "get_settings": return structuredClone(view);
     case "save_settings": view = { ...view, settings: args.settings as Settings }; return;
-    case "get_status": return { phase: "idle", kind: "dictate", locked: false, started_at: 0, message: null, text: history[0]?.text ?? null, app: null, preview: false, meeting: false, system_audio: false };
+    case "get_status": return { phase: "idle", kind: "dictate", locked: false, started_at: 0, message: null, text: history[0]?.text ?? null, app: null, preview: false, meeting: false, system_audio: false, can_retry: false };
     case "stats": return stats();
     case "history": {
       const q = String(args.query ?? "").toLowerCase();

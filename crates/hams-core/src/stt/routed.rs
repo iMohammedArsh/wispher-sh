@@ -12,7 +12,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 
 use super::remote::{RemoteConfig, RemoteEngine, RemoteError, TOKEN_ACCOUNT};
-use super::{models, CancelFn, SttRequest, Transcriber};
+use super::{models, script, CancelFn, SttRequest, Transcriber};
 use crate::account::SESSION_ACCOUNT;
 use crate::error::{AppError, AppResult};
 use crate::settings::{SecretCache, SettingsStore, SpeechEngine};
@@ -106,10 +106,47 @@ impl Routed {
     fn uses_remote(&self) -> bool {
         self.settings.get().speech.engine != SpeechEngine::Local
     }
+
+    /// What the configured server says about itself, or `None` when the engine is this device.
+    /// Slow (a network call): the Speech check runs it off the main thread.
+    pub fn server_info(&self) -> Option<Result<super::remote::ServerInfo, RemoteError>> {
+        if !self.uses_remote() {
+            return None;
+        }
+        Some(match self.remote_engine() {
+            Ok(engine) => engine.server_info(),
+            Err(error) => Err(RemoteError { message: error.to_string(), unreachable: false, status: None, detail: None }),
+        })
+    }
+
+    /// The device's own model for this request is downloaded.
+    fn local_model_installed(&self, request: &SttRequest) -> bool {
+        models::is_installed(&request.model)
+    }
 }
 
-impl Transcriber for Routed {
-    fn transcribe(&self, samples: &[f32], request: &SttRequest) -> AppResult<String> {
+/// A result in a script the speaker doesn't use is an error, whichever engine made it:
+/// pasting Hindi letters or "?" boxes for Malayalam is worse than pasting nothing.
+fn checked(result: AppResult<String>, request: &SttRequest) -> AppResult<String> {
+    let text = result?;
+    if script::wrong_script(&text, request) {
+        // Lengths only, never the text.
+        tracing::warn!("Dropped a result in the wrong script ({} chars)", text.chars().count());
+        return Err(AppError::Transcription("wrong script".into()));
+    }
+    Ok(text)
+}
+
+impl Routed {
+    /// This device can write every language the user speaks that stock Whisper can't
+    /// (Malayalam needs its language pack here), so a server outage may fall back to it.
+    fn local_can_write(&self, request: &SttRequest) -> bool {
+        script::guarded_wanted(request).iter().all(|language| {
+            models::language_pack(language).is_some() || (cfg!(feature = "conformer") && models::conformer_pack(language).is_some())
+        })
+    }
+
+    fn transcribe_unchecked(&self, samples: &[f32], request: &SttRequest) -> AppResult<String> {
         if !self.uses_remote() {
             return self.local.transcribe(samples, request);
         }
@@ -128,6 +165,12 @@ impl Transcriber for Routed {
                 } else {
                     error.unreachable && speech.fallback_local
                 };
+                let can_write = self.local_can_write(request);
+                if outage && !can_write {
+                    // Falling back here would write Hindi letters or "?" for Malayalam.
+                    tracing::warn!("Speech server failed and this device can't write the language; not falling back");
+                    return Err(AppError::Transcription("language server unavailable".into()));
+                }
                 if !(outage && installed) {
                     if !cloud {
                         return Err(error.into());
@@ -145,12 +188,30 @@ impl Transcriber for Routed {
             }
         }
     }
+}
+
+impl Transcriber for Routed {
+    fn transcribe(&self, samples: &[f32], request: &SttRequest) -> AppResult<String> {
+        checked(self.transcribe_unchecked(samples, request), request)
+    }
 
     fn transcribe_cancellable(&self, samples: &[f32], request: &SttRequest, cancel: &CancelFn) -> AppResult<String> {
-        if !self.uses_remote() {
-            return self.local.transcribe_cancellable(samples, request, cancel);
+        // A preview with a server writing the final text runs on this device's model:
+        // the audio never leaves it, and nothing here reaches the pasted text.
+        if !self.uses_remote() || (request.preview && self.local_model_installed(request)) {
+            return checked(self.local.transcribe_cancellable(samples, request, cancel), request);
         }
         self.remote_engine()?.transcribe_cancellable(samples, request, cancel)
+    }
+
+    fn can_preview(&self, request: &SttRequest) -> bool {
+        // The preview runs on this device's model. For a language it can't write
+        // (Malayalam) it would only show Hindi letters or "?": show the server's
+        // finished sentences instead.
+        if !self.local_can_write(request) {
+            return false;
+        }
+        !self.uses_remote() || self.local_model_installed(request)
     }
 
     fn resolve_language(&self, samples: &[f32], request: &SttRequest) -> String {
@@ -228,6 +289,83 @@ mod tests {
             }
         });
         url
+    }
+
+    /// A local engine that answers in the wrong letters, like stock Whisper does for Malayalam.
+    struct Devanagari;
+    impl Transcriber for Devanagari {
+        fn transcribe(&self, _: &[f32], _: &SttRequest) -> AppResult<String> {
+            Ok("आज मैं ऑफिस जा रहा हूँ".into())
+        }
+    }
+
+    fn router_with(local: Arc<dyn Transcriber>, engine: SpeechEngine, url: &str) -> Routed {
+        let settings = Arc::new(SettingsStore::load(Arc::new(Store::open_in_memory().unwrap())));
+        let mut current = settings.get();
+        current.speech.engine = engine;
+        current.speech.remote_url = url.into();
+        current.speech.fallback_local = true;
+        current.speech.remote_timeout_ms = 3_000;
+        settings.save(current).unwrap();
+        Routed::new(local, settings, Arc::new(SecretCache::new(Arc::new(Tokens("tok")))))
+    }
+
+    #[test]
+    fn text_in_the_wrong_script_is_an_error_not_a_result() {
+        let routed = router_with(Arc::new(Devanagari), SpeechEngine::Local, "");
+        let malayalam = SttRequest { language: "ml".into(), ..Default::default() };
+        let error = routed.transcribe(&[0.0; 160], &malayalam).unwrap_err();
+        assert!(error.to_string().contains("wrong script"), "{error}");
+        assert!(error.user_message().contains("wrong script"), "{}", error.user_message());
+        // A Hindi speaker gets their Hindi.
+        let hindi = SttRequest { language: "hi".into(), ..Default::default() };
+        assert!(routed.transcribe(&[0.0; 160], &hindi).is_ok());
+    }
+
+    #[test]
+    fn a_server_outage_does_not_fall_back_to_a_model_that_cannot_write_the_language() {
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let routed = router_with(Arc::new(Local), SpeechEngine::Remote, &format!("http://127.0.0.1:{port}"));
+        // Kannada has no language pack anywhere, so the device's own model can't write it.
+        let kannada = SttRequest { language: "kn".into(), model: "tiny".into(), ..Default::default() };
+        let error = routed.transcribe(&[0.0; 160], &kannada).unwrap_err();
+        assert!(error.to_string().contains("language server unavailable"), "{error}");
+        assert!(error.user_message().contains("couldn't write this language"), "{}", error.user_message());
+        // English still falls back as before (or reports the outage when no model is installed).
+        let english = SttRequest { language: "en".into(), model: "definitely-not-a-model".into(), ..Default::default() };
+        let error = routed.transcribe(&[0.0; 160], &english).unwrap_err().to_string();
+        assert!(!error.contains("language server unavailable"), "{error}");
+    }
+
+    #[test]
+    fn there_are_no_live_words_for_a_language_the_device_cannot_write() {
+        let routed = router(SpeechEngine::Local, "", true);
+        let kannada = SttRequest { language: "kn".into(), preview: true, ..Default::default() };
+        assert!(!routed.can_preview(&kannada));
+        let mixed = SttRequest { language: "auto".into(), languages: vec!["en".into(), "kn".into()], preview: true, ..Default::default() };
+        assert!(!routed.can_preview(&mixed), "a list that includes it counts too");
+        let english = SttRequest { language: "en".into(), preview: true, ..Default::default() };
+        assert!(routed.can_preview(&english));
+    }
+
+    #[test]
+    fn the_phones_own_engine_can_preview() {
+        let routed = router(SpeechEngine::Local, "", true);
+        let request = SttRequest { preview: true, ..Default::default() };
+        assert!(routed.can_preview(&request));
+        let cancel: CancelFn = Arc::new(|| false);
+        assert_eq!(routed.transcribe_cancellable(&[0.0; 160], &request, &cancel).unwrap(), "from this computer");
+    }
+
+    #[test]
+    fn a_server_cannot_preview_without_the_devices_own_model_and_nothing_is_uploaded() {
+        let (url, heard) = recording_server("200 OK", r#"{"text":"from the server"}"#);
+        let routed = router(SpeechEngine::Remote, &url, true);
+        let request = SttRequest { preview: true, ..missing_model() };
+        assert!(!routed.can_preview(&request));
+        let cancel: CancelFn = Arc::new(|| false);
+        assert!(routed.transcribe_cancellable(&[0.0; 160], &request, &cancel).is_err());
+        assert!(heard.lock().is_empty(), "a preview pass must never upload audio");
     }
 
     #[test]

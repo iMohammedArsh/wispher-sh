@@ -26,7 +26,9 @@ fi
 pkill -f "target/release/hams-server" 2>/dev/null || true
 HAMS_SERVER_TOKEN="$token" HAMS_SERVER_MODEL="$MODEL" nohup "$bin" > "$dir/server.log" 2>&1 &
 server=$!
-caffeinate -i -w "$server" >/dev/null 2>&1 &
+# -i: no idle sleep. -s: no system sleep on power (a closed lid on battery still sleeps, and
+# then the phone gets "your server isn't answering": plug the Mac in).
+caffeinate -is -w "$server" >/dev/null 2>&1 &
 for _ in $(seq 1 30); do curl -sf localhost:8787/health >/dev/null && break; sleep 1; done
 curl -sf localhost:8787/health >/dev/null || { echo "The server didn't start: see $dir/server.log"; exit 1; }
 echo "Server running on http://127.0.0.1:8787 with the $MODEL model (log: $dir/server.log)"

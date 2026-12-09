@@ -60,6 +60,15 @@ impl AppError {
                 said("The microphone didn't start. Try again in a moment.")
             }
             AppError::Audio(_) => said("The microphone stopped working. Check it is connected, then try again."),
+            AppError::Transcription(why) if why.contains("wrong script") => said(
+                "That came out in the wrong script, so Hams wrote nothing. This language needs your Hams speech server (or its language pack on this device).",
+            ),
+            AppError::Transcription(why) if why.contains("language server unavailable") => said(
+                "Your speech server couldn't write this language right now: it may be asleep, or missing the Malayalam model. Check You → Setup check, then try again.",
+            ),
+            AppError::Transcription(why) if why.contains("language needs a model") => said(
+                "This phone can't write Malayalam by itself yet. Set your speech server in You → Speech engine (the Mac must be on).",
+            ),
             AppError::Transcription(why) if why.contains("Whisper failed") || why.contains("conformer") => {
                 said("Hams couldn't turn that into text. Try again.")
             }

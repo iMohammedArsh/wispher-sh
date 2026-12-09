@@ -73,6 +73,7 @@ import com.wusla.hams.core.SettingsDoc
 import com.wusla.hams.core.io
 import com.wusla.hams.R
 import com.wusla.hams.ui.components.HamsIcon
+import com.wusla.hams.ui.components.liveTail
 import com.wusla.hams.ui.components.LevelBars
 import com.wusla.hams.ui.components.Mark
 import com.wusla.hams.ui.components.diffOf
@@ -117,6 +118,8 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     var canUndo by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
+    // The last dictation failed in speech-to-text and the recording is still here to send again.
+    var canRetry by remember { mutableStateOf(false) }
     // Dictation language ("auto" or a code) and the user's languages, for the chip.
     var language by remember { mutableStateOf("auto") }
     var languages by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -147,8 +150,15 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     LaunchedEffect(status) {
         if (status.phase == Phase.ERROR) {
             notice = status.message
-            delay(5_000)
-            if (notice == status.message) notice = null
+            canRetry = status.canRetry
+            // With a recording to retry the message stays until the person acts on it.
+            if (!status.canRetry) {
+                delay(5_000)
+                if (notice == status.message) notice = null
+            }
+        } else if (canRetry) {
+            canRetry = false
+            notice = null
         }
     }
 
@@ -169,6 +179,8 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                 last = undoable,
                 busy = busy,
                 notice = notice,
+                canRetry = canRetry,
+                onRetry = { Hams.engineOrNull?.retry() },
                 recording = recording,
                 paused = paused,
                 seconds = seconds,
@@ -250,6 +262,8 @@ private fun Strip(
     last: Dictation?,
     busy: String?,
     notice: String?,
+    canRetry: Boolean,
+    onRetry: () -> Unit,
     recording: Boolean,
     paused: Boolean,
     seconds: Long,
@@ -272,7 +286,11 @@ private fun Strip(
             notice != null -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp)) {
                 Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(c.live))
                 Spacer(Modifier.width(8.dp))
-                Text(notice, style = HamsType.small, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(notice, style = HamsType.small, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (canRetry) {
+                    Spacer(Modifier.width(8.dp))
+                    StripChip("Try again", onClick = onRetry)
+                }
             }
             else -> {
                 if (showLanguage) {
@@ -692,15 +710,15 @@ private fun VoicePanel(
                     when {
                         kind == DictationKind.COMMAND -> "Say what to change…"
                         liveWords -> "Say something…"
-                        else -> "Listening… turn on Live preview in the app (You → Clean-up) to see words as you speak."
+                        else -> "Listening… for words as you speak, turn on Live preview in the app (You → Clean-up) and download the phone model."
                     },
                     style = HamsType.written.copy(fontSize = if (liveWords) 21.sp else 16.sp, lineHeight = if (liveWords) 28.sp else 22.sp), color = c.faint,
                 )
             } else {
                 Text(
-                    partial,
+                    liveTail(partial),
                     style = HamsType.written.copy(fontSize = 21.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium), color = c.text,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    maxLines = 2, overflow = TextOverflow.Clip,
                 )
             }
         }

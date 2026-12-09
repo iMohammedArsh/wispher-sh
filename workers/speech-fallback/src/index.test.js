@@ -49,6 +49,19 @@ test("with the Mac down, a missing or wrong token is refused and nothing is tran
   assert.equal((await worker.fetch(post("secret"), { ...e, ACCOUNTS: accounts, HAMS_TOKEN: undefined })).status, 401, "no token configured means nobody gets in");
   assert.equal(used, false);
 });
+test("with the Mac down, a Malayalam recording is refused with a 503, not written in Hindi", async () => {
+  mac(530);
+  let used = false;
+  const r = await worker.fetch(post("secret", { language: "ml" }), env(async () => { used = true; return { text: "x" }; }));
+  assert.equal(r.status, 503);
+  assert.match((await r.json()).error.message, /Malayalam needs the Mac/);
+  assert.equal(used, false);
+});
+test("with the Mac down, a bilingual list is still answered by the backup", async () => {
+  mac(530);
+  const r = await worker.fetch(post("secret", { languages: "en,ml" }), env());
+  assert.equal(r.status, 200);
+});
 test("auto language sends no language", async () => {
   mac(530);
   let input;
