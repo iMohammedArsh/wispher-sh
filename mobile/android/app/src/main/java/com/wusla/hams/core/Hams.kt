@@ -32,6 +32,11 @@ object Hams {
     private lateinit var app: Context
     private val main = Handler(Looper.getMainLooper())
 
+    /** How the last dictation reached the person: typed into the field, or copied. */
+    @Volatile
+    var lastDelivery: Delivery = Delivery.NONE
+        private set
+
     /** What the keyboard is attached to; set by the keyboard service. */
     @Volatile
     var field: FieldBridge? = null
@@ -149,11 +154,16 @@ object Hams {
         override fun textBeforeCursor(maxUtf16: UInt): String = field?.textBeforeCursor(maxUtf16.toInt()) ?: ""
         override fun selectedText(): String = field?.selectedText() ?: ""
         override fun fieldText(): String = field?.fieldText() ?: ""
-        override fun commit(token: ULong, text: String): Boolean = field?.commit(token.toLong(), text) ?: false
+        override fun commit(token: ULong, text: String): Boolean {
+            val typed = field?.commit(token.toLong(), text) ?: false
+            if (typed) lastDelivery = Delivery.TYPED
+            return typed
+        }
         override fun deleteBeforeCursor(token: ULong, count: UInt): Boolean =
             field?.deleteBeforeCursor(token.toLong(), count.toInt()) ?: false
 
         override fun copy(text: String) {
+            lastDelivery = Delivery.COPIED
             main.post {
                 val clipboard = app.getSystemService(ClipboardManager::class.java)
                 clipboard?.setPrimaryClip(ClipData.newPlainText("Hams", text))
@@ -161,6 +171,11 @@ object Hams {
         }
 
         override fun onStatus(status: DictationStatus) {
+            if (status.phase == Phase.RECORDING && _status.value.phase != Phase.RECORDING) {
+                lastDelivery = Delivery.NONE
+                // The recording must outlive the keyboard window, so Android needs to know before it hides.
+                main.post { ListeningService.start(app) }
+            }
             _status.value = status
             if (status.phase != Phase.RECORDING) {
                 _level.value = 0f
@@ -198,6 +213,8 @@ object Hams {
         message = null, text = null, app = null, preview = false, canRetry = false,
     )
 }
+
+enum class Delivery { NONE, TYPED, COPIED }
 
 /** The text field under the keyboard. Implemented by the keyboard service. */
 interface FieldBridge {

@@ -340,6 +340,11 @@ fn no_microphone_permission_is_reported() {
 fn double_tap_records_hands_free_until_toggled() {
     let host = FakeHost::new(FieldKind::Text);
     let engine = engine(&host, "hands free works");
+    // Off on a new phone (sliding up locks); still there for whoever turns it on.
+    let mut view: serde_json::Value = serde_json::from_str(&engine.settings_json().unwrap()).unwrap();
+    assert_eq!(view["settings"]["double_tap_lock"], false, "new phones lock by sliding up");
+    view["settings"]["double_tap_lock"] = true.into();
+    engine.save_settings_json(view["settings"].to_string()).unwrap();
     engine.press(Pad::Dictate);
     engine.release(Pad::Dictate);
     std::thread::sleep(Duration::from_millis(60));
@@ -352,6 +357,24 @@ fn double_tap_records_hands_free_until_toggled() {
     engine.toggle();
     host.wait_for(Phase::Done);
     assert!(host.text.lock().contains("Hands free works"));
+}
+
+#[test]
+fn sliding_up_locks_a_held_recording_and_the_lift_does_not_end_it() {
+    let host = FakeHost::new(FieldKind::Text);
+    let engine = engine(&host, "locked by sliding");
+    engine.press(Pad::Dictate);
+    host.wait_for(Phase::Recording);
+    std::thread::sleep(Duration::from_millis(400));
+    engine.lock();
+    std::thread::sleep(Duration::from_millis(100));
+    engine.release(Pad::Dictate); // the finger lifting after the slide
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(host.last_phase(), Some(Phase::Recording), "the lift after the lock must not stop it");
+    assert!(host.statuses.lock().iter().any(|s| s.phase == Phase::Recording && s.locked));
+    engine.stop();
+    host.wait_for(Phase::Done);
+    assert!(host.text.lock().contains("Locked by sliding"));
 }
 
 #[test]

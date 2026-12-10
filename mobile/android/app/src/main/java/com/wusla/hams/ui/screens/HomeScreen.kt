@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,6 +43,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -75,6 +77,8 @@ import com.wusla.hams.ui.components.RoundIcon
 import com.wusla.hams.ui.components.SectionTitle
 import com.wusla.hams.ui.components.bounceClick
 import com.wusla.hams.ui.components.liveTail
+import com.wusla.hams.ui.components.VoiceDrag
+import com.wusla.hams.ui.components.VoiceHint
 import com.wusla.hams.ui.holdToTalk
 import com.wusla.hams.ui.openKeyboardSettings
 import com.wusla.hams.ui.showKeyboardPicker
@@ -190,6 +194,15 @@ private fun Hero(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, openS
     val level by Hams.level.collectAsState()
     val partial by Hams.partial.collectAsState()
     val tried by TryField.text.collectAsState()
+    val drag = remember { VoiceDrag() }
+    val tappedAt by VoiceHint.tappedAt.collectAsState()
+    var hintShown by remember { mutableStateOf(false) }
+    LaunchedEffect(tappedAt) {
+        if (tappedAt == 0L) return@LaunchedEffect
+        hintShown = true
+        delay(VoiceHint.VISIBLE_MS)
+        hintShown = false
+    }
     val ready = setup.micAllowed && setup.speechReady
     val phase = status.phase
     val listening = ready && phase == Phase.RECORDING
@@ -224,7 +237,7 @@ private fun Hero(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, openS
                 }
                 Text(
                     when {
-                        listening -> if (status.locked) "LISTENING · $clock · TAP TO FINISH" else "LISTENING · $clock"
+                        listening -> if (status.locked) "HANDS-FREE · $clock" else "LISTENING · $clock"
                         working -> "WRITING IT DOWN"
                         ready -> "READY"
                         else -> "SET UP"
@@ -238,9 +251,11 @@ private fun Hero(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, openS
                 !setup.micAllowed -> "Tap the mic to let Hams hear you."
                 !setup.speechReady -> "One step left. Tap the mic to set up speech."
                 listening && partial.isNotBlank() -> LIVE
+                listening && !status.preview && !status.locked -> "Go on, I'm listening."
                 listening -> "Go on, I'm listening."
                 working -> "Just a moment…"
                 phase == Phase.ERROR && !status.message.isNullOrBlank() -> status.message.orEmpty()
+                hintShown -> VoiceHint.TEXT
                 else -> "Hold the mic and talk."
             }
             // The crossfade is for changes of state. Live words are drawn as they come, so
@@ -264,11 +279,13 @@ private fun Hero(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, openS
                     LevelBars(level, listening, c.primaryInk, Modifier.fillMaxWidth(0.8f).height(40.dp))
                 }
                 Box(
-                    Modifier.size(96.dp).holdToTalk(ready) {
+                    Modifier.size(96.dp).holdToTalk(ready, drag) {
                         if (!setup.micAllowed) requestMic { model.refreshSetup() } else openSettings("model")
                     },
                     contentAlignment = Alignment.Center,
                 ) {
+                    // Drawn above the mic without taking room, so the mic never moves under the finger.
+                    LockHint(listening, status.locked, drag, Modifier.align(Alignment.TopCenter).offset(y = (-38).dp))
                     val ring by animateFloatAsState(if (listening) 14f + level.coerceIn(0f, 1f) * 10f else 8f, label = "ring")
                     Box(Modifier.size(76.dp + (ring - 8f).dp).clip(CircleShape).background(c.voice.copy(alpha = 0.28f)), contentAlignment = Alignment.Center) {
                         Box(
@@ -282,9 +299,14 @@ private fun Hero(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, openS
 
         if (listening) {
             Text(
-                if (status.locked) "Tap the mic to finish" else "Release to write it · slide left to cancel",
+                if (status.locked) "Hands-free is on. Tap the mic to finish." else "Release to write it · slide up to lock · slide left to cancel",
                 style = HamsType.small, color = c.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
             )
+            if (status.locked) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    Chip("Cancel", onClick = { Hams.engineOrNull?.cancel() })
+                }
+            }
         }
 
         // What you just said and what Hams wrote, with the same actions as in the list.
@@ -308,6 +330,32 @@ private fun Hero(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, openS
 
         // One quiet line about the keyboard, as a row with its own state.
         if (ready) KeyboardRow(setup.keyboardEnabled, setup.keyboardSelected, { openKeyboardSettings(context) }, { showKeyboardPicker(context) })
+    }
+}
+
+/**
+ * Above the mic while holding it: "slide up to lock" that fills in as the finger rises, "Locked"
+ * once it has, and a "cancel" that shows as the finger slides left.
+ */
+@Composable
+private fun LockHint(listening: Boolean, locked: Boolean, drag: VoiceDrag, modifier: Modifier = Modifier) {
+    val c = Tokens.colors
+    val up = if (locked) 1f else drag.up
+    val shape = RoundedCornerShape(50)
+    Row(modifier.alpha(if (listening) 1f else 0f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!locked && drag.left > 0.05f) {
+            Text("Cancel", style = HamsType.small.copy(fontWeight = FontWeight.SemiBold), color = c.primaryInk.copy(alpha = 0.4f + 0.6f * drag.left))
+        }
+        Box(
+            Modifier.clip(shape).background(c.primaryInk.copy(alpha = 0.12f + 0.5f * up)).padding(horizontal = 12.dp, vertical = 5.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                if (locked) "Locked" else "↑ Lock",
+                style = HamsType.small.copy(fontWeight = FontWeight.SemiBold),
+                color = if (up > 0.6f) c.primary else c.primaryInk,
+            )
+        }
     }
 }
 

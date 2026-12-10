@@ -58,6 +58,33 @@ data class Stats(
     val activity: Map<String, Long> = emptyMap(),
 )
 
+data class Counted(val name: String, val count: Long)
+
+/** Everything counted over one stretch of time (this week, or all time). */
+data class InsightPeriod(
+    val words: Long,
+    val dictations: Long,
+    val activeDays: Long,
+    val topWords: List<Counted>,
+    val topStyles: List<Counted>,
+    val topApps: List<Counted>,
+    /** Local hour 0–23 with the most dictations. */
+    val busiestHour: Int?,
+)
+
+data class Insights(
+    val week: InsightPeriod,
+    val previousWeekWords: Long,
+    /** The last seven days, oldest first: local date "YYYY-MM-DD" → words. */
+    val weekDays: List<Pair<String, Long>>,
+    val allTime: InsightPeriod,
+)
+
+/** What a restored backup added. */
+data class Restored(val dictations: Long, val notes: Long, val words: Long, val snippets: Long, val skipped: Long) {
+    val added get() = dictations + notes + words + snippets
+}
+
 private inline fun <T> JSONArray.map(transform: (JSONObject) -> T): List<T> =
     (0 until length()).map { transform(getJSONObject(it)) }
 
@@ -114,6 +141,29 @@ object Parse {
             it.optLong("total_words"),
             it.optLong("minutes_saved"), it.optLong("current_streak"), activity,
         )
+    }
+
+    private fun counted(array: JSONArray?): List<Counted> =
+        array?.map { Counted(it.getString("name"), it.getLong("count")) } ?: emptyList()
+
+    private fun period(o: JSONObject) = InsightPeriod(
+        o.optLong("words"), o.optLong("dictations"), o.optLong("active_days"),
+        counted(o.optJSONArray("top_words")), counted(o.optJSONArray("top_styles")), counted(o.optJSONArray("top_apps")),
+        if (o.isNull("busiest_hour")) null else o.optInt("busiest_hour"),
+    )
+
+    fun insights(json: String): Insights = JSONObject(json).let {
+        val days = it.optJSONArray("week_days")
+        Insights(
+            period(it.getJSONObject("week")),
+            it.optLong("previous_week_words"),
+            (0 until (days?.length() ?: 0)).mapNotNull { i -> days?.optJSONArray(i)?.let { d -> d.optString(0) to d.optLong(1) } },
+            period(it.getJSONObject("all_time")),
+        )
+    }
+
+    fun restored(json: String): Restored = JSONObject(json).let {
+        Restored(it.optLong("dictations"), it.optLong("notes"), it.optLong("words"), it.optLong("snippets"), it.optLong("skipped"))
     }
 
     fun diff(json: String): WordDiff {

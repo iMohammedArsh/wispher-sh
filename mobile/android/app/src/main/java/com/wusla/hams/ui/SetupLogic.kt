@@ -39,3 +39,20 @@ fun downloadCheck(sizeMb: Int, freeBytes: Long, onMeteredNetwork: Boolean): Down
     onMeteredNetwork -> DownloadCheck.MobileData
     else -> DownloadCheck.Ok
 }
+
+/** What a tap on "Notifications allowed" does. */
+enum class NotificationAsk {
+    /** Android will show its prompt (never asked, or refused once). */
+    Prompt,
+
+    /** Refused for good: only the app's notification settings can turn it on. */
+    Settings,
+}
+
+/**
+ * `asked` is whether we showed the prompt before; `showRationale` is
+ * `shouldShowRequestPermissionRationale` now. Asked before and no rationale means
+ * "Don't allow" was chosen twice, so the prompt will not come back.
+ */
+fun notificationAsk(asked: Boolean, showRationale: Boolean): NotificationAsk =
+    if (asked && !showRationale) NotificationAsk.Settings else NotificationAsk.Prompt

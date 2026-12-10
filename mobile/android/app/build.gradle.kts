@@ -51,6 +51,16 @@ android {
         }
     }
 
+    // A test copy that installs NEXT TO the Play version (own package, own data, own name):
+    //   ./gradlew assembleSideload  ->  app/build/outputs/apk/sideload/app-sideload.apk
+    // It is built like the release, signed with the debug key, and is never uploaded to Play.
+    buildTypes.create("sideload") {
+        initWith(buildTypes.getByName("release"))
+        applicationIdSuffix = ".test"
+        signingConfig = signingConfigs.getByName("debug")
+        matchingFallbacks += listOf("release")
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

@@ -21,11 +21,15 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.wusla.hams.core.DictationKind
 import com.wusla.hams.core.FieldBridge
 import com.wusla.hams.core.FieldInfo
 import com.wusla.hams.core.FieldKind
 import com.wusla.hams.core.Hams
+import com.wusla.hams.core.ListeningService
 import com.wusla.hams.core.Mic
+import com.wusla.hams.core.Pad
+import com.wusla.hams.core.Phase
 import com.wusla.hams.ui.MainActivity
 import com.wusla.hams.ui.theme.HamsTheme
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +67,7 @@ class HamsKeyboardService :
     private val main = Handler(Looper.getMainLooper())
     private var nextToken = 1L
     private var fieldKey: String? = null
+    private var lastPackage: String? = null
     @Volatile private var field = FieldInfo(0uL, "", "", FieldKind.TEXT)
 
     /** What the keyboard UI shows about the current field. */
@@ -132,7 +137,10 @@ class HamsKeyboardService :
         // A normal tab and a private one can look alike otherwise.
         val private = FieldKinds.isPrivate(info.imeOptions)
         val key = "$pkg:${info.fieldId}:${info.inputType}:$private"
-        if (key != fieldKey || field.token == 0uL) {
+        // Another app in between means it is not the same box, even if the ids happen to match.
+        val interrupted = lastPackage != null && lastPackage != pkg
+        lastPackage = pkg
+        if (key != fieldKey || field.token == 0uL || interrupted) {
             fieldKey = key
             field = FieldInfo(nextToken++.toULong(), pkg, appLabel(pkg), FieldKinds.kindOf(info.inputType), private)
         }
@@ -152,9 +160,17 @@ class HamsKeyboardService :
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        // The keyboard went away mid-dictation (app switched, field closed):
-        // don't keep the mic open for nobody.
-        Hams.engineOrNull?.let { if (it.isRecording()) it.cancel() }
+        // The keyboard went away mid-dictation (a tap outside, another app, the screen turning off).
+        // A hands-free recording goes on: ListeningService keeps it alive and its notification
+        // holds Stop and Cancel. A hold-to-talk one has lost its finger, so it ends here like a
+        // release would (the words are written, or copied if the field is gone) instead of
+        // being thrown away.
+        Hams.engineOrNull?.let { engine ->
+            if (engine.isRecording() && !ListeningService.active) {
+                // Nothing keeps the mic alive (Android refused the service): don't record silence.
+                engine.cancel()
+            } else if (engine.isRecording() && !Hams.status.value.locked) engine.release(if (Hams.status.value.kind == DictationKind.COMMAND) Pad.COMMAND else Pad.DICTATE)
+        }
         inputViewShown = false
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         super.onFinishInputView(finishingInput)
@@ -162,9 +178,20 @@ class HamsKeyboardService :
 
     override fun onFinishInput() {
         super.onFinishInput()
-        // No field: anything still being transcribed is copied, not typed.
+        if (dictationInFlight()) {
+            // Keep the field the dictation started in: coming back to the very same box before
+            // Stop types the words there. `commit` fails with no input connection, and the engine
+            // then copies them, so nothing lands in a box it wasn't started in.
+            return
+        }
         field = field.copy(token = 0uL)
         fieldKey = null
+    }
+
+    /** A recording, or the writing after it, is going on. */
+    private fun dictationInFlight(): Boolean = when (Hams.status.value.phase) {
+        Phase.RECORDING, Phase.TRANSCRIBING, Phase.POLISHING, Phase.DELIVERING -> true
+        else -> false
     }
 
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {

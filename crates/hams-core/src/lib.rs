@@ -13,6 +13,7 @@ pub mod data;
 pub mod desktop;
 pub mod error;
 pub mod input;
+pub mod insights;
 pub mod llm;
 pub mod notes;
 pub mod paths;

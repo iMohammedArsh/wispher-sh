@@ -21,6 +21,11 @@ import com.wusla.hams.core.FieldKind
 import com.wusla.hams.core.Hams
 import com.wusla.hams.core.Pad
 import com.wusla.hams.core.Phase
+import com.wusla.hams.ui.components.VoiceDrag
+import com.wusla.hams.ui.components.VoiceEnd
+import com.wusla.hams.ui.components.VoiceHint
+import com.wusla.hams.ui.components.voiceGesture
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -85,11 +90,11 @@ fun TryFieldLifecycle() {
 }
 
 /**
- * Hold to talk into [TryField]: press starts, lifting the finger stops. A quick
- * double tap locks hands-free (the engine's own tap timing), exactly like the
- * keyboard's mic pad.
+ * Hold to talk into [TryField]: press starts, lifting the finger stops. Sliding up locks
+ * hands-free (tap the mic again to finish) and sliding left cancels, exactly like the
+ * keyboard's mic pad ([voiceGesture]).
  */
-fun Modifier.holdToTalk(enabled: Boolean, onBlocked: () -> Unit = {}): Modifier = composed {
+fun Modifier.holdToTalk(enabled: Boolean, drag: VoiceDrag? = null, onBlocked: () -> Unit = {}): Modifier = composed {
     val view = LocalView.current
     val focus = LocalFocusManager.current
     val packageName = view.context.packageName
@@ -119,21 +124,23 @@ fun Modifier.holdToTalk(enabled: Boolean, onBlocked: () -> Unit = {}): Modifier 
         }
         onClick(label = if (Hams.status.value.phase == Phase.RECORDING) "Stop and write" else "Start listening") { toggle() }
     }.pointerInput(enabled) {
+        val lockPx = 72.dp.toPx()
+        val cancelPx = 96.dp.toPx()
         awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false)
             val engine = Hams.engineOrNull
             if (!enabled || engine == null) {
+                awaitFirstDown(requireUnconsumed = false)
                 waitUntilUp()
                 onBlocked()
                 return@awaitEachGesture
             }
-            focus.clearFocus()
-            TryField.attach(packageName)
-            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-            engine.press(Pad.DICTATE)
-            waitUntilUp()
-            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_RELEASE)
-            engine.release(Pad.DICTATE)
+            // A press while hands-free is on finishes it (the engine's rule); it is not a new hold.
+            val wasRecording = Hams.status.value.phase == Phase.RECORDING
+            val end = voiceGesture(engine, Pad.DICTATE, view, lockPx, cancelPx, drag) {
+                focus.clearFocus()
+                TryField.attach(packageName)
+            }
+            if (end == VoiceEnd.Tap && !wasRecording) VoiceHint.tapped()
         }
     }
 }

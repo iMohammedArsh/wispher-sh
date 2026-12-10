@@ -857,6 +857,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_account_sign_out_device(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_backup_json(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_can_undo(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_cancel(
@@ -895,11 +897,15 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_history_update(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_insights_json(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_is_recording(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_languages_json(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_last_dictation(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_lock(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_model_ready(
     ): Int
@@ -920,6 +926,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hams_mobile_checksum_method_hamsengine_release(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_release_model(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_restore_backup(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_restyle_last(
     ): Int
@@ -1070,6 +1078,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_account_sign_out_device(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_backup_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_can_undo(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1108,12 +1118,16 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_history_update(`ptr`: Long,`id`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
+    external fun uniffi_hams_mobile_fn_method_hamsengine_insights_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_is_recording(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_languages_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_last_dictation(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_hams_mobile_fn_method_hamsengine_lock(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_model_ready(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_models_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1134,6 +1148,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_release_model(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_restore_backup(`ptr`: Long,`backup`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_restyle_last(`ptr`: Long,`style`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_retry(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1398,6 +1414,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_account_sign_out_device() and 0xFFFF) != 38479) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_backup_json() and 0xFFFF) != 62341) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_can_undo() and 0xFFFF) != 932) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1455,6 +1474,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_history_update() and 0xFFFF) != 47507) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_insights_json() and 0xFFFF) != 20557) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_is_recording() and 0xFFFF) != 51647) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1462,6 +1484,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_last_dictation() and 0xFFFF) != 49921) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_lock() and 0xFFFF) != 44556) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_model_ready() and 0xFFFF) != 18521) {
@@ -1492,6 +1517,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_release_model() and 0xFFFF) != 64347) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_restore_backup() and 0xFFFF) != 17924) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_restyle_last() and 0xFFFF) != 57723) {
@@ -2533,6 +2561,13 @@ public interface HamsEngineInterface {
     fun `accountSignOutDevice`(`id`: kotlin.String)
     
     /**
+     * A copy of the dictations, notes, words and snippets as one file the person keeps, with
+     * the text of the file as the result. The streak and stats come back by themselves after a
+     * restore (they are counted from the dictations). Settings, keys and the account are not in it.
+     */
+    fun `backupJson`(): kotlin.String
+    
+    /**
      * Whether Undo / Rewrite still apply to the field under the keyboard.
      */
     fun `canUndo`(): kotlin.Boolean
@@ -2612,6 +2647,11 @@ public interface HamsEngineInterface {
      */
     fun `historyUpdate`(`id`: kotlin.Long, `text`: kotlin.String): kotlin.UInt
     
+    /**
+     * JSON `Insights`: the words, styles and apps used most, this week and for all time.
+     */
+    fun `insightsJson`(): kotlin.String
+    
     fun `isRecording`(): kotlin.Boolean
     
     /**
@@ -2623,6 +2663,11 @@ public interface HamsEngineInterface {
      * Blocking (disk). The newest dictation, for the Heard / Written strip.
      */
     fun `lastDictation`(): Dictation?
+    
+    /**
+     * Slide-up on the mic: the recording being held goes on hands-free after the finger lifts.
+     */
+    fun `lock`()
     
     /**
      * Whether the selected model is downloaded. Dictating may not need it: `speech_ready`.
@@ -2677,6 +2722,12 @@ public interface HamsEngineInterface {
      * the next dictation.
      */
     fun `releaseModel`()
+    
+    /**
+     * Put a backup file's text back. Adds what's missing, changes nothing that is here.
+     * Result: JSON counts of what was added, or an error saying the file isn't a Hams backup.
+     */
+    fun `restoreBackup`(`backup`: kotlin.String): kotlin.String
     
     /**
      * Blocking (may call the AI). Rewrite the last dictation in `style`
@@ -3116,6 +3167,25 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 
     
     /**
+     * A copy of the dictations, notes, words and snippets as one file the person keeps, with
+     * the text of the file as the result. The streak and stats come back by themselves after a
+     * restore (they are counted from the dictations). Settings, keys and the account are not in it.
+     */
+    @Throws(HamsException::class)override fun `backupJson`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_backup_json(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Whether Undo / Rewrite still apply to the field under the keyboard.
      */override fun `canUndo`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
@@ -3427,6 +3497,23 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
     }
     
 
+    
+    /**
+     * JSON `Insights`: the words, styles and apps used most, this week and for all time.
+     */
+    @Throws(HamsException::class)override fun `insightsJson`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_insights_json(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
     override fun `isRecording`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithHandle {
@@ -3471,6 +3558,21 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
     }
     )
     }
+    
+
+    
+    /**
+     * Slide-up on the mic: the recording being held goes on hands-free after the finger lifts.
+     */override fun `lock`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_lock(
+        it,
+        _status)
+}
+    }
+    
     
 
     
@@ -3639,6 +3741,25 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 }
     }
     
+    
+
+    
+    /**
+     * Put a backup file's text back. Adds what's missing, changes nothing that is here.
+     * Result: JSON counts of what was added, or an error saying the file isn't a Hams backup.
+     */
+    @Throws(HamsException::class)override fun `restoreBackup`(`backup`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_restore_backup(
+        it,
+        
+        FfiConverterString.lower(`backup`),_status)
+}
+    }
+    )
+    }
     
 
     

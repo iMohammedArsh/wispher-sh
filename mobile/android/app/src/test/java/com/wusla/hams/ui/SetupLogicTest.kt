@@ -13,6 +13,13 @@ class SetupLogicTest {
     }
 
     @Test
+    fun notificationsAreAskedForUntilAndroidStopsShowingThePrompt() {
+        assertEquals(NotificationAsk.Prompt, notificationAsk(asked = false, showRationale = false))
+        assertEquals(NotificationAsk.Prompt, notificationAsk(asked = true, showRationale = true))
+        assertEquals(NotificationAsk.Settings, notificationAsk(asked = true, showRationale = false))
+    }
+
+    @Test
     fun aDownloadOnWifiWithRoomJustStarts() {
         assertEquals(DownloadCheck.Ok, downloadCheck(sizeMb = 466, freeBytes = 5 * gb, onMeteredNetwork = false))
     }

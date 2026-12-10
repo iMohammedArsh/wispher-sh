@@ -8,6 +8,14 @@
     <!-- Only to ask before a large download on mobile data. Nothing about the network is sent anywhere. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- A recording goes on when the keyboard hides or the screen turns off, with a notification that says so
+         and has Stop, Pause and Cancel. The mic still opens only while you dictate. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Android 16: the "listening" chip in the status bar. -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
 
@@ -46,5 +54,10 @@
                 android:name="android.view.im"
                 android:resource="@xml/method" />
         </service>
+
+        <service
+            android:name=".core.ListeningService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
     </application>
 </manifest>

@@ -324,3 +324,33 @@ fun openAppSettings(context: Context) {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
     )
 }
+
+// ---- notifications (a recording that outlives the keyboard shows one) ----------------------------
+
+/** Always true below Android 13, where notifications need no permission. */
+fun notificationsAllowed(context: Context): Boolean =
+    android.os.Build.VERSION.SDK_INT < 33 ||
+        androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+        android.content.pm.PackageManager.PERMISSION_GRANTED
+
+/** Ask for the notification permission, or go to where it can be turned on once Android won't ask. */
+fun askForNotifications(context: Context) {
+    val prefs = context.getSharedPreferences("hams_setup", Context.MODE_PRIVATE)
+    var activity: Activity? = null
+    var current: Context? = context
+    while (current is ContextWrapper) {
+        if (current is Activity) { activity = current; break }
+        current = current.baseContext
+    }
+    val rationale = activity?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.POST_NOTIFICATIONS) } ?: false
+    if (activity == null || android.os.Build.VERSION.SDK_INT < 33 ||
+        notificationAsk(prefs.getBoolean("asked_notifications", false), rationale) == NotificationAsk.Settings
+    ) {
+        context.startActivity(
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        return
+    }
+    prefs.edit().putBoolean("asked_notifications", true).apply()
+    ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4402)
+}

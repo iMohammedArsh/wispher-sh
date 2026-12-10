@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The test copy (package com.wusla.hams.test) is named differently so the two can be told apart. -->
+<resources>
+    <string name="app_name">Hams Test</string>
+    <string name="keyboard_name">Hams Test keyboard</string>
+    <string name="subtype_label">Voice</string>
+</resources>

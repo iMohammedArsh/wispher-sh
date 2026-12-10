@@ -67,6 +67,12 @@ fun YouIndex(model: AppModel, setArea: (String) -> Unit) {
 
     model.stats?.let { StatsCard(it) }
 
+    Spacer(Modifier.height(12.dp))
+    Panel(padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
+        ValueRow("Insights", "", { setArea("insights") }, "Your most used words and styles, by week", icon = R.drawable.ic_sparkle)
+        ValueRow("Backup", "", { setArea("backup") }, "Save your dictations and streak to a file, or restore them", icon = R.drawable.ic_shield)
+    }
+
     // The switch people look for first: words appearing while you speak.
     Spacer(Modifier.height(12.dp))
     Panel(padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {

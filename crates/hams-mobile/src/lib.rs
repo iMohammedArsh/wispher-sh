@@ -565,6 +565,11 @@ impl HamsEngine {
         self.controller.send(Input::Toggle);
     }
 
+    /// Slide-up on the mic: the recording being held goes on hands-free after the finger lifts.
+    pub fn lock(&self) {
+        self.controller.send(Input::Lock);
+    }
+
     /// Finish the current recording and insert it.
     pub fn stop(&self) {
         self.controller.send(Input::Stop);
@@ -967,6 +972,26 @@ impl HamsEngine {
         Ok(self.store.export(json)?)
     }
 
+    /// A copy of the dictations, notes, words and snippets as one file the person keeps, with
+    /// the text of the file as the result. The streak and stats come back by themselves after a
+    /// restore (they are counted from the dictations). Settings, keys and the account are not in it.
+    pub fn backup_json(&self) -> Result<String> {
+        Ok(self.store.backup()?)
+    }
+
+    /// Put a backup file's text back. Adds what's missing, changes nothing that is here.
+    /// Result: JSON counts of what was added, or an error saying the file isn't a Hams backup.
+    pub fn restore_backup(&self, backup: String) -> Result<String> {
+        let restored = self.store.restore(&backup)?;
+        self.host.on_data_changed();
+        json(&restored)
+    }
+
+    /// JSON `Insights`: the words, styles and apps used most, this week and for all time.
+    pub fn insights_json(&self) -> Result<String> {
+        json(&self.store.insights()?)
+    }
+
     /// Today's date as `YYYY-MM-DD`, for the export's file name.
     pub fn today(&self) -> Result<String> {
         Ok(self.store.today()?)
@@ -1149,6 +1174,9 @@ impl HamsEngine {
             // Words appear while you speak from the first dictation; it can be turned
             // off in You -> Clean-up if the battery matters more.
             adjusted.live_preview = true;
+            // A phone locks by sliding up from the mic; a first tap that waits for a second one
+            // only made the recorder flash and vanish. The switch is still in You -> Clean-up.
+            adjusted.double_tap_lock = false;
         }
         // Phones that were set up before words-while-you-speak became the default get it
         // once, too. Asked once only (the marker), so turning it off later sticks.

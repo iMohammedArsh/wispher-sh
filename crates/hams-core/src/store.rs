@@ -875,6 +875,151 @@ impl Store {
         Ok(out)
     }
 
+    /// What the person uses most (words, styles, apps), this week and for all time.
+    /// Counted from the newest 20 000 dictations; imported rows are left out like in `stats`.
+    pub fn insights(&self) -> AppResult<crate::insights::Insights> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT date(created_at/1000,'unixepoch','localtime'),
+                    CAST(strftime('%H', created_at/1000,'unixepoch','localtime') AS INTEGER),
+                    text, style, app, words
+             FROM history WHERE delivery != 'imported' ORDER BY created_at DESC LIMIT 20000",
+        )?;
+        let rows: Vec<crate::insights::Row> = stmt
+            .query_map([], |r| {
+                Ok(crate::insights::Row {
+                    day: r.get(0)?,
+                    hour: r.get::<_, i64>(1)?.clamp(0, 23) as u8,
+                    text: r.get(2)?,
+                    style: r.get(3)?,
+                    app: r.get(4)?,
+                    words: r.get(5)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        drop(stmt);
+        // Local dates for today and the 13 days before, oldest first.
+        let mut dates = Vec::with_capacity(14);
+        for back in (0..14).rev() {
+            dates.push(conn.query_row("SELECT date('now','localtime', ?1)", [format!("-{back} days")], |r| r.get::<_, String>(0))?);
+        }
+        let (previous, week) = dates.split_at(7);
+        Ok(crate::insights::compute(&rows, week, previous))
+    }
+
+    /// A copy of everything the person made, as one JSON file they can keep and restore
+    /// later: dictations (with their style, app and pinned flag), notes, words and snippets.
+    /// The day streak and stats are not stored: they are counted from the dictations again.
+    /// Settings, keys and the account are not in it.
+    pub fn backup(&self) -> AppResult<String> {
+        let conn = self.conn.lock();
+        let history = conn
+            .prepare("SELECT created_at, text, raw, app, style, delivery, duration_ms, pinned FROM history ORDER BY created_at")?
+            .query_map([], |r| {
+                Ok(serde_json::json!({
+                    "created_at": r.get::<_, i64>(0)?, "text": r.get::<_, String>(1)?, "raw": r.get::<_, String>(2)?,
+                    "app": r.get::<_, String>(3)?, "style": r.get::<_, String>(4)?, "delivery": r.get::<_, String>(5)?,
+                    "duration_ms": r.get::<_, i64>(6)?, "pinned": r.get::<_, i64>(7)? != 0,
+                }))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let notes = conn
+            .prepare(
+                "SELECT created_at, duration_ms, title, transcript, summary, kind FROM notes
+                 WHERE status = 'done' ORDER BY created_at",
+            )?
+            .query_map([], |r| {
+                Ok(serde_json::json!({
+                    "created_at": r.get::<_, i64>(0)?, "duration_ms": r.get::<_, i64>(1)?, "title": r.get::<_, String>(2)?,
+                    "transcript": r.get::<_, String>(3)?, "summary": r.get::<_, String>(4)?, "kind": r.get::<_, String>(5)?,
+                }))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        drop(conn);
+        Ok(serde_json::to_string(&serde_json::json!({
+            "format": BACKUP_FORMAT,
+            "version": BACKUP_VERSION,
+            "saved_at": now_ms(),
+            "history": history,
+            "notes": notes,
+            "dictionary": self.dictionary()?.iter().map(|d| serde_json::json!({ "term": d.term, "replacement": d.replacement, "source": d.source })).collect::<Vec<_>>(),
+            "snippets": self.snippets()?.iter().map(|s| serde_json::json!({ "trigger": s.trigger, "expansion": s.expansion })).collect::<Vec<_>>(),
+        }))?)
+    }
+
+    /// Put a [`backup`](Self::backup) back. Adds what is missing and never changes or deletes
+    /// what is here: a dictation, note, word or snippet already present is skipped, so restoring
+    /// the same file twice, or onto a phone that has some of it, doubles nothing.
+    pub fn restore(&self, json: &str) -> AppResult<Restored> {
+        let file: BackupFile = serde_json::from_str(json).map_err(|_| crate::error::AppError::Other(BACKUP_UNREADABLE.into()))?;
+        if file.format != BACKUP_FORMAT {
+            return Err(crate::error::AppError::Other(BACKUP_UNREADABLE.into()));
+        }
+        if file.version > BACKUP_VERSION {
+            return Err(crate::error::AppError::Other("This backup is from a newer Hams. Update Hams, then try again.".into()));
+        }
+        let mut out = Restored::default();
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        for h in &file.history {
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM history WHERE created_at = ?1 AND text = ?2)",
+                params![h.created_at, h.text],
+                |r| r.get(0),
+            )?;
+            if exists || h.text.trim().is_empty() {
+                out.skipped += 1;
+                continue;
+            }
+            tx.execute(
+                "INSERT INTO history(created_at, text, raw, app, style, delivery, duration_ms, words, pinned)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![h.created_at, h.text, h.raw, h.app, h.style, h.delivery, h.duration_ms, word_count(&h.text), h.pinned],
+            )?;
+            out.dictations += 1;
+        }
+        for n in &file.notes {
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM notes WHERE created_at = ?1 AND transcript = ?2)",
+                params![n.created_at, n.transcript],
+                |r| r.get(0),
+            )?;
+            if exists || n.transcript.trim().is_empty() {
+                out.skipped += 1;
+                continue;
+            }
+            let kind = if n.kind.is_empty() { "voice" } else { n.kind.as_str() };
+            tx.execute(
+                "INSERT INTO notes(created_at, duration_ms, title, transcript, summary, words, kind)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![n.created_at, n.duration_ms, n.title, n.transcript, n.summary, word_count(&n.transcript), kind],
+            )?;
+            out.notes += 1;
+        }
+        for d in &file.dictionary {
+            let term = d.term.trim();
+            if term.is_empty() {
+                continue;
+            }
+            let added = tx.execute(
+                "INSERT OR IGNORE INTO dictionary(term, replacement, source, created_at) VALUES (?1, ?2, ?3, ?4)",
+                params![term, d.replacement, if d.source.is_empty() { "user" } else { d.source.as_str() }, now_ms()],
+            )?;
+            out.words += added;
+        }
+        for s in &file.snippets {
+            if s.trigger.trim().is_empty() || s.expansion.is_empty() {
+                continue;
+            }
+            out.snippets += tx.execute(
+                "INSERT OR IGNORE INTO snippets(trigger, expansion, created_at) VALUES (?1, ?2, ?3)",
+                params![s.trigger.trim(), s.expansion, now_ms()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(out)
+    }
+
     /// Delete every dictation, note, project, word, snippet and suggestion, then make the
     /// database file forget them too (a deleted row's text can otherwise stay in the file's
     /// free pages and in its write-ahead log). Settings and the account stay: signing out and
@@ -892,6 +1037,82 @@ impl Store {
         conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")?;
         Ok(())
     }
+}
+
+/// What a backup file is called inside, and the newest layout this build can read.
+const BACKUP_FORMAT: &str = "hams-backup";
+const BACKUP_VERSION: u32 = 1;
+const BACKUP_UNREADABLE: &str = "That file isn't a Hams backup.";
+
+#[derive(Deserialize)]
+struct BackupFile {
+    format: String,
+    version: u32,
+    #[serde(default)]
+    history: Vec<BackupDictation>,
+    #[serde(default)]
+    notes: Vec<BackupNote>,
+    #[serde(default)]
+    dictionary: Vec<BackupWord>,
+    #[serde(default)]
+    snippets: Vec<BackupSnippet>,
+}
+
+#[derive(Deserialize)]
+struct BackupDictation {
+    created_at: i64,
+    text: String,
+    #[serde(default)]
+    raw: String,
+    #[serde(default)]
+    app: String,
+    #[serde(default)]
+    style: String,
+    #[serde(default)]
+    delivery: String,
+    #[serde(default)]
+    duration_ms: i64,
+    #[serde(default)]
+    pinned: bool,
+}
+
+#[derive(Deserialize)]
+struct BackupNote {
+    created_at: i64,
+    #[serde(default)]
+    duration_ms: i64,
+    #[serde(default)]
+    title: String,
+    transcript: String,
+    #[serde(default)]
+    summary: String,
+    #[serde(default)]
+    kind: String,
+}
+
+#[derive(Deserialize)]
+struct BackupWord {
+    term: String,
+    #[serde(default)]
+    replacement: Option<String>,
+    #[serde(default)]
+    source: String,
+}
+
+#[derive(Deserialize)]
+struct BackupSnippet {
+    trigger: String,
+    expansion: String,
+}
+
+/// What [`Store::restore`] added (and how many it skipped because they were already here).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Restored {
+    pub dictations: i64,
+    pub notes: i64,
+    pub words: usize,
+    pub snippets: usize,
+    pub skipped: i64,
 }
 
 #[cfg(test)]
@@ -1097,5 +1318,75 @@ mod tests {
             }
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_backup_restores_onto_a_fresh_phone_with_the_streak_and_everything() {
+        let old = Store::open_in_memory().unwrap();
+        let day = 86_400_000;
+        let now = now_ms();
+        for back in 0..3 {
+            let id = old
+                .add_history_at(&NewHistory { text: "Send the notes to Anna", raw: "send the notes to anna", app: "Mail", style: "casual", delivery: "typed", duration_ms: 2000 }, now - back * day)
+                .unwrap();
+            if back == 0 {
+                old.set_pinned(id, true).unwrap();
+            }
+        }
+        old.add_note("Standup", "We shipped it", "Shipped", 5000).unwrap();
+        old.upsert_dictionary("Hams", Some("Hams"), "user").unwrap();
+        old.upsert_snippet("addr", "1 Main Street").unwrap();
+        let file = old.backup().unwrap();
+
+        let fresh = Store::open_in_memory().unwrap();
+        let restored = fresh.restore(&file).unwrap();
+        assert_eq!((restored.dictations, restored.notes, restored.words, restored.snippets, restored.skipped), (3, 1, 1, 1, 0));
+        assert_eq!(fresh.stats().unwrap().current_streak, 3, "the streak is counted from the restored dictations");
+        let newest = fresh.recent_history(1).unwrap().remove(0);
+        assert_eq!((newest.style.as_str(), newest.app.as_str(), newest.raw.as_str(), newest.pinned), ("casual", "Mail", "send the notes to anna", true));
+        assert_eq!(fresh.notes("").unwrap().len(), 1);
+        assert_eq!(fresh.snippets().unwrap()[0].expansion, "1 Main Street");
+    }
+
+    #[test]
+    fn restoring_twice_adds_nothing_and_keeps_what_is_here() {
+        let store = Store::open_in_memory().unwrap();
+        store.add_history(&NewHistory { text: "Hello there", ..Default::default() }).unwrap();
+        store.upsert_dictionary("Anna", Some("Anna S."), "user").unwrap();
+        let file = store.backup().unwrap();
+        store.upsert_dictionary("Anna", Some("Changed"), "user").unwrap();
+
+        let again = store.restore(&file).unwrap();
+        assert_eq!((again.dictations, again.words), (0, 0));
+        assert_eq!(again.skipped, 1);
+        assert_eq!(store.dictionary().unwrap()[0].replacement.as_deref(), Some("Changed"), "what is here wins");
+        assert_eq!(store.history("", 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_backup_is_refused_without_changing_anything() {
+        let store = Store::open_in_memory().unwrap();
+        for bad in ["", "not json", "{}", r#"{"format":"something-else","version":1}"#, r#"{"format":"hams-backup","version":99}"#] {
+            assert!(store.restore(bad).is_err(), "{bad}");
+        }
+        assert!(store.history("", 10).unwrap().is_empty());
+        let message = store.restore("not json").unwrap_err().to_string();
+        assert!(!message.contains("not json"), "the file's content is not echoed");
+    }
+
+    #[test]
+    fn insights_count_this_weeks_words_from_the_store() {
+        let store = Store::open_in_memory().unwrap();
+        let day = 86_400_000;
+        let now = now_ms();
+        store.add_history_at(&NewHistory { text: "budget review budget", style: "formal", app: "Mail", ..Default::default() }, now).unwrap();
+        store.add_history_at(&NewHistory { text: "budget review old", style: "formal", ..Default::default() }, now - 20 * day).unwrap();
+        let out = store.insights().unwrap();
+        assert_eq!(out.week.dictations, 1);
+        assert_eq!(out.week.top_words[0].name, "budget");
+        assert_eq!(out.all_time.dictations, 2);
+        assert_eq!(out.week_days.len(), 7);
+        assert_eq!(out.week_days.last().unwrap().1, 3);
+        assert_eq!(out.week.top_styles[0].name, "formal");
     }
 }

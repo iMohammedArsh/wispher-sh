@@ -31,6 +31,7 @@ import com.wusla.hams.ui.components.Rule
 import com.wusla.hams.ui.components.StepDot
 import com.wusla.hams.ui.components.Tone
 import com.wusla.hams.ui.components.bounceClick
+import com.wusla.hams.ui.askForNotifications
 import com.wusla.hams.ui.micPromptCanBeShownAgain
 import com.wusla.hams.ui.openAppSettings
 import com.wusla.hams.ui.openKeyboardSettings
@@ -70,6 +71,11 @@ fun SetupChecklist(
                 if (!granted && !micPromptCanBeShownAgain(context)) openAppSettings(context)
             }
         },
+        Check(
+            "Notifications allowed",
+            "Lets Hams show that it is still listening, with Stop, if the keyboard goes away.",
+            setup.notificationsAllowed,
+        ) { askForNotifications(context) },
         Check(
             when (model.speechPlace) {
                 SpeechPlace.Cloud -> "Speech: Hams cloud"

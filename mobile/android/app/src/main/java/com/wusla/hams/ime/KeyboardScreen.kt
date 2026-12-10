@@ -73,7 +73,10 @@ import com.wusla.hams.core.SettingsDoc
 import com.wusla.hams.core.io
 import com.wusla.hams.R
 import com.wusla.hams.ui.components.HamsIcon
+import com.wusla.hams.ui.components.VoiceEnd
+import com.wusla.hams.ui.components.VoiceHint
 import com.wusla.hams.ui.components.liveTail
+import com.wusla.hams.ui.components.voiceGesture
 import com.wusla.hams.ui.components.LevelBars
 import com.wusla.hams.ui.components.Mark
 import com.wusla.hams.ui.components.diffOf
@@ -147,6 +150,13 @@ fun KeyboardScreen(service: HamsKeyboardService) {
         if (catalog.isEmpty()) io { Parse.languages(languagesJson()) }.onSuccess { list -> catalog = list.associateBy { it.code } }
         if (engine.isRecording()) notice = null
     }
+    // The "how the mic works" hint after a tap that wasn't a hold goes away by itself.
+    LaunchedEffect(notice) {
+        if (notice == VoiceHint.TEXT) {
+            delay(VoiceHint.VISIBLE_MS)
+            if (notice == VoiceHint.TEXT) notice = null
+        }
+    }
     LaunchedEffect(status) {
         if (status.phase == Phase.ERROR) {
             notice = status.message
@@ -219,6 +229,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                         phase = status.phase,
                         result = undoable.takeIf { notice == null && !working },
                         onOpenApp = { service.openApp(it) },
+                        onNotice = { notice = it },
                     )
                     Spacer(Modifier.height(8.dp))
                     KeyRow(service, editor, spaceLabel)
@@ -493,6 +504,7 @@ private fun MicPad(
     phase: Phase,
     result: Dictation?,
     onOpenApp: (String?) -> Unit,
+    onNotice: (String) -> Unit,
 ) {
     val c = Tokens.colors
     val view = LocalView.current
@@ -515,7 +527,7 @@ private fun MicPad(
 
     val density = LocalDensity.current
     val cancelDistance = with(density) { 96.dp.toPx() }
-    var cancelled by remember { mutableStateOf(false) }
+    val lockDistance = with(density) { 72.dp.toPx() }
 
     // The hold gesture: press, hold until every finger is up, sliding sideways cancels.
     val hold: Modifier = if (blocker != null) {
@@ -528,22 +540,9 @@ private fun MicPad(
     } else {
         Modifier.pointerInput(pad) {
             awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                cancelled = false
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                engine?.press(pad)
-                while (true) {
-                    val event = awaitPointerEvent()
-                    val change = event.changes.firstOrNull { it.id == down.id }
-                    if (change != null && !cancelled && abs(change.position.x - down.position.x) > cancelDistance) {
-                        cancelled = true
-                        view.performHapticFeedback(HapticFeedbackConstants.REJECT)
-                        engine?.cancel()
-                    }
-                    if (event.changes.none { it.pressed }) break
-                }
-                if (!cancelled) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_RELEASE)
-                engine?.release(pad)
+                val end = if (engine == null) VoiceEnd.Tap else voiceGesture(engine, pad, view, lockDistance, cancelDistance, null)
+                // Not a hold: say how the mic works instead of flashing the recorder.
+                if (end == VoiceEnd.Tap) onNotice(VoiceHint.TEXT)
             }
         }
     }
@@ -603,7 +602,7 @@ private fun MicPad(
                     )
                     if (!working) {
                         Text(
-                            if (pad == Pad.COMMAND) "\"friendlier\", \"in Malayalam\"" else "Double-tap to keep listening. Slide aside to cancel.",
+                            if (pad == Pad.COMMAND) "\"friendlier\", \"in Malayalam\"" else "Slide up to lock it hands-free. Slide aside to cancel.",
                             style = HamsType.small, color = c.muted, maxLines = 3, overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -710,7 +709,7 @@ private fun VoicePanel(
                     when {
                         kind == DictationKind.COMMAND -> "Say what to change…"
                         liveWords -> "Say something…"
-                        else -> "Listening… for words as you speak, turn on Live preview in the app (You → Clean-up) and download the phone model."
+                        else -> "Listening… Each sentence shows once you pause."
                     },
                     style = HamsType.written.copy(fontSize = if (liveWords) 21.sp else 16.sp, lineHeight = if (liveWords) 28.sp else 22.sp), color = c.faint,
                 )
@@ -724,7 +723,7 @@ private fun VoicePanel(
         }
         LevelBars(level, live = !paused, color = c.voice, modifier = Modifier.fillMaxWidth().height(54.dp))
         Row(Modifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (locked) "Hands-free is on" else "Slide sideways to cancel", style = HamsType.small.copy(fontSize = 12.sp), color = c.muted, modifier = Modifier.weight(1f))
+            Text(if (locked) "Hands-free is on" else "Slide up to lock · slide left to cancel", style = HamsType.small.copy(fontSize = 12.sp), color = c.muted, modifier = Modifier.weight(1f))
             if (locked) Text("Pause keeps what you said", style = HamsType.small.copy(fontSize = 12.sp), color = c.muted)
         }
         Row(Modifier.fillMaxWidth().height(52.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

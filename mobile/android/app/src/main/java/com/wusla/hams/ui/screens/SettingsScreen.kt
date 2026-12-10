@@ -76,6 +76,8 @@ fun SettingsScreen(model: AppModel, area: String?, requestMic: ((Boolean) -> Uni
                     "engine" -> EngineArea(model)
                     "colour" -> ColourArea()
                     "privacy" -> PrivacyArea(model)
+                    "insights" -> InsightsArea(model)
+                    "backup" -> BackupArea(model)
                     "help" -> HelpArea(model)
                     "setup" -> {
                         ScreenTitle("Setup check", "Everything Hams needs to type for you. Tap a row that isn't done to fix it.")
@@ -84,6 +86,8 @@ fun SettingsScreen(model: AppModel, area: String?, requestMic: ((Boolean) -> Uni
                         Muted("Is the speech model here, is your server awake, and can it write Malayalam?")
                         Spacer(Modifier.height(8.dp))
                         SpeechCheckCard()
+                        Spacer(Modifier.height(12.dp))
+                        SpeechTestCard(model)
                         if (model.rulesVersion > 0) {
                             Muted("Writing rules ${model.rulesVersion}. Hams fetches newer emoji names and voice commands by itself.")
                         }
@@ -99,6 +103,8 @@ private fun ModelArea(model: AppModel) {
     val c = Tokens.colors
     val s = model.settings ?: return
     ScreenTitle("Speech packs", "Whisper runs on this phone, so your voice never leaves it. Bigger packs are more accurate, especially for languages other than English.")
+    // Changed the pack? Say a sentence here to see that it works and how fast it is.
+    SpeechTestCard(model, Modifier.padding(bottom = 12.dp))
     if (model.speechPlace == SpeechPlace.Cloud) {
         Panel(modifier = Modifier.padding(bottom = 12.dp)) {
             Muted("You're on Hams cloud, so no pack is needed. A downloaded one takes over when the cloud can't be reached.")

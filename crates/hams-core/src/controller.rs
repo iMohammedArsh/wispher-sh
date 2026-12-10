@@ -30,6 +30,10 @@ use crate::store::{self, NewHistory, Store};
 use crate::stt::{self, CancelFn, SttRequest, Transcriber};
 use crate::text;
 
+/// A dictation that is still recording after this long is finished by itself. The recorder
+/// stops keeping audio at ten minutes (`audio::push`), so a longer one would only leave the
+/// mic open for nothing, and on a phone a recording can now outlive the keyboard.
+const MAX_DICTATION: Duration = Duration::from_secs(10 * 60);
 /// A press shorter than this is a tap, not a hold.
 const TAP: Duration = Duration::from_millis(220);
 /// How long to wait for the second tap of a double-tap.
@@ -204,6 +208,8 @@ pub enum Input {
     Hotkey(HotkeyAction),
     /// Mic button in the main window: start hands-free, or finish.
     Toggle,
+    /// Slide-up on the phone's mic: a recording being held goes on hands-free.
+    Lock,
     /// Finish button in the overlay.
     Stop,
     /// Cancel button in the overlay.
@@ -212,6 +218,8 @@ pub enum Input {
     Note(Option<NoteOptions>),
     PasteLast,
     TapExpired(u64),
+    /// A dictation reached [`MAX_DICTATION`]: finish it.
+    TooLong(u64),
     Finished(u64),
     /// Send the last dictation that failed in speech-to-text once more.
     Retry,
@@ -584,11 +592,29 @@ impl Actor {
                     self.cancel();
                 }
             }
+            Input::TooLong(session) => {
+                if matches!(&self.state, State::Recording(r) if r.session == session) {
+                    tracing::info!("Recording reached {} min: finishing it", MAX_DICTATION.as_secs() / 60);
+                    self.finish();
+                }
+            }
             Input::Toggle => match self.state {
                 State::Idle => self.start(Kind::Dictate, Binding::Dictate, Mode::Locked, None).await,
                 State::Recording(_) => self.finish(),
                 State::Processing(_) => {}
             },
+            Input::Lock => {
+                if let State::Recording(rec) = &mut self.state {
+                    // A press that has not been let go yet turns into a hands-free recording and
+                    // its release is ignored. (A first tap waiting for a second has no release coming.)
+                    let finger_down = rec.mode == Mode::Hold;
+                    if rec.kind != Kind::Note && matches!(rec.mode, Mode::Hold | Mode::PendingTap) {
+                        rec.mode = Mode::Locked;
+                        rec.ignore_next_release = finger_down;
+                        self.deps.ui.status(&recording_status(rec));
+                    }
+                }
+            }
             Input::Stop => {
                 if matches!(self.state, State::Recording(_)) {
                     self.finish();
@@ -799,12 +825,21 @@ impl Actor {
 
         // Escape is only swallowed for dictations; a note leaves the keyboard alone.
         self.deps.recording.store(kind != Kind::Note, Ordering::Release);
+        let session = self.next_session;
+        self.next_session += 1;
         let meter = {
-            let (recorder, ui) = (Arc::clone(&self.deps.recorder), Arc::clone(&self.deps.ui));
+            let (recorder, ui, tx) = (Arc::clone(&self.deps.recorder), Arc::clone(&self.deps.ui), self.tx.clone());
+            let limit = (kind == Kind::Dictate).then_some(MAX_DICTATION);
             tokio::spawn(async move {
                 let mut tick = tokio::time::interval(Duration::from_millis(50));
+                let began = Instant::now();
+                let mut told = false;
                 loop {
                     tick.tick().await;
+                    if !told && limit.is_some_and(|limit| began.elapsed() >= limit) {
+                        told = true;
+                        let _ = tx.send(Input::TooLong(session));
+                    }
                     ui.level(recorder.level());
                     if let Some(level) = recorder.system_level() {
                         ui.system_level(level);
@@ -820,8 +855,6 @@ impl Actor {
         let draft = note.and_then(|n| n.id).map(|id| (id, started_at));
         let refiner = (kind == Kind::Dictate).then(|| self.refiner(&settings, target.as_ref())).flatten();
         let chunks = matches!(kind, Kind::Note | Kind::Dictate).then(|| spawn_chunks(&self.deps, &settings, kind, link, draft, refiner));
-        let session = self.next_session;
-        self.next_session += 1;
         let rec = Recording {
             session,
             kind,
@@ -1032,15 +1065,18 @@ fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink,
     let chunks = tokio::spawn(async move {
         // A dictation or a note can be cut wherever the speaker pauses (a note's pieces
         // are a little longer, see `PieceRules::note`). Automatic means a Hams server
-        // (asked once, then remembered). The question is asked here, not when
+        // (asked once, then remembered), or Hams cloud when this device can't show live words. The question is asked here, not when
         // recording starts, so it can't delay that.
         let at_pauses = matches!(kind, Kind::Dictate | Kind::Note)
             && match pause_pieces {
                 Some(on) => on,
-                None => {
-                    speech == SpeechEngine::Remote
-                        && tokio::task::spawn_blocking(move || stt_probe.judges_speech()).await.unwrap_or(false)
-                }
+                None => match speech {
+                    SpeechEngine::Remote => tokio::task::spawn_blocking(move || stt_probe.judges_speech()).await.unwrap_or(false),
+                    // Hams cloud with no model on this device to show live words: the finished
+                    // sentences are all there is to show while talking, so cut at pauses.
+                    SpeechEngine::Cloud => !preview_shows,
+                    SpeechEngine::Local => false,
+                },
             };
         let language_is_fixed = request.language != "auto";
         let rules = if kind == Kind::Note { PieceRules::note(language_is_fixed) } else { PieceRules::quick(language_is_fixed) };
@@ -2036,6 +2072,68 @@ mod tests {
         h.send(Input::Stop);
         settle().await;
         assert_eq!(h.delivered(), vec!["Hello"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn sliding_up_locks_a_held_recording_and_lifting_the_finger_does_not_end_it() {
+        let h = harness("Hello there", None);
+        h.press();
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        h.send(Input::Lock);
+        settle().await;
+        assert!(h.ui.statuses.lock().iter().any(|s| s.phase == Phase::Recording && s.locked), "the status says hands-free");
+        h.release();
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert!(h.delivered().is_empty(), "the lift that follows the lock must not end the recording");
+        h.send(Input::Stop);
+        settle().await;
+        assert_eq!(h.delivered(), vec!["Hello there".to_string()]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn locking_with_nothing_recording_does_nothing() {
+        let h = harness("Hello", None);
+        h.send(Input::Lock);
+        settle().await;
+        assert_eq!(*h.recorder.starts.lock(), 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn hams_cloud_without_live_words_shows_its_sentences_as_they_finish() {
+        let h = harness("hello there", None);
+        let speech = SpeechSettings { engine: SpeechEngine::Cloud, ..SpeechSettings::default() };
+        h.settings.save(Settings { pause_pieces: None, speech, live_preview: true, ..Settings::default() }).unwrap();
+        h.stt.no_preview.store(true, Ordering::SeqCst);
+        *h.recorder.pauses.lock() = 1;
+        h.press();
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        assert_eq!(*h.ui.partials.lock(), vec!["Hello there".to_string()], "no phone model, so the finished sentence is shown");
+        h.release();
+        settle().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn hams_cloud_with_live_words_keeps_one_piece() {
+        // The phone's own model shows the words; the cloud writes the pasted text in one go.
+        let h = harness("hello there", None);
+        let speech = SpeechSettings { engine: SpeechEngine::Cloud, ..SpeechSettings::default() };
+        h.settings.save(Settings { pause_pieces: None, speech, live_preview: true, ..Settings::default() }).unwrap();
+        *h.recorder.pauses.lock() = 1;
+        assert_eq!(pieces_taken(&h).await, 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_dictation_left_open_is_finished_after_ten_minutes() {
+        let h = harness("Hello", None);
+        h.send(Input::Toggle);
+        settle().await;
+        tokio::time::sleep(MAX_DICTATION - Duration::from_secs(5)).await;
+        settle().await;
+        assert!(h.delivered().is_empty(), "still recording just before the limit");
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        settle().await;
+        assert_eq!(h.delivered(), vec!["Hello".to_string()], "the limit finishes it like Stop would");
+        assert_eq!(h.phases().last(), Some(&Phase::Done));
     }
 
     #[tokio::test(start_paused = true)]

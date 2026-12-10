@@ -34,6 +34,11 @@ data class Setup(
     val micAllowed: Boolean = false,
     /** Hams cloud, a typed server, or a downloaded speech pack: dictation has something to run on. */
     val speechReady: Boolean = false,
+    /**
+     * Notifications may be shown: a recording that goes on after the keyboard hides says so in one.
+     * Not part of [complete]: dictation works without it while the keyboard is up.
+     */
+    val notificationsAllowed: Boolean = true,
 ) {
     /** Everything Hams needs, including being the keyboard that is in use. */
     val complete get() = keyboardEnabled && keyboardSelected && micAllowed && speechReady
@@ -122,6 +127,7 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
             keyboardSelected = selected,
             micAllowed = Mic.hasPermission(context),
             speechReady = Hams.engineOrNull?.speechReady() == true,
+            notificationsAllowed = notificationsAllowed(context),
         )
     }
 
