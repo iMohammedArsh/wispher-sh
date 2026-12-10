@@ -140,7 +140,10 @@ describe("limits", () => {
       expect((await start("old@example.com")).status).toBe(200);
       expect(outbox.at(-1)!.to).toEqual(["old@example.com"]);
       for (let i = 0; i < 2; i++) await start("old@example.com");
-      expect((await start("old@example.com")).status).toBe(503);
+      const spent = await start("old@example.com");
+      expect(spent.status).toBe(503);
+      // Everyone gets this answer once the day's budget is gone, and it points to Google.
+      expect(JSON.stringify(spent.json)).toContain("Google");
     } finally {
       env.EMAIL_DAILY_MAX = max;
     }

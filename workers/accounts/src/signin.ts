@@ -13,6 +13,8 @@ const EMAIL_DAILY_MAX = 90;
 /** The share of them an address without an account may use up. */
 const NEW_ADDRESS_SHARE = 0.7;
 const CANT_SEND = "Couldn't send the email. Try again.";
+/** The day's whole budget is gone. This holds for every address, so it says nothing about any one. */
+const BUDGET_USED = "We can't send more sign-in codes today. Continue with Google instead, or try again tomorrow.";
 const WRONG_CODE = "That code is wrong or has expired.";
 
 const codeHash = (env: Env, email: string, code: string) => hmac(env.CODE_PEPPER, `code|${email}|${code}`);
@@ -53,7 +55,7 @@ async function mayEmail(env: Env, email: string): Promise<boolean> {
   }
   if ((await count(env, "mail", "all", DAY)) > max) {
     console.error("sign-in email budget is used up for today");
-    throw new HttpError(503, CANT_SEND);
+    throw new HttpError(503, BUDGET_USED);
   }
   return true;
 }
