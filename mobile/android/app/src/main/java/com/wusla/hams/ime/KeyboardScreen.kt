@@ -115,6 +115,8 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     val partial by Hams.partial.collectAsState()
     val dataVersion by Hams.dataVersion.collectAsState()
     val ready by Hams.ready.collectAsState()
+    val clip by service.clip.collectAsState()
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
 
     var last by remember { mutableStateOf<Dictation?>(null) }
@@ -130,6 +132,8 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     var picker by remember { mutableStateOf(false) }
     var catalog by remember { mutableStateOf<Map<String, Lang>>(emptyMap()) }
     var packTip by remember { mutableStateOf(false) }
+    // The pack only writes English but the user speaks other languages: not dismissible for good.
+    var needsMultilingual by remember { mutableStateOf(false) }
     val tipPrefs = remember { service.getSharedPreferences("hams_keyboard", android.content.Context.MODE_PRIVATE) }
 
     // After each dictation (history is written right after delivery), refresh the strip.
@@ -144,8 +148,10 @@ fun KeyboardScreen(service: HamsKeyboardService) {
             languages = it.languages
             val suggested = engine.recommendedModel()
             val onPhone = it.json.optJSONObject("speech")?.optString("engine").let { e -> e != "cloud" && e != "remote" }
-            packTip = onPhone && suggested.startsWith("small") && !it.model.startsWith("small") &&
-                !tipPrefs.getBoolean("pack_tip_dismissed", false)
+            val need = if (onPhone) PackAdvice.need(it.model, it.languages, suggested) else PackAdvice.Need.NONE
+            needsMultilingual = need == PackAdvice.Need.MULTILINGUAL
+            packTip = need == PackAdvice.Need.MULTILINGUAL ||
+                (need == PackAdvice.Need.BETTER && !tipPrefs.getBoolean("pack_tip_dismissed", false))
         }
         if (catalog.isEmpty()) io { Parse.languages(languagesJson()) }.onSuccess { list -> catalog = list.associateBy { it.code } }
         if (engine.isRecording()) notice = null
@@ -199,7 +205,14 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                 showLanguage = ready,
                 onLanguage = { if (languages.size >= 2) picker = true else service.openApp("languages") },
                 onLongLanguage = { picker = true },
+                clip = clip,
+                onPaste = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    service.pasteClip()
+                },
+                onDismissClip = { service.dismissClip() },
                 packTip = packTip,
+                packTipEnglishOnly = needsMultilingual,
                 onPackTip = { service.openApp("languages") },
                 onDismissPackTip = {
                     packTip = false
@@ -283,7 +296,11 @@ private fun Strip(
     showLanguage: Boolean,
     onLanguage: () -> Unit,
     onLongLanguage: () -> Unit,
+    clip: ClipOffer?,
+    onPaste: () -> Unit,
+    onDismissClip: () -> Unit,
     packTip: Boolean,
+    packTipEnglishOnly: Boolean,
     onPackTip: () -> Unit,
     onDismissPackTip: () -> Unit,
     onUndo: () -> Unit,
@@ -313,14 +330,17 @@ private fun Strip(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // What you just copied comes first, like a suggestion on a typing keyboard.
+                    if (clip != null) PasteChip(ClipSuggestions.preview(clip.text), onPaste, onDismissClip)
                     when {
-                        packTip -> PackTip(onPackTip, onDismissPackTip)
+                        packTip -> PackTip(packTipEnglishOnly, onPackTip, onDismissPackTip)
                         last != null -> {
                             StripChip("Undo", icon = R.drawable.ic_undo, enabled = busy == null, onClick = onUndo)
                             REWRITES.forEach { (style, label) ->
                                 StripChip(if (busy == label) "$label…" else label, enabled = busy == null) { onRewrite(style, label) }
                             }
                         }
+                        clip != null -> {}
                         else -> {
                             Mark(size = 14, tint = c.mint)
                             Text("Hams cleans it up as you speak", style = HamsType.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -403,6 +423,42 @@ private fun StripChip(text: String, icon: Int? = null, enabled: Boolean = true, 
     }
 }
 
+/**
+ * "Paste" with a preview of what was just copied: one tap types it, so nobody has to
+ * long-press the field and find Paste in the menu. The small ✕ waves it away.
+ */
+@Composable
+private fun PasteChip(preview: String, onPaste: () -> Unit, onDismiss: () -> Unit) {
+    val c = Tokens.colors
+    val shape = RoundedCornerShape(50)
+    Row(
+        Modifier
+            .clip(shape)
+            .background(c.dataSoft)
+            .border(1.dp, c.border, shape),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier
+                .clickable(onClick = onPaste)
+                .semantics { contentDescription = "Paste what you copied: $preview" }
+                .padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HamsIcon(R.drawable.ic_paste, tint = c.text, size = 15.dp)
+            Spacer(Modifier.width(6.dp))
+            Text(preview, style = HamsType.label, color = c.text, maxLines = 1)
+        }
+        Box(
+            Modifier
+                .clickable(onClick = onDismiss)
+                .semantics { contentDescription = "Dismiss the paste suggestion" }
+                .padding(start = 4.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
+            contentAlignment = Alignment.Center,
+        ) { HamsIcon(R.drawable.ic_close, tint = c.muted, size = 13.dp) }
+    }
+}
+
 /** The dictation language. With several, a tap lists them; with one or none a tap opens Languages in the app. A long press always lists them. */
 @Composable
 private fun LanguageChip(language: String, onTap: () -> Unit, onLongPress: () -> Unit) {
@@ -471,20 +527,21 @@ private fun LanguageRow(title: String, subtitle: String?, selected: Boolean, onC
 
 /** A one-time hint that a bigger speech pack suits the user's languages. The ✕ hides it for good. */
 @Composable
-private fun PackTip(onOpen: () -> Unit, onDismiss: () -> Unit) {
+private fun PackTip(englishOnly: Boolean, onOpen: () -> Unit, onDismiss: () -> Unit) {
     val c = Tokens.colors
     Row(
         Modifier.clip(RoundedCornerShape(50)).background(c.surface).border(1.dp, c.border, RoundedCornerShape(50)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "Wrong language? Get the better pack",
+            if (englishOnly) "This pack only writes English. Get one for your languages" else "Wrong language? Get the better pack",
             style = HamsType.label, color = c.text,
             modifier = Modifier.clickable(onClick = onOpen).padding(start = 12.dp, top = 7.dp, bottom = 7.dp, end = 6.dp),
         )
-        Box(
+        // An English-only pack can't serve the languages, so that hint stays until it is fixed.
+        if (!englishOnly) Box(
             Modifier.clickable(onClick = onDismiss).semantics { contentDescription = "Dismiss" }.padding(horizontal = 8.dp, vertical = 7.dp),
-        ) { HamsIcon(R.drawable.ic_close, tint = c.muted, size = 13.dp) }
+        ) { HamsIcon(R.drawable.ic_close, tint = c.muted, size = 13.dp) } else Spacer(Modifier.width(8.dp))
     }
 }
 

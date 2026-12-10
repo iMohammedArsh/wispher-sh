@@ -1,7 +1,10 @@
 package com.wusla.hams.ime
 
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Intent
 import android.inputmethodservice.InputMethodService
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
@@ -83,8 +86,56 @@ class HamsKeyboardService :
     private val _editor = MutableStateFlow(Editor())
     val editor: StateFlow<Editor> = _editor.asStateFlow()
 
+    // ---- the Paste chip: what the user just copied, one tap away ---------------------------
+
+    private val _clip = MutableStateFlow<ClipOffer?>(null)
+    /** A fresh, non-sensitive copy to offer on the strip, or null. Held in memory only. */
+    val clip: StateFlow<ClipOffer?> = _clip.asStateFlow()
+    private var handledClip = 0L
+    private val clipboard by lazy { getSystemService(ClipboardManager::class.java) }
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { refreshClip() }
+
+    /**
+     * Look at the clipboard and decide whether to offer it. The description (type, time, the
+     * "sensitive" flag password managers set) is read first; the text itself only when the rules
+     * say a chip could show. Nothing is offered in password or private fields.
+     */
+    private fun refreshClip() {
+        val cm = clipboard
+        val blocked = field.kind == FieldKind.PASSWORD || field.private
+        val desc = try { if (blocked) null else cm?.primaryClipDescription } catch (_: Exception) { null }
+        if (desc == null || !desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) && !desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML)) {
+            _clip.value = null
+            return
+        }
+        val sensitive = Build.VERSION.SDK_INT >= 33 && desc.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) == true
+        val stamp = desc.timestamp
+        // Cheap checks first, so a stale or sensitive clip's text is never read.
+        if (ClipSuggestions.offer("x", stamp, sensitive, false, handledClip, System.currentTimeMillis()) == null) {
+            _clip.value = null
+            return
+        }
+        val text = try { cm?.primaryClip?.getItemAt(0)?.text?.toString() } catch (_: Exception) { null }
+        _clip.value = ClipSuggestions.offer(text, stamp, sensitive, false, handledClip, System.currentTimeMillis())
+    }
+
+    /** Type the offered copy into the field (replacing a selection), then retire the chip. */
+    fun pasteClip() {
+        val offer = _clip.value ?: return
+        currentInputConnection?.commitText(offer.text, 1)
+        handledClip = offer.stamp
+        _clip.value = null
+    }
+
+    /** The user waved the chip away; the same copy is not offered again. */
+    fun dismissClip() {
+        _clip.value?.let { handledClip = it.stamp }
+        _clip.value = null
+    }
+
     override fun onCreate() {
         super.onCreate()
+        clipboard?.addPrimaryClipChangedListener(clipListener)
         savedState.performAttach()
         savedState.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
@@ -150,6 +201,7 @@ class HamsKeyboardService :
             kind = field.kind,
             hasSelection = info.initialSelStart != info.initialSelEnd,
         )
+        refreshClip()
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
@@ -157,6 +209,8 @@ class HamsKeyboardService :
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         inputViewShown = true
         refreshEngineState()
+        // The clipboard may have changed while another keyboard or app was in front.
+        refreshClip()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -202,6 +256,7 @@ class HamsKeyboardService :
 
     override fun onDestroy() {
         if (Hams.field === this) Hams.field = null
+        clipboard?.removePrimaryClipChangedListener(clipListener)
         scope.cancel()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         viewModelStore.clear()
