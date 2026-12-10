@@ -230,21 +230,44 @@ fn max_tokens_for(samples: usize, language: &str) -> i32 {
 
 /// Encoder frames to use for a clip shorter than a window, or 0 for Whisper's
 /// default (the full 30 s, which costs the same for a 3 s clip as for a 30 s one).
-/// 50 frames per second of audio plus a margin, rounded up to 64.
-fn audio_ctx_for(samples: usize, enabled: bool) -> i32 {
+/// 50 frames per second of audio plus a margin, rounded up to 64, and never below
+/// `floor` (a window the model was not trained on reads worse the shorter it gets).
+fn audio_ctx_for(samples: usize, enabled: bool, floor: i32) -> i32 {
     if !enabled || samples as f32 / 16_000.0 >= WINDOW_SECONDS - 1.0 {
         return 0;
     }
     let frames = (samples as f32 / 16_000.0 * 50.0) as i32 + 64;
-    ((frames + 63) / 64 * 64).clamp(384, 1500)
+    ((frames + 63) / 64 * 64).clamp(floor, 1500)
 }
 
-/// Encode only as much audio as there is. Off: it hasn't been benchmarked on the
-/// phone model yet. To try it, set this to `cfg!(any(target_os = "android", target_os = "ios"))`
-/// and compare `quiet_speech_bench` / `language_bench` with `HAMS_TEST_MODEL=base-q5_1`
-/// before and after; keep it only if WER moves by 2 points or less and language
-/// detection doesn't change.
-const SHORT_AUDIO_CTX: bool = false;
+/// The smallest window for a preview, which is only shown and never pasted.
+const PREVIEW_CTX_FLOOR: i32 = 384;
+
+/// The smallest window for text that is pasted: 15 s. Measured with
+/// `short_clips_read_the_same_with_a_short_encoder_window` on 60 clips of 1 to 2 s
+/// (six voices, ten short sentences): 384 (7.7 s) dropped or changed real words
+/// ("Send it to Anna" became "Sender to Anna": 12 word errors of 228 against 1 with the
+/// full window), while 768 read the same as the full window on `small-q5_1` and on
+/// the phone's `base-q5_1` (only "five" as "5" and "Okay" as "OK") in about half the
+/// time (219 -> 96 ms and 68 -> 32 ms on a Mac).
+const FINAL_CTX_FLOOR: i32 = 768;
+
+/// Encode only as much audio as there is when the text is pasted. On for phones, where the
+/// full window of a 1 s clip is most of the wait; the Mac's engine is fast enough as it is.
+/// Not measured on a phone or on real voices yet: only synthetic speech on a Mac.
+const SHORT_AUDIO_CTX: bool = cfg!(any(target_os = "android", target_os = "ios"));
+
+/// Lets the benchmark test run a desktop engine the way a phone's runs.
+#[cfg(test)]
+static TEST_SHORT_FINAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn short_final_window() -> bool {
+    #[cfg(test)]
+    if TEST_SHORT_FINAL.load(std::sync::atomic::Ordering::Relaxed) {
+        return true;
+    }
+    SHORT_AUDIO_CTX
+}
 
 /// Called by whisper.cpp between encoder and decoder steps; `data` is a `*const CancelFn`.
 unsafe extern "C" fn abort_trampoline(data: *mut std::ffi::c_void) -> bool {
@@ -309,7 +332,8 @@ fn decode(
     params.set_max_tokens(max_tokens_for(samples.len(), language));
     // A preview is only shown, never pasted, so it may encode just the audio there is
     // (1 s of speech then costs a fraction of a full 30 s window).
-    params.set_audio_ctx(audio_ctx_for(samples.len(), SHORT_AUDIO_CTX || request.preview));
+    let (shorten, floor) = if request.preview { (true, PREVIEW_CTX_FLOOR) } else { (short_final_window(), FINAL_CTX_FLOOR) };
+    params.set_audio_ctx(audio_ctx_for(samples.len(), shorten, floor));
     params.set_language(Some(language));
     let prompt = vocabulary_prompt(&request.vocabulary);
     if !prompt.is_empty() {
@@ -475,7 +499,15 @@ impl WhisperEngine {
         // A language pack knows its language far better than any general model.
         let loaded = match models::language_pack(&language) {
             Some(pack) => self.ensure_file(&mut slot, pack)?,
-            None => self.ensure_loaded(&mut slot, &usable_model(request)?)?,
+            None => {
+                let model = usable_model(request)?;
+                // The words shown while talking come from Small when it is installed: Large v3
+                // Turbo needs about 0.2 s a pass even with a short window and reads short clips
+                // worse that way ("lunch" as "launch"), Small takes about 0.06 s. The pasted
+                // text still comes from the chosen model.
+                let model = if request.preview { detector_for(&model, installed_small()).to_string() } else { model };
+                self.ensure_loaded(&mut slot, &model)?
+            }
         };
         let Some(limit) = piece_limit(&language) else {
             return decode(loaded, samples, request, &language, cancel);
@@ -555,8 +587,17 @@ mod tests {
     #[test]
     fn a_preview_encodes_only_the_audio_there_is() {
         // 1 s of speech: 50 frames plus margin, far below the 1500 of a full window.
-        assert!(audio_ctx_for(16_000, true) <= 384);
-        assert_eq!(audio_ctx_for(16_000, false), 0);
+        assert_eq!(audio_ctx_for(16_000, true, PREVIEW_CTX_FLOOR), 384);
+        assert_eq!(audio_ctx_for(16_000, false, PREVIEW_CTX_FLOOR), 0);
+    }
+
+    #[test]
+    fn pasted_text_keeps_a_wider_window_than_a_preview() {
+        // 1.2 s: the preview floor is 7.7 s of encoder frames, the final one 15 s.
+        assert_eq!(audio_ctx_for(19_200, true, FINAL_CTX_FLOOR), 768);
+        assert!(FINAL_CTX_FLOOR > PREVIEW_CTX_FLOOR);
+        // A clip longer than the floor still gets the audio it has, plus margin.
+        assert_eq!(audio_ctx_for(16_000 * 20, true, FINAL_CTX_FLOOR), 1088);
     }
 
     #[test]
@@ -615,16 +656,17 @@ mod tests {
 
     #[test]
     fn audio_context_is_whisper_default_unless_enabled_and_the_clip_is_short() {
-        assert_eq!(audio_ctx_for(16_000 * 4, false), 0);
-        assert_eq!(audio_ctx_for(16_000 * 30, true), 0);
-        assert_eq!(audio_ctx_for(16_000 * 29, true), 0, "a nearly full window uses the whole window");
-        assert!(!SHORT_AUDIO_CTX, "enable only after benchmarking on the phone model");
+        assert_eq!(audio_ctx_for(16_000 * 4, false, FINAL_CTX_FLOOR), 0);
+        assert_eq!(audio_ctx_for(16_000 * 30, true, FINAL_CTX_FLOOR), 0);
+        assert_eq!(audio_ctx_for(16_000 * 29, true, FINAL_CTX_FLOOR), 0, "a nearly full window uses the whole window");
+        assert!(!cfg!(any(target_os = "android", target_os = "ios")) || SHORT_AUDIO_CTX);
+        assert!(cfg!(any(target_os = "android", target_os = "ios")) || !SHORT_AUDIO_CTX, "desktop keeps the full window");
     }
 
     #[test]
     fn a_short_audio_context_covers_the_audio_in_steps_of_64() {
         for seconds in [1.0_f32, 4.0, 12.5, 25.0] {
-            let ctx = audio_ctx_for((seconds * 16_000.0) as usize, true);
+            let ctx = audio_ctx_for((seconds * 16_000.0) as usize, true, PREVIEW_CTX_FLOOR);
             assert!(ctx >= (seconds * 50.0) as i32, "{seconds}s → {ctx} frames can't hold the audio");
             assert!(ctx % 64 == 0 && (384..=1500).contains(&ctx), "{seconds}s → {ctx}");
         }
@@ -710,6 +752,77 @@ mod tests {
                 normal.as_secs_f32() / preview.as_secs_f32().max(0.0001)
             );
         }
+    }
+
+    /// Does encoding only the audio there is (instead of Whisper's full 30 s window) change
+    /// the words of SHORT clips, and how much time does it save? Every `*.wav` in
+    /// `HAMS_TEST_DIR` is transcribed both ways (a `preview` request with a fixed language
+    /// is replaced by the phone's own setting, switched on for the run), next to its `*.txt` reference. Prints word errors
+    /// against the reference for both and the median times.
+    /// `say -v Samantha -o /tmp/short/a.wav --data-format=LEI16@22050 "Okay."; echo "Okay." > /tmp/short/a.txt`
+    /// `HAMS_TEST_DIR=/tmp/short HAMS_TEST_MODEL=small-q5_1 cargo test --release short_clips -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn short_clips_read_the_same_with_a_short_encoder_window() {
+        fn words(text: &str) -> Vec<String> {
+            text.to_lowercase()
+                .split_whitespace()
+                .map(|w| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>())
+                .filter(|w| !w.is_empty())
+                .collect()
+        }
+        fn errors(reference: &[String], heard: &[String]) -> usize {
+            let mut row: Vec<usize> = (0..=heard.len()).collect();
+            for (i, r) in reference.iter().enumerate() {
+                let mut next = vec![i + 1];
+                for (j, h) in heard.iter().enumerate() {
+                    next.push((row[j] + usize::from(r != h)).min(row[j + 1] + 1).min(next[j] + 1));
+                }
+                row = next;
+            }
+            row[heard.len()]
+        }
+        let dir = std::env::var("HAMS_TEST_DIR").expect("set HAMS_TEST_DIR");
+        let model = std::env::var("HAMS_TEST_MODEL").unwrap_or_else(|_| "small".into());
+        let engine = WhisperEngine::new();
+        // (a test engine holds no state shared with other tests, but the switch is global)
+        let request = |_: bool| SttRequest { language: "en".into(), model: model.clone(), ..SttRequest::default() };
+        let mut paths: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "wav")).collect();
+        paths.sort();
+        let (mut full_times, mut short_times) = (Vec::new(), Vec::new());
+        let (mut reference_words, mut full_errors, mut short_errors, mut differ) = (0, 0, 0, 0);
+        for (n, path) in paths.iter().enumerate() {
+            let (raw, rate) = read_wav(path.to_str().unwrap());
+            let samples = crate::audio::dsp::prepare(&raw, rate).samples;
+            if n == 0 {
+                engine.transcribe(&samples, &request(false)).unwrap(); // load the model
+            }
+            let reference = words(&std::fs::read_to_string(path.with_extension("txt")).unwrap_or_default());
+            let started = std::time::Instant::now();
+            TEST_SHORT_FINAL.store(false, std::sync::atomic::Ordering::Relaxed);
+            let full = engine.transcribe(&samples, &request(false)).unwrap();
+            full_times.push(started.elapsed());
+            let started = std::time::Instant::now();
+            TEST_SHORT_FINAL.store(true, std::sync::atomic::Ordering::Relaxed);
+            let short = engine.transcribe(&samples, &request(true)).unwrap();
+            short_times.push(started.elapsed());
+            reference_words += reference.len();
+            full_errors += errors(&reference, &words(&full));
+            short_errors += errors(&reference, &words(&short));
+            if words(&full) != words(&short) {
+                differ += 1;
+                println!("{:.1}s differs: full {full:?} | short {short:?}", samples.len() as f32 / 16_000.0);
+            }
+        }
+        full_times.sort();
+        short_times.sort();
+        let mid = full_times.len() / 2;
+        println!(
+            "{} clips, {reference_words} words: word errors full {full_errors}, short window {short_errors}; {differ} clips read differently; median {:?} -> {:?}",
+            paths.len(),
+            full_times[mid],
+            short_times[mid]
+        );
     }
 
     /// What stock Whisper writes when it is told to write a language it can't spell, and what
