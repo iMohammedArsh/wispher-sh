@@ -8,6 +8,11 @@ export const releases: Release[] = [
   {
     version: "0.5.0",
     items: [
+      "Meeting notes: record a long conversation and keep it as a note with its transcript, grouped in projects. On macOS 14.2 or later it can also capture the other side of a call.",
+      "Your words show up in the overlay while you speak, and finished sentences are tidied in place if AI polish is on.",
+      "Say “fire emoji” and get 🔥. Over a hundred emoji can be dictated by name.",
+      "New installs start with the Right ⌥ key: hold it, talk, let go. Your current shortcut stays as it is, and you can change it in Settings.",
+      "If speech can’t be turned into text, Hams stops and says so instead of pasting half of it. Malayalam is never written in the wrong script.",
       "Your data is yours: choose how long history is kept, export it, or delete everything from Settings → Your data.",
       "Clearer messages when something goes wrong, with what to do next.",
       "Settings → Health → Report a problem: writes an email with a short report you can read first. Nothing is sent for you.",

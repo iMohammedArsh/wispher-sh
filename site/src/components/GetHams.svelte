@@ -40,7 +40,7 @@
           </a>
           <a class="btn ghost" href="{SITE}/install-guide/">Install guide</a>
         </div>
-        <p class="fine" data-reveal>Using Android? <a href="https://play.google.com/store/apps/details?id=com.wusla.hams">Get the voice keyboard on Google Play</a>.</p>
+        <p class="fine" data-reveal>Using Android? The voice keyboard is coming soon to Google Play.</p>
       </div>
       <div class="cmd" data-reveal>
         <div class="lab">Or, in Terminal</div>

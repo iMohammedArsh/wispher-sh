@@ -21,7 +21,7 @@
     <!-- Dark badge on the light page, light badge on the dark page. -->
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset={PRODUCT_HUNT_BADGE("light")} />
-      <img alt="Hams by Wusla - Free voice typing for Mac and Android | Product Hunt" width="250" height="54" src={PRODUCT_HUNT_BADGE("dark")} />
+      <img alt="Hams by Wusla - Free voice typing for Mac | Product Hunt" width="250" height="54" src={PRODUCT_HUNT_BADGE("dark")} />
     </picture>
   </a>
 {/if}

@@ -58,6 +58,17 @@
   }
 </script>
 
+{#snippet googleButton(primary: boolean)}
+  {#if google}
+    <div class="waiting">
+      <span class="muted">Finish signing in in your browser…</span>
+      <button class="ghost small" onclick={() => void api.accountGoogleCancel()}>Cancel</button>
+    </div>
+  {:else}
+    <button class={primary ? "primary" : ""} onclick={continueWithGoogle} disabled={busy}>Continue with Google</button>
+  {/if}
+{/snippet}
+
 <div class="signin">
   <div class="drag" data-tauri-drag-region></div>
   <div class="card">
@@ -69,25 +80,20 @@
         <p class="muted">New here? Signing in creates your account.</p>
       </header>
 
+      <!-- Google first: it needs no email, so it still works when the day's email codes are used up. -->
+      {#if app.googleSignIn}
+        {@render googleButton(true)}
+        <div class="or muted" aria-hidden="true"><span>or</span></div>
+      {/if}
+
       <form onsubmit={(e) => { e.preventDefault(); void sendCode(); }}>
         <label class="field">
           <span>Email</span>
           <!-- svelte-ignore a11y_autofocus -->
-          <input type="email" autocomplete="email" required autofocus bind:value={email} placeholder="you@example.com" />
+          <input type="email" autocomplete="email" required autofocus={!app.googleSignIn} bind:value={email} placeholder="you@example.com" />
         </label>
-        <button class="primary" type="submit" disabled={busy || !email.trim()}>Email me a code</button>
+        <button class={app.googleSignIn ? "" : "primary"} type="submit" disabled={busy || !email.trim()}>Email me a code</button>
       </form>
-
-      {#if app.googleSignIn}
-        {#if google}
-          <div class="waiting">
-            <span class="muted">Finish signing in in your browser…</span>
-            <button class="ghost small" onclick={() => void api.accountGoogleCancel()}>Cancel</button>
-          </div>
-        {:else}
-          <button onclick={continueWithGoogle} disabled={busy}>Continue with Google</button>
-        {/if}
-      {/if}
 
       <label class="news">
         <input type="checkbox" bind:checked={news} />
@@ -112,6 +118,12 @@
         <button class="ghost small" onclick={() => { step = "email"; error = ""; }}>Use another email</button>
         <button class="ghost small" onclick={sendCode} disabled={busy || wait > 0}>{wait > 0 ? `Send again in ${wait}s` : "Send again"}</button>
       </div>
+
+      <!-- Shown to everyone once the wait is over, so it says nothing about which addresses have accounts. -->
+      {#if app.googleSignIn && wait <= 0}
+        <p class="muted hint">No email yet? You can skip the code.</p>
+        {@render googleButton(false)}
+      {/if}
     {/if}
 
     {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -132,6 +144,9 @@
   .news { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
   .waiting, .links { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .waiting { font-size: 13px; }
+  .or { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+  .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }
+  .hint { margin: 0; font-size: 13px; }
   .error { margin: 0; color: var(--negative); font-size: 13px; }
   .promise { margin: 0; font-size: 12px; border-top: 1px solid var(--rule); padding-top: 14px; }
 </style>

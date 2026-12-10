@@ -53,7 +53,8 @@ fn generate() -> String {
 fn bindings_are_up_to_date() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/lib/bindings.ts");
     let fresh = generate();
-    let current = std::fs::read_to_string(&path).unwrap_or_default();
+    // A Windows checkout may turn the file's line endings into CRLF; that isn't a stale file.
+    let current = std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
     if current != fresh {
         std::fs::write(&path, &fresh).expect("write bindings.ts");
         panic!("src/lib/bindings.ts was out of date and has been regenerated. Check the diff and re-run.");
