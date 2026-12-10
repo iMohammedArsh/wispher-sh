@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Android from "./components/Android.svelte";
   import Apps from "./components/Apps.svelte";
   import Faq from "./components/Faq.svelte";
   import Features from "./components/Features.svelte";
@@ -25,6 +26,7 @@
   <TryIt />
   <HowItWorks />
   <Features />
+  <Android />
   <Privacy />
   <Keys />
   <Faq />

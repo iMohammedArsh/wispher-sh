@@ -1,12 +1,14 @@
 <script lang="ts">
   // The "Featured on Product Hunt" badge. It only appears once Product Hunt actually serves it:
-  // before the launch (or if their image host is down) the page shows nothing, never a broken image.
+  // before the launch day (or if their image host is down) the page shows nothing, never a broken image.
   // The probe runs in the browser only; the prerendered page has no badge in it.
-  import { PRODUCT_HUNT, PRODUCT_HUNT_BADGE } from "../lib/content";
+  import { PRODUCT_HUNT, PRODUCT_HUNT_BADGE, PRODUCT_HUNT_FROM } from "../lib/content";
 
   let ready = $state(false);
 
   $effect(() => {
+    // Before our day starts there is nothing to link to.
+    if (Date.now() < PRODUCT_HUNT_FROM) return;
     const probe = new Image();
     probe.onload = () => (ready = true);
     probe.src = PRODUCT_HUNT_BADGE("dark");

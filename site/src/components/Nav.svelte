@@ -35,6 +35,7 @@
     <nav aria-label="Sections">
       <a href="#try">Try it</a>
       <a href="#how">How it works</a>
+      <a href="#android">Android</a>
       <a href="#privacy">Privacy</a>
       <a href="#faq">Questions</a>
     </nav>

@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { PRIVACY, REPO, SITE } from "../lib/content";
+  import { PLAY_LIVE, PLAY_URL, PRIVACY, REPO, SITE } from "../lib/content";
 </script>
 
 <footer class="foot">
   <div class="wrap">
     <span class="name">Hams</span>
+    <a href={PLAY_LIVE ? PLAY_URL : "#android"}>{PLAY_LIVE ? "Android on Google Play" : "Android"}</a>
     <a href={PRIVACY}>Privacy</a>
     <a href="{SITE}/install-guide/">Install guide</a>
     <a href="{REPO}/releases">All releases</a>

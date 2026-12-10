@@ -1,7 +1,7 @@
 <script lang="ts">
   // The closing choice: the DMG, or one line in Terminal that installs Hams without the
   // "can't be checked" warning. The equaliser is the app's pill, turned into a skyline.
-  import { DMG, INSTALL_COMMAND, SITE } from "../lib/content";
+  import { DMG, INSTALL_COMMAND, PLAY_LIVE, PLAY_URL, SITE } from "../lib/content";
   import Words from "./Words.svelte";
 
   let copied = $state<"" | "Copied" | "Press ⌘C">("");
@@ -40,7 +40,13 @@
           </a>
           <a class="btn ghost" href="{SITE}/install-guide/">Install guide</a>
         </div>
-        <p class="fine" data-reveal>Using Android? The voice keyboard is coming soon to Google Play.</p>
+        <p class="fine" data-reveal>
+          {#if PLAY_LIVE}
+            Using Android? <a href={PLAY_URL}>Get the voice keyboard on Google Play</a>.
+          {:else}
+            Using Android? The <a href="#android">voice keyboard is coming to Google Play</a>.
+          {/if}
+        </p>
       </div>
       <div class="cmd" data-reveal>
         <div class="lab">Or, in Terminal</div>

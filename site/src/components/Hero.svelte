@@ -1,7 +1,7 @@
 <script lang="ts">
   // The first screen: a very large headline, then the plain words and the download on the left
   // and a Mac on the right that dictates the same few messages over and over, pill and all.
-  import { DMG, FRAMES, type Frame, type PillState } from "../lib/content";
+  import { DMG, FRAMES, PLAY_LIVE, PLAY_URL, type Frame, type PillState } from "../lib/content";
   import { reduced } from "../lib/motion";
   import Pair from "./Pair.svelte";
   import Pill from "./Pill.svelte";
@@ -80,7 +80,7 @@
 
 <section class="hero" aria-labelledby="hero-title">
   <div class="wrap">
-    <span class="eyebrow">Voice typing for Mac</span>
+    <span class="eyebrow">{PLAY_LIVE ? "Voice typing for Mac and Android" : "Voice typing for Mac"}</span>
     <h1 id="hero-title">
       <span class="ln"><span class="w" style="--i:0">Hold</span> <span class="w" style="--i:1">a</span> <span class="w" style="--i:2">key</span> <span class="w" style="--i:3">and</span> <span class="w" style="--i:4">talk.</span></span>
       <span class="ln"><span class="w" style="--i:5">Hams</span> <span class="w" style="--i:6">types</span> <span class="w" style="--i:7">it,</span> <span class="w mk" style="--i:8">clean.</span></span>
@@ -96,6 +96,13 @@
           <a class="btn ghost" href="#try">Try it in your browser</a>
         </div>
         <p class="fine">Free. macOS 12 or later, Apple Silicon and Intel. <a href="#get">Install with one line</a> instead.</p>
+        <p class="fine phone-line">
+          {#if PLAY_LIVE}
+            On Android? <a href={PLAY_URL}>Get the voice keyboard on Google Play</a>.
+          {:else}
+            On Android? The <a href="#android">voice keyboard is coming to Google Play</a>.
+          {/if}
+        </p>
         <ProductHunt />
       </div>
 

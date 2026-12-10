@@ -8,6 +8,22 @@ export const DMG = `${SITE}/download`;
 export const INSTALL_COMMAND = `curl -fsSL ${SITE}/install | bash`;
 export const PRIVACY = "/privacy/mac/";
 
+/** The phone app: a voice keyboard. Set PLAY_LIVE to true the day the Google Play listing is public. */
+export const PLAY_URL = "https://play.google.com/store/apps/details?id=com.wusla.hams";
+export const PLAY_LIVE = false;
+export const PLAY_TEXT = PLAY_LIVE ? "Get it on Google Play" : "Google Play · coming soon";
+
+/** What the Android section says. Only things the phone app does today. */
+export const ANDROID_POINTS: { title: string; text: string }[] = [
+  { title: "Hold, talk, let go.", text: "Switch to the Hams keyboard in any app with a text box, hold the big mic and say it. The words land in the field, cleaned up the way the Mac does it." },
+  { title: "Speech on your phone.", text: "A speech pack downloads once and recognises your voice on the phone itself. After that, dictation works offline." },
+  { title: "Words as you speak.", text: "You see the words while you talk. One tap undoes the last dictation, and another rewrites it." },
+  { title: "Careful with private things.", text: "Password boxes never record. In private fields the text is typed, but kept out of your history." },
+];
+
+/** The badge appears from the moment our Product Hunt day starts: 12:01 AM Pacific on 16 December 2026. */
+export const PRODUCT_HUNT_FROM = Date.parse("2026-12-16T08:01:00Z");
+
 /** Our Product Hunt page, and the badge image it serves (the `t` value is theirs, from their embed code). */
 export const PRODUCT_HUNT =
   "https://www.producthunt.com/products/hams-by-wusla?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-hams-by-wusla";
@@ -181,6 +197,14 @@ export const FAQ: { q: string; a: string[] }[] = [
     q: "Why do I need an account?",
     a: [
       "You sign in once with a code sent to your email, or with Google. The account holds your email, your name if you give one and which devices are signed in, so we can tell you about updates. It never holds your voice or anything you dictate, and once you’re signed in Hams works offline.",
+    ],
+  },
+  {
+    q: "Is there an Android app?",
+    a: [
+      PLAY_LIVE
+        ? "Yes. Hams for Android is a voice keyboard: install it from Google Play, switch to it in any app and hold the mic to talk. It uses the same account as the Mac, and dictation works offline once the speech pack is downloaded."
+        : "Yes, Hams for Android is a voice keyboard, and it is being tested on Google Play now. It isn’t public yet; this page links to it the day it is. It uses the same account as the Mac, and dictation works offline once the speech pack is downloaded.",
     ],
   },
   {
