@@ -8,6 +8,12 @@ export const DMG = `${SITE}/download`;
 export const INSTALL_COMMAND = `curl -fsSL ${SITE}/install | bash`;
 export const PRIVACY = "/privacy/mac/";
 
+/** Our Product Hunt page, and the badge image it serves (the `t` value is theirs, from their embed code). */
+export const PRODUCT_HUNT =
+  "https://www.producthunt.com/products/hams-by-wusla?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-hams-by-wusla";
+export const PRODUCT_HUNT_BADGE = (theme: "dark" | "light") =>
+  `https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1351392&theme=${theme}&t=1796881186028`;
+
 export type PillState =
   | { kind: "recording"; time: string }
   | { kind: "working"; label: string }

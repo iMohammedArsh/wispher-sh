@@ -5,6 +5,7 @@
   import { reduced } from "../lib/motion";
   import Pair from "./Pair.svelte";
   import Pill from "./Pill.svelte";
+  import ProductHunt from "./ProductHunt.svelte";
 
   type Spoken = Extract<Frame, { raw: string }>;
   const pick = (app: string) => FRAMES.find((f): f is Spoken => "raw" in f && f.app.startsWith(app))!;
@@ -95,6 +96,7 @@
           <a class="btn ghost" href="#try">Try it in your browser</a>
         </div>
         <p class="fine">Free. macOS 12 or later, Apple Silicon and Intel. <a href="#get">Install with one line</a> instead.</p>
+        <ProductHunt />
       </div>
 
       <div class="stage" bind:this={stage} data-state={phase} role="img" aria-label="Hams turning a spoken sentence into a clean message in {frame.app.split(' · ')[0]}">

@@ -91,6 +91,11 @@ h2 { font-size: clamp(2.2rem, 1rem + 4vw, 4.4rem); line-height: 1.02; margin-top
 .cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
 .fine { margin-top: 18px; font-size: 14px; color: var(--muted); }
 .fine a { color: var(--ink); text-underline-offset: 3px; }
+/* Product Hunt badge: fades in only once Product Hunt serves it (see ProductHunt.svelte). */
+.ph { display: inline-block; margin-top: 22px; line-height: 0; border-radius: 8px; animation: phIn 0.6s var(--ease) both; }
+.ph img { display: block; max-width: 100%; height: auto; }
+.ph:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
+@keyframes phIn { from { opacity: 0; transform: translateY(6px); } }
 
 /* nav: solid, with a coral line that fills as you scroll */
 .nav { position: sticky; top: 0; z-index: 20; background: var(--bg); border-bottom: 1px solid var(--line-soft); transition: box-shadow 300ms; }
