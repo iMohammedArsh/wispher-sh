@@ -308,6 +308,12 @@ export type Settings_Deserialize = {
 	 *  on long dictations), off otherwise (more passes for little gain).
 	 */
 	pause_pieces?: boolean | null,
+	/**
+	 *  Phones, opt-in: type each finished sentence into the field while you are still talking
+	 *  (needs Hams cloud or a Hams server, since sentences are cut at pauses). When you stop,
+	 *  the text is corrected in place: the cleaned, polished version replaces what was typed.
+	 */
+	type_while_speaking?: boolean,
 	app_styles?: boolean,
 	/**  Per-style edits to the built-in prompt and AI on/off. */
 	style_overrides?: Partial<{ [key in Style]: StyleOverride_Deserialize }>,
@@ -362,6 +368,12 @@ export type Settings_Serialize = {
 	 *  on long dictations), off otherwise (more passes for little gain).
 	 */
 	pause_pieces: boolean | null,
+	/**
+	 *  Phones, opt-in: type each finished sentence into the field while you are still talking
+	 *  (needs Hams cloud or a Hams server, since sentences are cut at pauses). When you stop,
+	 *  the text is corrected in place: the cleaned, polished version replaces what was typed.
+	 */
+	type_while_speaking: boolean,
 	app_styles: boolean,
 	/**  Per-style edits to the built-in prompt and AI on/off. */
 	style_overrides: Partial<{ [key in Style]: StyleOverride_Serialize }>,

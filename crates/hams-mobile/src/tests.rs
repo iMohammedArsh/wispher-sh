@@ -624,3 +624,117 @@ fn hams_cloud_and_a_typed_server_need_no_download() {
     engine.set_cloud_speech(false).unwrap();
     assert_eq!(engine.speech_ready(), engine.model_ready());
 }
+
+
+// ---- "Type while I speak": sentences typed into the field, then corrected in place ---------
+
+fn streaming_field(kind: FieldKind, before: &str) -> (Arc<FakeHost>, PhoneField, AppTarget) {
+    let host = FakeHost::new(kind);
+    *host.text.lock() = before.to_string();
+    let field = PhoneField {
+        host: host.clone(),
+        last: Arc::new(Mutex::new(None)),
+        streamed: Mutex::new(None),
+        retracted: std::sync::atomic::AtomicU64::new(0),
+    };
+    let target = PhoneField::target(&host.field()).unwrap();
+    (host, field, target)
+}
+
+#[test]
+fn sentences_are_typed_as_they_are_heard_and_corrected_in_place_at_the_end() {
+    let (host, field, target) = streaming_field(FieldKind::Text, "Hi Anna.");
+    assert!(field.stream_piece(1, Some(&target), "Send the report."));
+    assert_eq!(*host.text.lock(), "Hi Anna. Send the report.");
+    assert!(field.stream_piece(1, Some(&target), "call Ben at noon"));
+    // A new sentence starts with a capital, as it would in a text written all at once.
+    assert_eq!(*host.text.lock(), "Hi Anna. Send the report. Call Ben at noon");
+    // The finished text only gains a full stop: just that is typed.
+    let how = field.deliver("Send the report. Call Ben at noon.", Some(&target), DeliveryMode::Paste).unwrap();
+    assert_eq!(how, Delivered::Pasted);
+    assert_eq!(*host.text.lock(), "Hi Anna. Send the report. Call Ben at noon.");
+    assert!(host.clipboard.lock().is_none());
+    // Undo still removes the whole dictation.
+    assert_eq!(field.last.lock().as_ref().map(|l| l.text.clone()), Some(" Send the report. Call Ben at noon.".to_string()));
+}
+
+#[test]
+fn the_first_sentence_is_joined_to_the_field_like_a_text_written_all_at_once() {
+    let (host, field, target) = streaming_field(FieldKind::Text, "");
+    assert!(field.stream_piece(1, Some(&target), "hello there."));
+    assert_eq!(*host.text.lock(), "Hello there.");
+    field.deliver("Hello there. Thanks.", Some(&target), DeliveryMode::Paste).unwrap();
+    assert_eq!(*host.text.lock(), "Hello there. Thanks.");
+}
+
+#[test]
+fn a_polished_rewrite_replaces_what_was_typed() {
+    let (host, field, target) = streaming_field(FieldKind::ShortText, "");
+    assert!(field.stream_piece(1, Some(&target), "uh send me the thing tomorrow"));
+    field.deliver("Please send it tomorrow.", Some(&target), DeliveryMode::Paste).unwrap();
+    assert_eq!(*host.text.lock(), "Please send it tomorrow.");
+}
+
+#[test]
+fn if_the_user_moved_on_the_typed_text_is_left_and_the_finished_text_is_copied() {
+    let (host, field, target) = streaming_field(FieldKind::Text, "");
+    assert!(field.stream_piece(1, Some(&target), "Meet me at six."));
+    // They typed something themselves: the cursor is no longer right after what was streamed.
+    host.text.lock().push_str(" ok");
+    assert!(!field.stream_piece(1, Some(&target), "Bring the keys."), "no more typing once the cursor moved");
+    let how = field.deliver("Meet me at six. Bring the keys.", Some(&target), DeliveryMode::Paste).unwrap();
+    assert_eq!(how, Delivered::Copied);
+    assert_eq!(*host.text.lock(), "Meet me at six. ok", "their text is untouched");
+    assert_eq!(host.clipboard.lock().as_deref(), Some("Meet me at six. Bring the keys."));
+}
+
+#[test]
+fn retracting_removes_what_was_typed_and_only_that() {
+    let (host, field, target) = streaming_field(FieldKind::Text, "Note: ");
+    assert!(field.stream_piece(3, Some(&target), "Buy milk."));
+    field.stream_retract(3, Some(&target));
+    assert_eq!(*host.text.lock(), "Note: ");
+    // Nothing typed: nothing removed.
+    field.stream_retract(3, Some(&target));
+    assert_eq!(*host.text.lock(), "Note: ");
+}
+
+#[test]
+fn retracting_leaves_the_text_alone_when_the_user_has_edited_it() {
+    let (host, field, target) = streaming_field(FieldKind::Text, "");
+    assert!(field.stream_piece(1, Some(&target), "Buy milk."));
+    host.text.lock().push('!');
+    field.stream_retract(1, Some(&target));
+    assert_eq!(*host.text.lock(), "Buy milk.!");
+}
+
+#[test]
+fn a_cancelled_dictation_types_no_more() {
+    let (host, field, target) = streaming_field(FieldKind::Text, "");
+    field.stream_retract(5, Some(&target));
+    assert!(!field.stream_piece(5, Some(&target), "late sentence"), "the piece that was still being heard");
+    assert!(field.stream_piece(6, Some(&target), "the next dictation"));
+    assert_eq!(*host.text.lock(), "The next dictation");
+}
+
+#[test]
+fn nothing_is_streamed_into_fields_that_are_not_plain_text() {
+    for kind in [FieldKind::Password, FieldKind::Email, FieldKind::Url, FieldKind::Number, FieldKind::Phone] {
+        let (host, field, target) = streaming_field(kind, "");
+        assert!(!field.stream_piece(1, Some(&target), "hello"), "{kind:?}");
+        assert!(host.text.lock().is_empty());
+    }
+    // A private field (a private browser tab) is typed into once, at the end.
+    let (host, field, mut target) = streaming_field(FieldKind::Text, "");
+    target.private = true;
+    assert!(!field.stream_piece(1, Some(&target), "hello"));
+    assert!(host.text.lock().is_empty());
+}
+
+#[test]
+fn a_field_that_changed_is_not_streamed_into() {
+    let (host, field, target) = streaming_field(FieldKind::Text, "");
+    host.field.lock().token = 2;
+    assert!(!field.stream_piece(1, Some(&target), "hello"));
+    assert!(host.text.lock().is_empty());
+}

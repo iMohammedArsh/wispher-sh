@@ -35,7 +35,7 @@ mod field;
 mod logging;
 
 pub use field::FieldKind;
-use field::{format_for_field, join, utf16_len};
+use field::{correction, format_for_field, join, tail, utf16_len};
 
 uniffi::setup_scaffolding!();
 
@@ -326,9 +326,62 @@ struct LastCommit {
 struct PhoneField {
     host: Arc<dyn Host>,
     last: Arc<Mutex<Option<LastCommit>>>,
+    /// "Type while I speak": what the running dictation has typed into the field so far.
+    streamed: Mutex<Option<Streamed>>,
+    /// The newest dictation whose typed sentences were taken back: it types no more.
+    retracted: std::sync::atomic::AtomicU64,
+}
+
+/// Sentences of one dictation typed into a field before the dictation is finished.
+struct Streamed {
+    token: u64,
+    /// The two characters before the cursor when the first sentence went in, so the final text
+    /// is joined (space, capital) exactly as a text written all at once would be.
+    context: String,
+    /// Everything typed so far, as committed.
+    typed: String,
+}
+
+/// How much of the typed text is compared with the field before it is changed. The end of it is
+/// enough to know the cursor is still where the text was left.
+const VERIFY_CHARS: usize = 200;
+
+impl Streamed {
+    /// Is the typed text still right before the cursor of the field with `token`? Moving the
+    /// cursor, editing the text or changing the field all say no, and then nothing is changed.
+    fn still_there(&self, host: &dyn Host, field: &FieldInfo) -> bool {
+        if field.token != self.token || field.kind == FieldKind::Password {
+            return false;
+        }
+        let end = tail(&self.typed, VERIFY_CHARS);
+        host.text_before_cursor(utf16_len(end)) == end
+    }
 }
 
 impl PhoneField {
+    /// The dictation was typed sentence by sentence; now `text` is the finished version. Change only
+    /// what differs. If the user has moved on, leave what they have and copy the finished text.
+    fn finish_streamed(&self, run: Streamed, text: &str, token: u64, field: &FieldInfo, target: Option<&AppTarget>) -> Delivered {
+        let copy = |this: &Self| {
+            this.host.copy(text.to_string());
+            Delivered::Copied
+        };
+        if token != run.token || !run.still_there(self.host.as_ref(), field) {
+            return copy(self);
+        }
+        let joined = join(&run.context, &format_for_field(field.kind, text), field.kind);
+        let (delete, insert) = correction(&run.typed, &joined);
+        if delete > 0 && !self.host.delete_before_cursor(token, delete) {
+            return copy(self);
+        }
+        if !insert.is_empty() && !self.host.commit(token, insert) {
+            return copy(self);
+        }
+        let private = target.is_some_and(|t| t.private);
+        *self.last.lock() = Some(LastCommit { token, text: joined, private });
+        Delivered::Pasted
+    }
+
     fn target(field: &FieldInfo) -> Option<AppTarget> {
         (field.token != 0).then(|| AppTarget {
             pid: 0,
@@ -349,6 +402,10 @@ impl Desktop for PhoneField {
     fn deliver(&self, text: &str, target: Option<&AppTarget>, _mode: DeliveryMode) -> AppResult<Delivered> {
         let field = self.host.field();
         let token = target.map(|t| t.window as u64).unwrap_or(field.token);
+        // Sentences already typed while speaking: correct them in place.
+        if let Some(run) = self.streamed.lock().take() {
+            return Ok(self.finish_streamed(run, text, token, &field, target));
+        }
         // The user moved to another field (or closed the keyboard) while this
         // was being transcribed: never type into the wrong place.
         if token == 0 || field.token != token || field.kind == FieldKind::Password {
@@ -365,6 +422,46 @@ impl Desktop for PhoneField {
         } else {
             self.host.copy(text.to_string());
             Ok(Delivered::Copied)
+        }
+    }
+
+    fn stream_piece(&self, session: u64, target: Option<&AppTarget>, piece: &str) -> bool {
+        let Some(target) = target.filter(|t| !t.private) else { return false };
+        if session <= self.retracted.load(std::sync::atomic::Ordering::SeqCst) {
+            return false;
+        }
+        let field = self.host.field();
+        let token = target.window as u64;
+        // Plain text and chat boxes only: an address or a number is written once, whole.
+        if token == 0 || field.token != token || !matches!(field.kind, FieldKind::Text | FieldKind::ShortText) {
+            return false;
+        }
+        let mut run = self.streamed.lock();
+        let before = match run.as_ref() {
+            // Replacing a selection can't be taken back, so a selection is typed over only at the end.
+            None if !self.host.selected_text().is_empty() => return false,
+            None => self.host.text_before_cursor(2),
+            Some(run) if !run.still_there(self.host.as_ref(), &field) => return false,
+            Some(_) => self.host.text_before_cursor(2),
+        };
+        let typed = join(&before, &format_for_field(field.kind, piece), field.kind);
+        if typed.is_empty() || !self.host.commit(token, typed.clone()) {
+            return false;
+        }
+        match run.as_mut() {
+            Some(run) => run.typed.push_str(&typed),
+            None => *run = Some(Streamed { token, context: before, typed }),
+        }
+        true
+    }
+
+    fn stream_retract(&self, session: u64, _target: Option<&AppTarget>) {
+        self.retracted.fetch_max(session, std::sync::atomic::Ordering::SeqCst);
+        let Some(run) = self.streamed.lock().take() else { return };
+        let field = self.host.field();
+        // Only when nothing has moved: never delete text that might not be ours.
+        if run.still_there(self.host.as_ref(), &field) {
+            self.host.delete_before_cursor(run.token, utf16_len(&run.typed));
         }
     }
 
@@ -1226,7 +1323,7 @@ impl HamsEngine {
         let deps = Deps {
             recorder: Arc::clone(&recorder) as Arc<dyn Recorder>,
             stt: Arc::clone(&stt),
-            desktop: Arc::new(PhoneField { host: Arc::clone(&host), last: Arc::clone(&last) }),
+            desktop: Arc::new(PhoneField { host: Arc::clone(&host), last: Arc::clone(&last), streamed: Mutex::new(None), retracted: std::sync::atomic::AtomicU64::new(0) }),
             polisher: {
                 let secrets = Arc::clone(&secrets);
                 Arc::new(move |settings| make_polisher(&secrets, settings))

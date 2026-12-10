@@ -80,6 +80,12 @@ fun YouIndex(model: AppModel, setArea: (String) -> Unit) {
             "Show words while I speak", "Live words on the talk card and the keyboard. Uses more battery.",
             s.livePreview, { v -> model.save { edit { put("live_preview", v) } } },
         )
+        SwitchRow(
+            "Type as I speak",
+            if (s.speechEngine == "local") "Each sentence appears in the box while you talk, then Hams tidies it. Needs Hams cloud or your server: turn one on under Speech engine."
+            else "Each sentence appears in the box while you talk, then Hams tidies it when you stop.",
+            s.typeWhileSpeaking, { v -> model.save { edit { put("type_while_speaking", v) } } },
+        )
     }
 
     SectionTitle("Make it yours")

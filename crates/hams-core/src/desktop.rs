@@ -51,4 +51,18 @@ pub trait Desktop: Send + Sync {
     fn field_text(&self, _target: &AppTarget) -> Option<String> {
         None
     }
+
+    /// "Type while I speak" (phones): put one finished sentence of the dictation `session` into the
+    /// field now. The next `deliver` for the same field corrects what was typed in place instead
+    /// of adding the text again. False when nothing was typed (not supported, a private or
+    /// password field, a selection that would be replaced, or the field is no longer there); the
+    /// dictation then simply waits for the final delivery.
+    fn stream_piece(&self, _session: u64, _target: Option<&AppTarget>, _piece: &str) -> bool {
+        false
+    }
+
+    /// Take back what `stream_piece` typed (the dictation was cancelled or failed), if it is
+    /// still right before the cursor. Does nothing when nothing was typed or the user has moved
+    /// on, so it is safe to call after every dictation. Later pieces of `session` are refused.
+    fn stream_retract(&self, _session: u64, _target: Option<&AppTarget>) {}
 }

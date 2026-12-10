@@ -227,6 +227,10 @@ class SettingsDoc(val json: JSONObject, val hasApiKey: Boolean) {
     val removeFillers get() = json.optBoolean("remove_fillers", true)
     val voiceCommands get() = json.optBoolean("voice_commands", true)
     val livePreview get() = json.optBoolean("live_preview", false)
+    /** Type each finished sentence into the field while speaking, then tidy it in place (needs Hams cloud or a server). */
+    val typeWhileSpeaking get() = json.optBoolean("type_while_speaking", false)
+    /** Where speech is turned into text: "local" (this phone), "cloud" (Hams cloud) or "remote" (a server). */
+    val speechEngine: String get() = json.optJSONObject("speech")?.optString("engine").orEmpty()
     val appStyles get() = json.optBoolean("app_styles", true)
     val learnFromEdits get() = json.optBoolean("learn_from_edits", true)
     val learnFromFields get() = json.optBoolean("learn_from_fields", false)

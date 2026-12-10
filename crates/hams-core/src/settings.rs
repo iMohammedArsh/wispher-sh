@@ -159,6 +159,10 @@ pub struct Settings {
     /// is automatic: on when speech goes to a Hams server (where it measured better
     /// on long dictations), off otherwise (more passes for little gain).
     pub pause_pieces: Option<bool>,
+    /// Phones, opt-in: type each finished sentence into the field while you are still talking
+    /// (needs Hams cloud or a Hams server, since sentences are cut at pauses). When you stop,
+    /// the text is corrected in place: the cleaned, polished version replaces what was typed.
+    pub type_while_speaking: bool,
     pub app_styles: bool,
     /// Per-style edits to the built-in prompt and AI on/off.
     pub style_overrides: BTreeMap<Style, StyleOverride>,
@@ -197,6 +201,7 @@ impl Default for Settings {
             voice_commands: true,
             live_preview: false,
             pause_pieces: None,
+            type_while_speaking: false,
             app_styles: true,
             style_overrides: BTreeMap::new(),
             app_rules: Vec::new(),

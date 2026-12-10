@@ -30,6 +30,7 @@ const settings: Settings = {
   voice_commands: true,
   live_preview: false,
   pause_pieces: null,
+  type_while_speaking: false,
   app_styles: true,
   style_overrides: { messaging: { prompt: null, polish: null } },
   app_rules: [{ app: "Linear", style: "docs" }],

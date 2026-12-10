@@ -339,6 +339,9 @@ struct Chunks {
     /// A piece of a dictation couldn't be transcribed: what to tell the user. The dictation
     /// then fails as a whole instead of pasting the pieces that did work.
     failure: Option<String>,
+    /// "Type while I speak": at least one finished sentence is already in the field. The final
+    /// delivery corrects it in place; any other end of the dictation takes it back.
+    typed: bool,
 }
 
 impl Chunks {
@@ -639,9 +642,9 @@ impl Actor {
         if kept_at.elapsed() > RETRY_KEEP {
             return;
         }
-        let job = Job { kind: Kind::Dictate, locked: retained.locked, target: retained.target.clone(), started_at: retained.started_at, note: None };
         let session = self.next_session;
         self.next_session += 1;
+        let job = Job { session, kind: Kind::Dictate, locked: retained.locked, target: retained.target.clone(), started_at: retained.started_at, note: None };
         self.state = State::Processing(session);
         self.run_job(session, job, None, Some(retained));
     }
@@ -854,7 +857,7 @@ impl Actor {
         let started_at = store::now_ms();
         let draft = note.and_then(|n| n.id).map(|id| (id, started_at));
         let refiner = (kind == Kind::Dictate).then(|| self.refiner(&settings, target.as_ref())).flatten();
-        let chunks = matches!(kind, Kind::Note | Kind::Dictate).then(|| spawn_chunks(&self.deps, &settings, kind, link, draft, refiner));
+        let chunks = matches!(kind, Kind::Note | Kind::Dictate).then(|| spawn_chunks(&self.deps, &settings, kind, link, draft, refiner, session, target.clone()));
         let rec = Recording {
             session,
             kind,
@@ -901,6 +904,11 @@ impl Actor {
         self.deps.recording.store(false, Ordering::Release);
         let recorder = Arc::clone(&self.deps.recorder);
         tokio::task::spawn_blocking(move || recorder.cancel());
+        if rec.chunks.is_some() && rec.kind == Kind::Dictate {
+            // Sentences typed while speaking go away with the dictation they belong to.
+            let (desktop, session, target) = (Arc::clone(&self.deps.desktop), rec.session, rec.target.clone());
+            tokio::task::spawn_blocking(move || desktop.stream_retract(session, target.as_ref()));
+        }
         if let Some(id) = rec.note.and_then(|n| n.id) {
             if let Err(error) = self.deps.store.delete_note(id) {
                 tracing::error!("Could not discard the note: {error}");
@@ -915,7 +923,7 @@ impl Actor {
         rec.stop_tasks();
         self.deps.recording.store(false, Ordering::Release);
         self.state = State::Processing(rec.session);
-        let job = Job { kind: rec.kind, locked: rec.mode == Mode::Locked, target: rec.target, started_at: rec.started_at, note: rec.note };
+        let job = Job { session: rec.session, kind: rec.kind, locked: rec.mode == Mode::Locked, target: rec.target, started_at: rec.started_at, note: rec.note };
         self.run_job(rec.session, job, chunks, None);
     }
 
@@ -1051,8 +1059,14 @@ fn preview_possible(deps: &Deps, settings: &Settings) -> bool {
 /// (`draft`: id and start time) and reports it. A dictation keeps the raw
 /// Whisper text, so that "scratch that" and the like still work across a chunk
 /// boundary once the whole text is cleaned in one go.
-fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink, draft: Option<(i64, i64)>, refiner: Option<Refiner>) -> ChunkTask {
+#[allow(clippy::too_many_arguments)]
+fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink, draft: Option<(i64, i64)>, refiner: Option<Refiner>, session: u64, target: Option<AppTarget>) -> ChunkTask {
     let (recorder, stt, ui) = (Arc::clone(&deps.recorder), Arc::clone(&deps.stt), Arc::clone(&deps.ui));
+    let desktop = Arc::clone(&deps.desktop);
+    // "Type while I speak": a dictation into a field that may be typed into, cut at pauses.
+    // The phone's own engine only gets pieces when they were asked for outright (each is another pass).
+    let type_wanted = settings.type_while_speaking && kind == Kind::Dictate && !target.as_ref().is_some_and(|t| t.private);
+    let dictionary = deps.store.dictionary().unwrap_or_default();
     let store = Arc::clone(&deps.store);
     let mut request = stt_request(settings, &deps.store.dictionary().unwrap_or_default());
     let options = text::Options { voice_commands: settings.voice_commands, remove_fillers: settings.remove_fillers };
@@ -1070,6 +1084,7 @@ fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink,
         let at_pauses = matches!(kind, Kind::Dictate | Kind::Note)
             && match pause_pieces {
                 Some(on) => on,
+                None if type_wanted && !matches!(speech, SpeechEngine::Local) => true,
                 None => match speech {
                     SpeechEngine::Remote => tokio::task::spawn_blocking(move || stt_probe.judges_speech()).await.unwrap_or(false),
                     // Hams cloud with no model on this device to show live words: the finished
@@ -1082,6 +1097,7 @@ fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink,
         let rules = if kind == Kind::Note { PieceRules::note(language_is_fixed) } else { PieceRules::quick(language_is_fixed) };
         let poll = if at_pauses { PIECE_POLL } else { CHUNK_POLL };
         let show = at_pauses && !preview_shows;
+        let mut streaming = type_wanted && at_pauses;
         let mut out = Chunks { by_pause: at_pauses, ..Chunks::default() };
         // Only a dictation written in pieces has finished sentences to polish early.
         let refiner = refiner.filter(|_| at_pauses);
@@ -1152,8 +1168,22 @@ fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink,
             if text.is_empty() {
                 continue;
             }
+            let for_field = streaming.then(|| text.clone());
             out.texts.push(text);
             out.previous = audio;
+            // Not once the recording has ended: the final delivery has this piece already.
+            if let Some(heard) = for_field.filter(|_| !*stopped.borrow()) {
+                let piece = text::strip_controls(&text::apply_replacements(&text::clean(&heard, &options), &dictionary));
+                if !piece.trim().is_empty() {
+                    let (desktop, target) = (Arc::clone(&desktop), target.clone());
+                    if blocking(move || Ok(desktop.stream_piece(session, target.as_ref(), piece.trim()))).await.unwrap_or(false) {
+                        out.typed = true;
+                    } else {
+                        // Not here (a password box, the user moved, no connection): wait for the end.
+                        streaming = false;
+                    }
+                }
+            }
             if kind == Kind::Note {
                 let so_far = note_text(&out.texts, at_pauses);
                 if let Some((id, started_at)) = draft {
@@ -1423,6 +1453,7 @@ pub async fn restyle(
 // ---- the processing pipeline ------------------------------------------------------
 
 struct Job {
+    session: u64,
     kind: Kind,
     locked: bool,
     target: Option<AppTarget>,
@@ -1462,6 +1493,20 @@ fn captured_from(raw: Arc<RawAudio>) -> Captured {
 /// `retry` is a recording kept from a failure: it is sent again as one piece, with nothing
 /// read from the recorder. On a speech-to-text failure `keep` gets the recording (if it is
 /// short enough), so "Try again" has something to send.
+/// Takes back the sentences "Type while I speak" put into the field, unless the delivery
+/// already replaced them (it does nothing then). Runs however `process` ends, even in a bug.
+struct TypedRun {
+    desktop: Arc<dyn Desktop>,
+    session: u64,
+    target: Option<AppTarget>,
+}
+
+impl Drop for TypedRun {
+    fn drop(&mut self) {
+        self.desktop.stream_retract(self.session, self.target.as_ref());
+    }
+}
+
 async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>, retry: Option<Retained>, keep: &mut Option<Retained>) {
     let released = Instant::now();
     let status = |phase: Phase| Status {
@@ -1497,13 +1542,16 @@ async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>, retry: Option
         Some(again) => Ok(captured_from(Arc::clone(&again.audio))),
         None => blocking(move || recorder.stop()).await,
     };
-    let (mut pieces, language, previous, heard, too_long, failure) = match chunks {
+    let (mut pieces, language, previous, heard, too_long, failure, typed) = match chunks {
         Some(task) => {
-            let Chunks { texts, language, previous, heard, too_long, failure, .. } = task.await.unwrap_or_default();
-            (texts, language, previous, heard, too_long, failure)
+            let Chunks { texts, language, previous, heard, too_long, failure, typed, .. } = task.await.unwrap_or_default();
+            (texts, language, previous, heard, too_long, failure, typed)
         }
-        None => (Vec::new(), None, None, Vec::new(), false, None),
+        None => (Vec::new(), None, None, Vec::new(), false, None, false),
     };
+    // Sentences already typed into the field are corrected in place by the delivery below. Every other
+    // way out of here (an error, nothing worth keeping, a bug) ends with this taking them back.
+    let _typed = typed.then(|| TypedRun { desktop: Arc::clone(&deps.desktop), session: job.session, target: job.target.clone() });
     let earlier = pieces.len();
     let mut captured = match stopped {
         Ok(captured) => captured,
@@ -1896,6 +1944,17 @@ mod tests {
     #[derive(Default)]
     struct FakeDesktop {
         delivered: Mutex<Vec<(String, DeliveryMode)>>,
+        /// "Type while I speak": the sentences typed into the field so far. A delivery replaces
+        /// them and a retract takes them back, like the phone does.
+        typed: Mutex<Vec<String>>,
+        /// What was in the field when a delivery replaced the typed sentences.
+        replaced: Mutex<Vec<Vec<String>>>,
+        /// Sentences taken back by `stream_retract`.
+        taken_back: Mutex<Vec<Vec<String>>>,
+        /// How many times `stream_piece` was asked.
+        stream_asks: Mutex<u32>,
+        /// The field refuses typed pieces (a password box, a lost connection).
+        refuse_stream: AtomicBool,
         /// Successive reads of the focused field; the last one repeats.
         fields: Mutex<std::collections::VecDeque<String>>,
         /// Nothing is selected in the target app.
@@ -1912,7 +1971,25 @@ mod tests {
             let (id, name) = self.app.lock().clone().unwrap_or(("com.apple.TextEdit".into(), "TextEdit".into()));
             Some(AppTarget { pid: 42, id, name, window: 0, private: false })
         }
+        fn stream_piece(&self, _: u64, _: Option<&AppTarget>, piece: &str) -> bool {
+            *self.stream_asks.lock() += 1;
+            if self.refuse_stream.load(Ordering::SeqCst) {
+                return false;
+            }
+            self.typed.lock().push(piece.to_string());
+            true
+        }
+        fn stream_retract(&self, _: u64, _: Option<&AppTarget>) {
+            let typed = std::mem::take(&mut *self.typed.lock());
+            if !typed.is_empty() {
+                self.taken_back.lock().push(typed);
+            }
+        }
         fn deliver(&self, text: &str, _: Option<&AppTarget>, mode: DeliveryMode) -> AppResult<Delivered> {
+            let typed = std::mem::take(&mut *self.typed.lock());
+            if !typed.is_empty() {
+                self.replaced.lock().push(typed);
+            }
             self.delivered.lock().push((text.to_string(), mode));
             // Like the real desktop: copy-only puts it on the clipboard and pastes nothing.
             Ok(if mode == DeliveryMode::CopyOnly { Delivered::Copied } else { Delivered::Pasted })
@@ -2320,6 +2397,120 @@ mod tests {
         assert_eq!(h.delivered(), vec!["Send the report to Anna. Thanks a lot. Bye for now.".to_string()]);
         assert_eq!(*h.recorder.firsts.lock(), vec![true, false, false]);
         assert!(h.recorder.asked.lock().is_empty(), "the 30 s chunks are not used as well");
+    }
+
+    fn typing_while_speaking(transcript: &str) -> Harness {
+        let h = harness(transcript, None);
+        h.settings.save(Settings { pause_pieces: Some(true), type_while_speaking: true, ..Settings::default() }).unwrap();
+        h
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn finished_sentences_are_typed_while_speaking_and_corrected_in_place_at_the_end() {
+        let h = typing_while_speaking("unused");
+        *h.recorder.pauses.lock() = 2;
+        heard(&h, &["Send the report to Anna.", "Um, call Ben about lunch.", "Bye for now."]);
+        h.press();
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        // Cleaned sentence by sentence (no filler), and nothing is delivered yet.
+        assert_eq!(*h.desktop.typed.lock(), vec!["Send the report to Anna.".to_string(), "Call Ben about lunch.".to_string()]);
+        assert!(h.delivered().is_empty());
+        h.release();
+        settle().await;
+        assert_eq!(h.delivered(), vec!["Send the report to Anna. call Ben about lunch. Bye for now.".to_string()]);
+        assert_eq!(h.desktop.replaced.lock().len(), 1, "the delivery replaced what was typed");
+        assert!(h.desktop.typed.lock().is_empty());
+        assert!(h.desktop.taken_back.lock().is_empty(), "nothing was left to take back");
+        assert_eq!(h.store.history("", 10).unwrap().len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn nothing_is_typed_while_speaking_unless_it_is_switched_on() {
+        let h = in_pieces("unused");
+        *h.recorder.pauses.lock() = 2;
+        heard(&h, &["One sentence.", "Another sentence.", "The last one."]);
+        h.press();
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        assert_eq!(*h.desktop.stream_asks.lock(), 0);
+        h.release();
+        settle().await;
+        assert_eq!(h.delivered().len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_phones_own_engine_is_not_cut_into_pieces_just_for_typing() {
+        // type_while_speaking alone, with pieces left on automatic and this device's engine.
+        let h = harness("hello there", None);
+        h.settings.save(Settings { type_while_speaking: true, ..Settings::default() }).unwrap();
+        *h.recorder.pauses.lock() = 2;
+        h.press();
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        assert_eq!(*h.desktop.stream_asks.lock(), 0);
+        assert!(h.recorder.firsts.lock().is_empty());
+        h.release();
+        settle().await;
+        assert_eq!(h.delivered(), vec!["Hello there".to_string()]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_hams_server_is_cut_into_pieces_for_typing_without_asking() {
+        let h = hosted(true, None);
+        h.settings.save(Settings { type_while_speaking: true, speech: SpeechSettings { engine: SpeechEngine::Remote, ..h.settings.get().speech }, ..Settings::default() }).unwrap();
+        *h.recorder.pauses.lock() = 1;
+        h.press();
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        assert_eq!(*h.desktop.stream_asks.lock(), 1);
+        h.release();
+        settle().await;
+        assert_eq!(h.delivered().len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_field_that_refuses_is_asked_once_and_the_text_still_arrives_at_the_end() {
+        let h = typing_while_speaking("unused");
+        h.desktop.refuse_stream.store(true, Ordering::SeqCst);
+        *h.recorder.pauses.lock() = 3;
+        heard(&h, &["First one.", "Second one.", "Third one.", "The end."]);
+        h.press();
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        assert_eq!(*h.desktop.stream_asks.lock(), 1, "it gives up on the first refusal");
+        h.release();
+        settle().await;
+        assert_eq!(h.delivered(), vec!["First one. Second one. Third one. The end.".to_string()]);
+        assert!(h.desktop.replaced.lock().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cancelling_takes_the_typed_sentences_back() {
+        let h = typing_while_speaking("unused");
+        *h.recorder.pauses.lock() = 2;
+        heard(&h, &["Send the report.", "Call Ben."]);
+        h.press();
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        assert_eq!(h.desktop.typed.lock().len(), 2);
+        h.send(Input::Cancel);
+        settle().await;
+        assert!(h.desktop.typed.lock().is_empty());
+        assert_eq!(h.desktop.taken_back.lock().len(), 1);
+        assert!(h.delivered().is_empty());
+        assert!(h.store.history("", 10).unwrap().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_dictation_that_fails_takes_what_it_typed_back() {
+        let h = typing_while_speaking("unused");
+        *h.recorder.tail_level.lock() = Some(0.3);
+        *h.recorder.pauses.lock() = 1;
+        *h.stt.queue.lock() = [Ok("Meet me at noon.".to_string()), Err(AppError::Transcription("boom".into()))].into();
+        h.press();
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        assert_eq!(h.desktop.typed.lock().len(), 1);
+        h.release();
+        settle().await;
+        assert!(h.delivered().is_empty());
+        assert!(h.desktop.typed.lock().is_empty(), "no half-written text is left in the field");
+        assert_eq!(h.desktop.taken_back.lock().len(), 1);
+        assert!(last_error(&h).is_some_and(|e| e.can_retry));
     }
 
     #[tokio::test(start_paused = true)]

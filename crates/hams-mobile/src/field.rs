@@ -87,6 +87,24 @@ pub fn utf16_len(text: &str) -> u32 {
     text.encode_utf16().count() as u32
 }
 
+/// The last `max_chars` characters of `text` (all of it when it is shorter).
+pub fn tail(text: &str, max_chars: usize) -> &str {
+    let skip = text.chars().count().saturating_sub(max_chars);
+    match text.char_indices().nth(skip) {
+        Some((at, _)) => &text[at..],
+        None => "",
+    }
+}
+
+/// The smallest edit that turns `typed` (which ends right before the cursor) into `wanted`:
+/// delete this many UTF-16 units, then insert this text. Most of a corrected dictation is what
+/// was already typed, so only the part that differs is deleted and written again (no blink).
+pub fn correction(typed: &str, wanted: &str) -> (u32, String) {
+    let same = typed.chars().zip(wanted.chars()).take_while(|(a, b)| a == b).count();
+    let at = |text: &str| text.char_indices().nth(same).map_or(text.len(), |(i, _)| i);
+    (utf16_len(&typed[at(typed)..]), wanted[at(wanted)..].to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,5 +145,36 @@ mod tests {
         assert_eq!(utf16_len("abc"), 3);
         assert_eq!(utf16_len("👍"), 2);
         assert_eq!(utf16_len("നന്ദി"), 5);
+    }
+
+    #[test]
+    fn tail_is_the_last_characters_not_bytes() {
+        assert_eq!(tail("hello there", 5), "there");
+        assert_eq!(tail("hi", 5), "hi");
+        assert_eq!(tail("", 5), "");
+        assert_eq!(tail("a👍b", 2), "👍b");
+        assert_eq!(tail("നന്ദി", 2), "ദി");
+    }
+
+    #[test]
+    fn a_correction_only_touches_what_differs() {
+        // Same text: nothing to do.
+        assert_eq!(correction("Send it.", "Send it."), (0, String::new()));
+        // Only the end changed.
+        assert_eq!(correction("Send the report. call Ben", "Send the report. Call Ben."), (8, "Call Ben.".to_string()));
+        // Something was added at the end.
+        assert_eq!(correction("Hello", "Hello there"), (0, " there".to_string()));
+        // Everything was rewritten.
+        assert_eq!(correction("abc", "xyz"), (3, "xyz".to_string()));
+        // The final text is shorter: delete the difference.
+        assert_eq!(correction("Hello there", "Hello"), (6, String::new()));
+    }
+
+    #[test]
+    fn a_correction_counts_in_utf16_units_and_never_splits_a_character() {
+        // 👍 is two UTF-16 units; the text after the shared "a" is deleted whole.
+        assert_eq!(correction("a👍b", "a"), (3, String::new()));
+        assert_eq!(correction("a👍b", "a👎b"), (3, "👎b".to_string()));
+        assert_eq!(correction("നന്ദി", "നന്ദി!"), (0, "!".to_string()));
     }
 }
