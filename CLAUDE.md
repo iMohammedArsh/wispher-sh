@@ -13,7 +13,7 @@ Cargo workspace (target dir is `src-tauri/target`):
 - `crates/hams-server`, `crates/hams-bench`: speech server and STT benchmark.
 - `workers/accounts/` (api.wusla.co, Cloudflare Worker + D1), `workers/speech-fallback/`, `site/` (landing page), `rules/rules.json`.
 
-v2 is a rewrite on `rewrite/v2`; v1 is on `recovery/icloud-2026-10-21`. `RECOVERY-NOTES.md`: don't delete duplicate project copies.
+v2 is a rewrite on `rewrite/v2`. The v1 source was deleted on purpose (2026-12-14); v1 data is still imported from the old `wisper` data folder.
 
 ## Commands
 

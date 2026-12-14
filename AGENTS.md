@@ -6,7 +6,7 @@ This file provides guidance to Codex (claude.ai/code) when working with code in 
 
 Hams is a voice-typing desktop app for macOS and Windows, built with Tauri 2: Rust in `src-tauri/`, Svelte 5 + TypeScript in `src/`. The user holds a shortcut and speaks. Local Whisper transcribes the audio, then the text goes through local clean-up, an optional single AI polish call, and is pasted into the app that had focus. Bundle id `com.wusla.hams`. The repo directory and the v1 data folder still use the old name "wisper".
 
-v2 is a full rewrite on branch `rewrite/v2`. v1 (React, a `whisper-server` subprocess, JSON files) is in git history on `recovery/icloud-2026-10-21`. `RECOVERY-NOTES.md` explains the iCloud recovery: don't delete duplicate copies of the project.
+v2 is a full rewrite on branch `rewrite/v2`. The v1 source (React, a `whisper-server` subprocess, JSON files) was deleted on purpose on 2026-12-14; only the import of v1 data (`import_v1.rs`) remains.
 
 ## Commands
 
