@@ -8,8 +8,11 @@
   import Hero from "./components/Hero.svelte";
   import HowItWorks from "./components/HowItWorks.svelte";
   import Keys from "./components/Keys.svelte";
+  import LaunchBar from "./components/LaunchBar.svelte";
   import Nav from "./components/Nav.svelte";
   import Privacy from "./components/Privacy.svelte";
+  import Proof from "./components/Proof.svelte";
+  import Race from "./components/Race.svelte";
   import Statement from "./components/Statement.svelte";
   import TryIt from "./components/TryIt.svelte";
   import { initScroll } from "./lib/scroll";
@@ -18,11 +21,14 @@
   $effect(() => initScroll());
 </script>
 
+<LaunchBar />
 <Nav />
 <main id="main">
   <Hero />
   <Apps />
+  <Proof />
   <Statement />
+  <Race />
   <TryIt />
   <HowItWorks />
   <Features />

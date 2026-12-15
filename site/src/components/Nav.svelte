@@ -33,6 +33,7 @@
   <div class="wrap">
     <a class="brand" href="#top" aria-label="Hams, back to the top"><img src="img/icon.png" width="30" height="30" alt="" />Hams</a>
     <nav aria-label="Sections">
+      <a href="#speed">Speed</a>
       <a href="#try">Try it</a>
       <a href="#how">How it works</a>
       <a href="#android">Android</a>

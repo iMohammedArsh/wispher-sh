@@ -2,6 +2,7 @@
   // The closing choice: the DMG, or one line in Terminal that installs Hams without the
   // "can't be checked" warning. The equaliser is the app's pill, turned into a skyline.
   import { DMG, INSTALL_COMMAND, PLAY_LIVE, PLAY_URL, SITE } from "../lib/content";
+  import Share from "./Share.svelte";
   import Words from "./Words.svelte";
 
   let copied = $state<"" | "Copied" | "Press ⌘C">("");
@@ -47,6 +48,7 @@
             Using Android? The <a href="#android">voice keyboard is coming to Google Play</a>.
           {/if}
         </p>
+        <Share />
       </div>
       <div class="cmd" data-reveal>
         <div class="lab">Or, in Terminal</div>

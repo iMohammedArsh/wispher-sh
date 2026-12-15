@@ -30,6 +30,34 @@ export const PRODUCT_HUNT =
 export const PRODUCT_HUNT_BADGE = (theme: "dark" | "light") =>
   `https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1351392&theme=${theme}&t=1796881186028`;
 
+/** Our Product Hunt page. The banner and the share row link here; nothing about it is tracked. */
+export const PRODUCT_HUNT_PAGE = "https://www.producthunt.com/products/hams-by-wusla";
+/** The launch banner stays up for the Product Hunt day and the morning after (hours from the start). */
+export const LAUNCH_BANNER_HOURS = 30;
+
+/** What the share links say. */
+export const SHARE_TEXT = "Hams: hold a key, talk, and clean text appears in any Mac app. Free, and your voice stays on your Mac.";
+
+/** Four plain facts under the hero. Each one is already true elsewhere on the page. */
+export const PROOF: { big: string; says: string; text: string }[] = [
+  { big: "About 1 s", says: "from voice to cursor", text: "Hold the key, talk, let go. The words are in your app before you’ve looked away." },
+  { big: "0 bytes", says: "of your voice leave your Mac", text: "Speech is recognised on your own chip. Hams cloud is a choice you make, not the default." },
+  { big: "Any app", says: "with a text box", text: "Hams pastes at your cursor, so Slack, Mail, Notion, Cursor and the rest all work." },
+  { big: "Free", says: "with nothing to renew", text: "No subscription. AI polish is optional and uses your own key, or a local model." },
+];
+
+/** The speed demo: the same message typed at an average pace and said at a speaking pace. */
+export const RACE = {
+  typingWpm: 40,
+  speakingWpm: 150,
+  /** What you would say, ums and all. */
+  said: "hi priya thanks for the notes um I'll send the draft by friday uh and Sam will book the room for the demo at ten",
+  /** What lands. */
+  written: "Hi Priya,\n\nThanks for the notes. I'll send the draft by Friday, and Sam will book the room for the demo at ten.",
+  /** The animation runs this many times faster than the clocks it shows. */
+  speedup: 4,
+};
+
 export type PillState =
   | { kind: "recording"; time: string }
   | { kind: "working"; label: string }
@@ -192,6 +220,12 @@ export const FAQ: { q: string; a: string[] }[] = [
   {
     q: "What does it cost?",
     a: ["Nothing. AI polish is optional and uses your own key with Gemini, OpenAI, Anthropic, Groq or OpenRouter, or a free local model through Ollama."],
+  },
+  {
+    q: "How is it different from macOS Dictation?",
+    a: [
+      "macOS has its own dictation, and it is fine for a quick sentence. Hams is built for people who talk to their computer all day: it takes out the ums and the “scratch that”, writes email, chat and code the way each one expects, keeps what you said beside what it wrote in History, and learns how you spell names. Speech is recognised by Whisper on your Mac, and you choose the languages you speak.",
+    ],
   },
   {
     q: "Why do I need an account?",
