@@ -129,14 +129,14 @@ mod tests {
 
     #[test]
     fn addresses_are_written_literally() {
-        assert_eq!(format_for_field(FieldKind::Email, "Rahul at Gmail dot com."), "rahul@gmail.com");
+        assert_eq!(format_for_field(FieldKind::Email, "Alex at Gmail dot com."), "alex@gmail.com");
         assert_eq!(format_for_field(FieldKind::Url, "Hams dot wusla dot co"), "hams.wusla.co");
         assert_eq!(join("x", "hams.wusla.co", FieldKind::Url), "hams.wusla.co");
     }
 
     #[test]
     fn numbers_keep_only_what_dials() {
-        assert_eq!(format_for_field(FieldKind::Phone, "+91 98470 12345."), "+91 98470 12345");
+        assert_eq!(format_for_field(FieldKind::Phone, "+1 415 555 0132."), "+1 415 555 0132");
         assert_eq!(format_for_field(FieldKind::Number, "It's 42."), "42");
     }
 

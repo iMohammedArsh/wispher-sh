@@ -4,8 +4,6 @@ use hams_core::error::{AppError, AppResult};
 use hams_core::settings::SecretStore;
 
 const KEYCHAIN_SERVICE: &str = "com.wusla.hams";
-/// Earlier v2 builds used this service name; keys found there are moved over.
-const LEGACY_KEYCHAIN_SERVICE: &str = "com.mohammedarsh.hams";
 
 pub struct KeychainSecrets;
 
@@ -51,16 +49,14 @@ fn has_secret(account: &str) -> bool {
     #[cfg(target_os = "macos")]
     {
         use security_framework::item::{ItemClass, ItemSearchOptions};
-        [KEYCHAIN_SERVICE, LEGACY_KEYCHAIN_SERVICE].iter().any(|service| {
-            ItemSearchOptions::new()
-                .class(ItemClass::generic_password())
-                .service(service)
-                .account(account)
-                .load_attributes(true)
-                .limit(1)
-                .search()
-                .is_ok_and(|found| !found.is_empty())
-        })
+        ItemSearchOptions::new()
+            .class(ItemClass::generic_password())
+            .service(KEYCHAIN_SERVICE)
+            .account(account)
+            .load_attributes(true)
+            .limit(1)
+            .search()
+            .is_ok_and(|found| !found.is_empty())
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -69,17 +65,7 @@ fn has_secret(account: &str) -> bool {
 }
 
 fn get_secret(account: &str) -> Option<String> {
-    if let Some(secret) = read_secret(KEYCHAIN_SERVICE, account) {
-        return Some(secret);
-    }
-    let legacy = read_secret(LEGACY_KEYCHAIN_SERVICE, account)?;
-    if set_secret(account, &legacy).is_ok() {
-        if let Ok(entry) = keyring::Entry::new(LEGACY_KEYCHAIN_SERVICE, account) {
-            let _ = entry.delete_credential();
-        }
-        tracing::info!("Moved the {account} API key to the {KEYCHAIN_SERVICE} keychain entry");
-    }
-    Some(legacy)
+    read_secret(KEYCHAIN_SERVICE, account)
 }
 
 #[cfg(test)]

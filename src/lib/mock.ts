@@ -45,13 +45,13 @@ const settings: Settings = {
 
 const rows: [number, number, number, string, string, string, string][] = [
   [0, 10, 42, "Slack", "messaging", "Pushed the overlay fix, can you pull and check it on your Intel machine", "um pushed the overlay fix uh can you pull and check it on your intel machine"],
-  [0, 10, 18, "Mail", "email", "Hi Priya,\n\nThanks for the notes from Tuesday. I've moved the launch review to Thursday at 3 so the design changes can land first. I'll send the build by Wednesday evening.\n\nBest,\nArsh", "hi priya new paragraph thanks for the notes from tuesday i've moved the launch review to thursday at three so the design changes can land first i'll send the build by wednesday evening new paragraph best arsh"],
+  [0, 10, 18, "Mail", "email", "Hi Maya,\n\nThanks for the notes from Tuesday. I've moved the launch review to Thursday at 3 so the design changes can land first. I'll send the build by Wednesday evening.\n\nBest,\nSam", "hi maya new paragraph thanks for the notes from tuesday i've moved the launch review to thursday at three so the design changes can land first i'll send the build by wednesday evening new paragraph best arsh"],
   [0, 9, 55, "Cursor", "code", "rename handleSubmit to commitPrompt and keep the trailing debounce at 300 ms", "rename handle submit to commit prompt and keep the trailing debounce at 300 milliseconds"],
   [0, 9, 31, "Notion", "docs", "The live preview re-transcribes the last twenty seconds once a second. It's display only, so the pasted text still comes from a single pass over the whole recording.", "so the live preview re transcribes the last twenty seconds once a second it's display only so the pasted text still comes from a single pass over the whole recording"],
   [1, 18, 4, "Messages", "messaging", "On my way, ten minutes", "on my way ten minutes"],
   [1, 16, 47, "Linear", "docs", "Overlay sometimes appears on the wrong display when the cursor sits on the menu bar of the second monitor. Repro: two displays, cursor on the secondary menu bar, start a dictation.", "overlay sometimes appears on the wrong display when the cursor sits on the menu bar of the second monitor repro two displays cursor on the secondary menu bar start a dictation"],
   [1, 11, 12, "Slack", "messaging", "Can we move standup to 10:30 tomorrow", "can we move stand up to ten thirty tomorrow"],
-  [2, 15, 20, "Mail", "email", "Hi team,\n\nThe Malayalam test set is in the shared drive. Small handles mixed speech well; base drops most of the English loanwords.\n\nArsh", "hi team the malayalam test set is in the shared drive small handles mixed speech well base drops most of the english loan words arsh"],
+  [2, 15, 20, "Mail", "email", "Hi team,\n\nThe multilingual test set is in the shared drive. Small handles mixed speech well; base drops most of the English loanwords.\n\nSam", "hi team the multilingual test set is in the shared drive small handles mixed speech well base drops most of the english loan words arsh"],
   [3, 14, 2, "Safari", "default", "best mechanical keyboard with low profile switches for mac", "best mechanical keyboard with low profile switches for mac"],
   [4, 12, 40, "WhatsApp", "messaging", "Sounds good, see you at 7", "uh sounds good see you at seven"],
 ];
@@ -108,9 +108,9 @@ let notes: Note[] = [
     duration_ms: 23 * 60_000 + 14_000,
     title: "Launch review prep",
     transcript:
-      "Okay, so the main thing for Thursday is that the overlay has to feel finished. Right now the pill jumps when the preview turns on, and that's the first thing people will notice.\n\nSecond, the onboarding. Priya said the permissions step is confusing because macOS only asks for the microphone on first use, so the screen looks stuck. We should say that in words.\n\nThird, pricing isn't part of this release. We keep it free while it's local only. I'll write the release notes tonight and send the build to the testers on Wednesday.",
+      "Okay, so the main thing for Thursday is that the overlay has to feel finished. Right now the pill jumps when the preview turns on, and that's the first thing people will notice.\n\nSecond, the onboarding. Maya said the permissions step is confusing because macOS only asks for the microphone on first use, so the screen looks stuck. We should say that in words.\n\nThird, pricing isn't part of this release. We keep it free while it's local only. I'll write the release notes tonight and send the build to the testers on Wednesday.",
     summary:
-      "Overview\nWhat has to be finished before Thursday's launch review.\nDecisions\n- Pricing stays out of this release; Hams stays free while it's local only\nAction items\n- Arsh: write the release notes tonight\n- Arsh: send the build to testers on Wednesday\nOpen questions\n- How should onboarding explain that macOS asks for the microphone on first use?",
+      "Overview\nWhat has to be finished before Thursday's launch review.\nDecisions\n- Pricing stays out of this release; Hams stays free while it's local only\nAction items\n- Sam: write the release notes tonight\n- Sam: send the build to testers on Wednesday\nOpen questions\n- How should onboarding explain that macOS asks for the microphone on first use?",
     words: 98,
     project_id: 1,
     kind: "meeting",
@@ -215,7 +215,7 @@ let dictionary: DictionaryEntry[] = [
   { id: 1, term: "Hams", replacement: null, source: "user" },
   { id: 2, term: "Tauri", replacement: null, source: "user" },
   { id: 3, term: "whisper cpp", replacement: "whisper.cpp", source: "user" },
-  { id: 4, term: "priya", replacement: "Priya", source: "learned" },
+  { id: 4, term: "maya", replacement: "Maya", source: "learned" },
   { id: 5, term: "Svelte", replacement: null, source: "imported" },
   { id: 6, term: "cursor ai", replacement: "Cursor", source: "learned" },
 ];
@@ -226,7 +226,7 @@ let suggestions: Suggestion[] = [
 let snippets: Snippet[] = [
   { id: 1, trigger: "my email", expansion: "wuslateam@gmail.com" },
   { id: 2, trigger: "meeting link", expansion: "https://meet.google.com/kfx-hqrd-pna" },
-  { id: 3, trigger: "sign off", expansion: "Thanks,\nArsh" },
+  { id: 3, trigger: "sign off", expansion: "Thanks,\nSam" },
 ];
 
 const models: ModelStatus[] = [

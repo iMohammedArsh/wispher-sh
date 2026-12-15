@@ -2,7 +2,7 @@
 name = "hams-server"
 version = "0.1.0"
 description = "The Hams speech engine as a server: audio clean-up for quiet voices, Whisper, and the invented-text guard behind the OpenAI transcription API. Clients stay thin, so the engine improves without app updates."
-authors = ["Mohammed Arsh"]
+authors = ["Wusla"]
 edition = "2021"
 publish = false
 

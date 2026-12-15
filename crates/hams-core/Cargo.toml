@@ -2,7 +2,7 @@
 name = "hams-core"
 version = "0.2.0"
 description = "The Hams dictation engine: record → transcribe → clean up → polish → deliver → persist. Platform-neutral; used by the desktop app and the mobile apps."
-authors = ["Mohammed Arsh"]
+authors = ["Wusla"]
 edition = "2021"
 publish = false
 

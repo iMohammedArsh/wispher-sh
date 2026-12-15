@@ -16,7 +16,7 @@ $B compare A.json B.json --fail-on-regression --tolerance 0.5 # exit 1 if B is c
 
 ## Corpus
 
-A folder with either `manifest.jsonl` (`{"audio":"a.wav","text":"…","lang":"ml","tags":["accent:kerala"]}`
+A folder with either `manifest.jsonl` (`{"audio":"a.wav","text":"…","lang":"ml","tags":["accent:regional"]}`
 per line; see `src/corpus.rs`) or `name.wav` + `name.txt` pairs. Tags written `key:value` get their
 own table in the report (accent, speaker, device, noise…). `scripts/make-quiet-fixtures.sh` writes a
 small synthetic English corpus; real recordings and public sets (FLEURS, Common Voice, SMC Malayalam)
@@ -53,7 +53,7 @@ go in the same layout. Under about 1,000 reference words, small differences are 
   Compare the two to see whether a DSP change helps.
 - `--conditions clean,-30dB+fan` or `quiet-matrix`: quieter audio and room noise, deterministic.
 - `--detect --languages ml,en`: ignore clip languages and measure language detection too.
-- `--tag accent:kerala`, `--only-lang ml`, `--limit 20`: subsets.
+- `--tag accent:regional`, `--only-lang ml`, `--limit 20`: subsets.
 - `--pieces default` (or `first_s,min_s,pause_ms[,max_s]`): replay each clip as a live recording, cut at pauses
   the way "Write while I speak" does, and report the wait after release (what is left to do when the clip ends,
   counting a piece still being transcribed) next to WER. `--pieces 30,30,60000` is the plain 30 s chunks the app

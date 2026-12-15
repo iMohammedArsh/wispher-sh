@@ -3,7 +3,7 @@
 //! Either a `manifest.jsonl` (one JSON object per line):
 //!
 //! ```json
-//! {"audio":"clips/a1.wav","text":"what was said","lang":"ml","tags":["accent:kerala","noise:fan"],"id":"a1"}
+//! {"audio":"clips/a1.wav","text":"what was said","lang":"ml","tags":["accent:regional","noise:fan"],"id":"a1"}
 //! ```
 //!
 //! `audio` is relative to the folder; `id` defaults to the file name, `lang` to the

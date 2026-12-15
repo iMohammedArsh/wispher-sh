@@ -165,7 +165,7 @@ fun WordsScreen(model: AppModel) {
                     Panel {
                         Field(trigger, { trigger = it }, "When I say", placeholder = "my address")
                         Spacer(Modifier.height(8.dp))
-                        Field(expansion, { expansion = it }, "Write", singleLine = false, placeholder = "12 Marine Drive, Kochi 682031")
+                        Field(expansion, { expansion = it }, "Write", singleLine = false, placeholder = "12 Oak Street, Springfield 01234")
                         Spacer(Modifier.height(10.dp))
                         PrimaryButton("Add snippet", {
                             model.run { snippetUpsert(trigger, expansion) }

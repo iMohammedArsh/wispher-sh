@@ -2,7 +2,7 @@
 name = "hams-bench"
 version = "0.1.0"
 description = "Speech-to-text benchmark harness: corpus manifests, WER/CER with confidence intervals, model comparison and regression gates."
-authors = ["Mohammed Arsh"]
+authors = ["Wusla"]
 edition = "2021"
 publish = false
 

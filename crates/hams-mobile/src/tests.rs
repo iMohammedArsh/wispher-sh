@@ -205,12 +205,12 @@ fn hold_and_speak(engine: &HamsEngine, host: &FakeHost) {
 #[test]
 fn hold_to_talk_inserts_cleaned_text_into_the_field() {
     let host = FakeHost::new(FieldKind::Text);
-    let engine = engine(&host, "um so send it to rahul tomorrow");
+    let engine = engine(&host, "um so send it to alex tomorrow");
     hold_and_speak(&engine, &host);
     let done = host.wait_for(Phase::Done);
     let written = done.text.unwrap();
     assert_eq!(*host.text.lock(), written);
-    assert!(written.starts_with("So send it to rahul tomorrow") || written.starts_with("Send it"), "{written}");
+    assert!(written.starts_with("So send it to alex tomorrow") || written.starts_with("Send it"), "{written}");
     assert!(!host.mic_open.load(Ordering::SeqCst), "the mic stays open only while recording");
     assert!(host.clipboard.lock().is_none());
 
@@ -223,7 +223,7 @@ fn hold_to_talk_inserts_cleaned_text_into_the_field() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(10));
     };
-    assert_eq!(last.raw, "um so send it to rahul tomorrow");
+    assert_eq!(last.raw, "um so send it to alex tomorrow");
     assert_eq!(last.text, written);
     assert_eq!(last.app, "WhatsApp");
 }
@@ -319,10 +319,10 @@ fn password_fields_are_refused_before_recording() {
 #[test]
 fn email_fields_get_a_literal_address() {
     let host = FakeHost::new(FieldKind::Email);
-    let engine = engine(&host, "rahul at gmail dot com");
+    let engine = engine(&host, "alex at gmail dot com");
     hold_and_speak(&engine, &host);
     host.wait_for(Phase::Done);
-    assert_eq!(*host.text.lock(), "rahul@gmail.com");
+    assert_eq!(*host.text.lock(), "alex@gmail.com");
 }
 
 #[test]

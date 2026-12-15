@@ -286,14 +286,14 @@ mod tests {
     #[test]
     fn breakdowns_by_language_condition_and_tag() {
         let mut second = clip("2", "-30dB", "ml", "a b", "a c");
-        second.tags = vec!["accent:kerala".into()];
+        second.tags = vec!["accent:regional".into()];
         let a = run("a", vec![clip("1", "clean", "en", "a b", "a b"), second]);
         let table = rows(&a);
         let find = |d: &str, v: &str| table.iter().find(|r| r.dimension == d && r.value == v).unwrap_or_else(|| panic!("no {d} {v}"));
         assert_eq!(find("lang", "ml").agg.wer(), 0.5);
         assert_eq!(find("condition", "clean").agg.wer(), 0.0);
         assert_eq!(find("accent", "in").agg.clips, 1);
-        assert_eq!(find("accent", "kerala").agg.wer(), 0.5);
+        assert_eq!(find("accent", "regional").agg.wer(), 0.5);
     }
 
     #[test]
