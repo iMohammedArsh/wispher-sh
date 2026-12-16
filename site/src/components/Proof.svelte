@@ -1,18 +1,22 @@
 <script lang="ts">
-  // Four facts set as type, not as tiles: a big phrase, what it counts, one plain line.
+  // Why it exists, in one large sentence, then four facts set as type and the apps it pastes into.
   import { PROOF } from "../lib/content";
+  import Apps from "./Apps.svelte";
+  import Statement from "./Statement.svelte";
 </script>
 
-<section class="proof" aria-label="What you get">
-  <div class="wrap">
-    <ul class="proof-grid">
+<section class="sec proof" aria-label="Why Hams">
+  <div class="container">
+    <Statement />
+    <ul class="figures">
       {#each PROOF as fact (fact.big)}
-        <li data-reveal>
+        <li>
           <b class="big">{fact.big}</b>
           <span class="says">{fact.says}</span>
           <p>{fact.text}</p>
         </li>
       {/each}
     </ul>
+    <Apps />
   </div>
 </section>

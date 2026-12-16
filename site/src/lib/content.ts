@@ -102,70 +102,87 @@ export const FRAMES: Frame[] = [
 /** Apps named in the strip under the hero. Hams pastes at the cursor, so any app works. */
 export const APPS = ["Slack", "Mail", "Messages", "Notion", "Cursor", "Linear", "WhatsApp", "Notes"];
 
+/** What the try-it box can show: each spoken command, run by the real clean-up rules. */
 export const EXAMPLES = [
-  { label: "“…new paragraph…”", text: "Hi Priya new paragraph uh thanks for the notes, I'll send the draft tonight." },
-  { label: "“Uh, can you grab um milk…”", text: "Uh, can you grab um milk and bread on the way home?" },
-  { label: "“…scratch that…”", text: "So, um, Tuesday at ten. Scratch that. Friday at ten." },
+  { say: "“um”, “uh”", does: "Fillers are dropped", text: "Uh, can you grab um milk and bread on the way home?" },
+  { say: "“scratch that”", does: "Drops the last sentence", text: "So, um, Tuesday at ten. Scratch that. Friday at ten." },
+  { say: "“new line”", does: "Starts a new line", text: "milk new line eggs new line coffee" },
+  { say: "“new paragraph”", does: "Leaves a blank line", text: "Hi Priya new paragraph uh thanks for the notes, I'll send the draft tonight." },
+  { say: "“fire emoji”", does: "Writes the emoji", text: "that demo was um really good fire emoji" },
 ];
 
-/** History, set as a board: what came in today, one dictation per row. `open` is the row shown open at load. */
-export type BoardRow = { app: string; time: string; words: number; style: string; status: "Pasted" | "Copied" | "Note"; raw: string; text: string };
-export const BOARD_OPEN = 3;
-export const BOARD: BoardRow[] = [
-  { app: "Linear", time: "8:52", words: 7, style: "Message", status: "Pasted", raw: "overlay jumps uh when live preview turns on", text: "Overlay jumps when live preview turns on" },
-  { app: "Slack", time: "9:26", words: 14, style: "Message", status: "Pasted", raw: "um pushed the overlay fix uh can you pull and check it on your intel machine", text: "Pushed the overlay fix, can you pull and check it on your Intel machine" },
-  { app: "Cursor", time: "9:39", words: 14, style: "Code", status: "Pasted", raw: "rename handle submit to commit prompt and keep the trailing debounce at 300 ms", text: "rename handle submit to commit prompt and keep the trailing debounce at 300 ms" },
-  { app: "Mail", time: "10:04", words: 11, style: "Email", status: "Pasted", raw: "hi priya thanks for the notes um yeah I'll send the draft by friday", text: "Hi Priya,\n\nThanks for the notes. I'll send the draft by Friday." },
-  { app: "Messages", time: "11:17", words: 9, style: "Message", status: "Pasted", raw: "Um, running like ten minutes late, uh, save me a seat.", text: "Running like ten minutes late, save me a seat" },
-  { app: "Notion", time: "12:30", words: 16, style: "Document", status: "Pasted", raw: "the launch moves from tuesday to friday so um the build gets two more days of testing", text: "The launch moves from Tuesday to Friday, so the build gets two more days of testing." },
-  { app: "Hams", time: "13:02", words: 3, style: "Message", status: "Copied", raw: "uh tauri spelled t a u r i", text: "Tauri spelled T-A-U-R-I" },
-  { app: "Design review", time: "14:00", words: 4212, style: "Note", status: "Note", raw: "okay so the main thing for thursday is that the overlay has to feel finished", text: "Okay, so the main thing for Thursday is that the overlay has to feel finished." },
-  { app: "WhatsApp", time: "18:45", words: 9, style: "Message", status: "Pasted", raw: "landing at six um no need to pick me up", text: "Landing at six, no need to pick me up" },
-];
-
-/** What you can switch on, each shown working when it's on. */
-export type Switch = {
+/** The tour: each choice shows that screen of the real Mac app (captured with its sample data). */
+export type Shot = {
   id: string;
-  says: string;
-  then: string;
-  on: boolean;
-  show: { raw: string; text: string } | { src: string; width: number; height: number; alt: string; focus: string };
+  title: string;
+  text: string;
+  /** A file under public/img. `themed` ones have a -light and a -dark capture. */
+  src: string;
+  themed: boolean;
+  width: number;
+  height: number;
+  alt: string;
 };
-export const SWITCHES: Switch[] = [
-  {
-    id: "polish",
-    says: "Polish it with AI",
-    then: "One call to the provider you pick, with your own key. Grammar and punctuation fixed, your words kept.",
-    on: false,
-    show: { raw: "so um i think we should uh move the launch to friday because the the build isn't ready", text: "I think we should move the launch to Friday, because the build isn't ready." },
-  },
+export const TOUR: Shot[] = [
   {
     id: "styles",
-    says: "Write the way each app expects",
-    then: "Email gets a greeting on its own line, chat stays short, and code editors get exactly what you said.",
-    on: true,
-    show: { src: "img/styles.jpg", width: 1340, height: 893, alt: "The Styles screen in Hams: the Messaging style and its instructions for the AI.", focus: "50% 20%" },
+    title: "Write the way each app expects",
+    text: "Email gets a greeting on its own line, chat stays short, and code editors get exactly what you said.",
+    src: "img/app/styles",
+    themed: true,
+    width: 1770,
+    height: 1140,
+    alt: "The Styles screen in Hams: the Messaging style and its instructions for the AI.",
   },
   {
-    id: "learn",
-    says: "Learn how I spell names",
-    then: "Teach “Tauri” once and Hams stops writing “tory”. Fix a word in History and it suggests the change.",
-    on: false,
-    show: { src: "img/dictionary.jpg", width: 1680, height: 1260, alt: "The Dictionary in Hams: learned spellings waiting for approval, and your words.", focus: "50% 0%" },
+    id: "dict",
+    title: "Learn how I spell names",
+    text: "Teach “Tauri” once and Hams stops writing “tory”. Fix a word in History and it suggests the change.",
+    src: "img/app/dictionary",
+    themed: true,
+    width: 1770,
+    height: 1140,
+    alt: "The Dictionary in Hams: learned spellings waiting for approval, and your words.",
   },
   {
     id: "notes",
-    says: "Turn long talks into notes",
-    then: "A 38-minute meeting comes back as a title, the key points and the whole transcript.",
-    on: true,
-    show: { src: "img/notes.jpg", width: 1260, height: 1008, alt: "A voice note in Hams: key points and action items above the full transcript.", focus: "50% 0%" },
+    title: "Turn long talks into notes",
+    text: "A meeting comes back as a title, the key points and the whole transcript.",
+    src: "img/app/notes",
+    themed: true,
+    width: 1770,
+    height: 1140,
+    alt: "A meeting note in Hams: decisions and action items above the full transcript.",
   },
   {
-    id: "languages",
-    says: "Only hear the languages I speak",
-    then: "English, Malayalam, Malay, Hindi, Tamil, Arabic and more. Tick yours, so an accent can’t turn English into Malay.",
-    on: false,
-    show: { src: "img/speech.jpg", width: 1420, height: 640, alt: "Speech settings in Hams with English and Malayalam ticked as the languages you speak.", focus: "50% 40%" },
+    id: "history",
+    title: "Keep every dictation",
+    text: "History keeps every dictation, for every app you talked into. Search it, copy one again, or rewrite it as an email.",
+    src: "img/app/history",
+    themed: true,
+    width: 1770,
+    height: 1140,
+    alt: "History in Hams: today's dictations with the app each one went into.",
+  },
+  {
+    id: "polish",
+    title: "Polish it with AI",
+    text: "One call to the provider you pick (Gemini, OpenAI, Anthropic, Groq, OpenRouter, or Ollama on your Mac). Grammar and punctuation fixed, your words kept.",
+    src: "img/app/home",
+    themed: true,
+    width: 1770,
+    height: 1140,
+    alt: "The Home screen in Hams: the last dictation, what was heard beside what was written.",
+  },
+  {
+    id: "lang",
+    title: "Only hear the languages I speak",
+    text: "English, Malayalam, Malay, Hindi, Tamil, Arabic and more. Tick yours, so an accent can’t turn English into Malay.",
+    src: "img/speech.jpg",
+    themed: false,
+    width: 1420,
+    height: 640,
+    alt: "Speech settings in Hams with English and Malayalam ticked as the languages you speak.",
   },
 ];
 

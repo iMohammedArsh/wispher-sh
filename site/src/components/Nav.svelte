@@ -1,15 +1,14 @@
 <script lang="ts">
   import { DMG } from "../lib/content";
 
-  let scrolled = $state(false);
   let bar: HTMLElement;
+  let menu: HTMLDetailsElement;
 
-  // A shadow once the page has moved, and a coral line that fills as you read down it.
+  // A coral line along the bottom of the bar that fills as you read down the page.
   $effect(() => {
     let queued = false;
     const update = () => {
       queued = false;
-      scrolled = scrollY > 8;
       const max = document.documentElement.scrollHeight - innerHeight;
       bar.style.transform = `scaleX(${max > 0 ? Math.min(1, scrollY / max) : 0})`;
     };
@@ -28,19 +27,31 @@
   });
 </script>
 
+{#snippet links()}
+  <a href="#speed">Speed</a>
+  <a href="#try">Try it</a>
+  <a href="#how">How it works</a>
+  <a href="#android">Android</a>
+  <a href="#privacy">Privacy</a>
+  <a href="#faq">Questions</a>
+{/snippet}
+
 <a class="skip" href="#main">Skip to the content</a>
-<header class="nav" id="top" class:scrolled>
-  <div class="wrap">
-    <a class="brand" href="#top" aria-label="Hams, back to the top"><img src="img/icon.png" width="30" height="30" alt="" />Hams</a>
-    <nav aria-label="Sections">
-      <a href="#speed">Speed</a>
-      <a href="#try">Try it</a>
-      <a href="#how">How it works</a>
-      <a href="#android">Android</a>
-      <a href="#privacy">Privacy</a>
-      <a href="#faq">Questions</a>
+<header class="nav on-field" id="top">
+  <div class="container nav-row">
+    <a class="brand" href="#top" aria-label="Hams, back to the top"><img src="img/icon.png" width="32" height="32" alt="" />Hams</a>
+    <nav class="nav-links" aria-label="Sections">
+      {@render links()}
     </nav>
-    <a class="btn primary sm" href={DMG}>Download</a>
+    <details class="menu" bind:this={menu}>
+      <summary>Menu</summary>
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <nav aria-label="Sections" onclick={() => (menu.open = false)}>
+        {@render links()}
+      </nav>
+    </details>
+    <a class="btn btn-light nav-dl" href={DMG}>Download</a>
   </div>
   <i class="prog" aria-hidden="true" bind:this={bar}></i>
 </header>

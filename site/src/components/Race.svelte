@@ -6,7 +6,6 @@
   import { RACE } from "../lib/content";
   import { onceInView, reduced } from "../lib/motion";
   import Pill from "./Pill.svelte";
-  import Words from "./Words.svelte";
 
   const typedChars = RACE.written.length;
   const typeSecs = (typedChars / 5 / RACE.typingWpm) * 60;
@@ -51,53 +50,50 @@
   });
 </script>
 
-<section id="speed" aria-labelledby="speed-title" bind:this={section}>
-  <div class="wrap">
-    <div class="race-head">
-      <div>
-        <span class="eyebrow" data-reveal>The speed of it</span>
-        <h2 id="speed-title"><Words text="Talk at the speed you think." /></h2>
-      </div>
-      <p class="lead" data-reveal>
+<section id="speed" class="sec" aria-labelledby="speed-title" bind:this={section}>
+  <div class="container">
+    <div class="head split">
+      <h2 id="speed-title">Talk at the speed you think.</h2>
+      <p class="lead">
         An average typist manages about {RACE.typingWpm} words a minute. Most people talk at {RACE.speakingWpm} or more. Here is one message, written both ways.
       </p>
     </div>
 
-    <div class="race" data-reveal>
+    <div class="race">
       <div class="lane">
-        <div class="lane-top"><b>Typing</b><span class="lane-sub">{RACE.typingWpm} words a minute</span><output class="clock" class:done={typingDone}>{sec(typeSecs)}</output></div>
-        <div class="win">
-          <div class="win-bar"><i></i><i></i><i></i><b>Mail · Re: Launch notes</b></div>
-          <div class="compose"><div class="body" aria-label="The message, typed by hand">{typed}{#if !typingDone}<span class="caret"></span>{/if}</div></div>
+        <div class="lane-who">
+          <h3>Typing</h3>
+          <output class="clock num">{sec(typeSecs)}</output>
+          <p>{RACE.typingWpm} words a minute</p>
         </div>
+        <p class="lane-text" aria-label="The message, typed by hand">{typed}{#if !typingDone}<span class="caret"></span>{/if}</p>
       </div>
 
       <div class="lane hams">
-        <div class="lane-top"><b>Hams</b><span class="lane-sub">{RACE.speakingWpm} words a minute, written clean</span><output class="clock" class:done={hamsPhase === "done"}>{sec(hamsSecs)}</output></div>
-        <div class="win">
-          <div class="win-bar"><i></i><i></i><i></i><b>Mail · Re: Launch notes</b></div>
-          <div class="compose">
-            <div class="body" aria-label="The message, written by Hams">
-              {#if hamsPhase === "done"}{RACE.written}{:else}<span class="said">{heard}</span><span class="caret"></span>{/if}
-            </div>
-          </div>
-          <div class="race-pill">
-            <Pill
-              state={hamsPhase === "talking"
-                ? { kind: "recording", time: `0:${String(Math.max(1, Math.ceil(t))).padStart(2, "0")}` }
-                : hamsPhase === "hearing"
-                  ? { kind: "working", label: "Polishing" }
-                  : { kind: "done", label: "Pasted into Mail" }}
-            />
-          </div>
+        <div class="lane-who">
+          <h3>Hams</h3>
+          <output class="clock num">{sec(hamsSecs)}</output>
+          <p>{RACE.speakingWpm} words a minute, written clean</p>
+        </div>
+        <div class="lane-out">
+          <p class="lane-text" aria-label="The message, written by Hams">
+            {#if hamsPhase === "done"}{RACE.written}{:else}<span class="said">{heard}</span><span class="caret"></span>{/if}
+          </p>
+          <Pill
+            state={hamsPhase === "talking"
+              ? { kind: "recording", time: `0:${String(Math.max(1, Math.ceil(t))).padStart(2, "0")}` }
+              : hamsPhase === "hearing"
+                ? { kind: "working", label: "Polishing" }
+                : { kind: "done", label: "Pasted into Mail" }}
+          />
         </div>
       </div>
     </div>
 
-    <div class="race-foot" data-reveal>
-      <p><b>About {times}× faster</b> at these paces, and the ums are already gone.</p>
-      <button class="pbtn" type="button" onclick={play} disabled={running}>{running ? "Running" : "Watch it again"}</button>
+    <div class="race-foot">
+      <p class="verdict">About {times}× faster at these paces, and the ums are already gone.</p>
+      <button class="btn btn-quiet" type="button" onclick={play} disabled={running}>{running ? "Running" : "Watch it again"}</button>
     </div>
-    <p class="note-sm race-note">Shown {RACE.speedup}× faster than the clocks. Average typing and speaking speeds vary; yours may be higher or lower.</p>
+    <p class="note">Shown {RACE.speedup}× faster than the clocks. Average typing and speaking speeds vary; yours may be higher or lower.</p>
   </div>
 </section>
