@@ -40,7 +40,7 @@
     api.recentApps().then((a) => (apps = a.slice(0, 6))).catch(() => {});
   });
 
-  const styleNames: Record<string, string> = { messaging: "Message", email: "Email", code: "Code", docs: "Document", default: "" };
+  const styleNames: Record<string, string> = { messaging: "Message", email: "Email", code: "Code", docs: "Document", shift_log: "Shift log", inspection: "Inspection", incident: "Incident", default: "" };
 
   const shown = $derived(appFilter ? items.filter((i) => i.app === appFilter) : items);
   // Pinned first, then one group per day, newest first.

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::Task;
 use crate::rules;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -15,10 +16,22 @@ pub enum Style {
     Email,
     Code,
     Docs,
+    ShiftLog,
+    Inspection,
+    Incident,
 }
 
 impl Style {
-    pub const ALL: [Style; 5] = [Style::Default, Style::Messaging, Style::Email, Style::Code, Style::Docs];
+    pub const ALL: [Style; 8] = [
+        Style::Default,
+        Style::Messaging,
+        Style::Email,
+        Style::Code,
+        Style::Docs,
+        Style::ShiftLog,
+        Style::Inspection,
+        Style::Incident,
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -27,6 +40,9 @@ impl Style {
             Style::Email => "email",
             Style::Code => "code",
             Style::Docs => "docs",
+            Style::ShiftLog => "shift_log",
+            Style::Inspection => "inspection",
+            Style::Incident => "incident",
         }
     }
 
@@ -41,19 +57,47 @@ impl Style {
             Style::Email => "Email",
             Style::Code => "Code & terminal",
             Style::Docs => "Documents",
+            Style::ShiftLog => "Shift log",
+            Style::Inspection => "Inspection report",
+            Style::Incident => "Incident report",
+        }
+    }
+
+    /// A report with set headings. Never picked by app detection: the user pins an
+    /// app to it or rewrites a dictation into it.
+    pub fn is_report(self) -> bool {
+        matches!(self, Style::ShiftLog | Style::Inspection | Style::Incident)
+    }
+
+    /// The AI task that writes a dictation in this style.
+    pub fn task(self, transcript: String) -> Task {
+        if self.is_report() {
+            Task::Report { transcript }
+        } else {
+            Task::Polish { transcript }
         }
     }
 
     /// The built-in prompt, from the rules file.
     pub fn default_prompt(self) -> String {
-        let rules = rules::current();
-        let prompts = &rules.styles.prompts;
+        let prompt = self.prompt_in(&rules::current().styles.prompts);
+        if prompt.is_empty() {
+            // A downloaded rules file written before this style existed.
+            return self.prompt_in(&rules::builtin().styles.prompts);
+        }
+        prompt
+    }
+
+    fn prompt_in(self, prompts: &rules::Prompts) -> String {
         match self {
             Style::Default => &prompts.default,
             Style::Messaging => &prompts.messaging,
             Style::Email => &prompts.email,
             Style::Code => &prompts.code,
             Style::Docs => &prompts.docs,
+            Style::ShiftLog => &prompts.shift_log,
+            Style::Inspection => &prompts.inspection,
+            Style::Incident => &prompts.incident,
         }
         .clone()
     }
@@ -197,6 +241,16 @@ mod tests {
         let off = resolve(Some(("com.google.Chrome", "Google Chrome")), false, &rules, &overrides);
         assert_eq!(off.style, Style::Default);
         assert_eq!(Style::from_id("docs"), Some(Style::Docs));
+    }
+
+    #[test]
+    fn report_styles_have_prompts_and_are_never_detected() {
+        for style in [Style::ShiftLog, Style::Inspection, Style::Incident] {
+            assert!(style.is_report() && style.polish_by_default());
+            assert!(style.default_prompt().contains("Never invent"), "{}", style.id());
+            assert_eq!(Style::from_id(style.id()), Some(style));
+        }
+        assert_eq!(detect("com.microsoft.Word", "Microsoft Word"), Style::Docs);
     }
 
     #[test]

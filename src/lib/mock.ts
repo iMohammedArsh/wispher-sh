@@ -242,6 +242,9 @@ const styles: StyleInfo[] = [
   { id: "code", label: "Code & terminal", polish: false, prompt: "Developer context. Preserve code identifiers, file names, CLI commands and symbols exactly; spoken symbols like 'dash dash' or 'dot' become characters when clearly part of code. Minimal punctuation changes." },
   { id: "docs", label: "Documents", polish: true, prompt: "Well-structured document prose with complete sentences and paragraphs." },
   { id: "default", label: "Default", polish: true, prompt: "Clear, natural writing." },
+  { id: "shift_log", label: "Shift log", polish: true, prompt: "Power-sector shift log and handover, with set headings." },
+  { id: "inspection", label: "Inspection report", polish: true, prompt: "Power-sector inspection report, with set headings." },
+  { id: "incident", label: "Incident report", polish: true, prompt: "Power-sector incident and outage report, with set headings." },
 ];
 
 let view: SettingsView = { settings, has_api_key: true, platform: "macos", hotkey_error: null, hotkey_mode: "active" };

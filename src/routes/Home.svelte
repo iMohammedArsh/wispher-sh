@@ -45,7 +45,7 @@
   const last = $derived(recent[0]);
   const earlier = $derived(recent.slice(1, 6));
 
-  const styleNames: Record<string, string> = { messaging: "Message", email: "Email", code: "Code", docs: "Document", default: "" };
+  const styleNames: Record<string, string> = { messaging: "Message", email: "Email", code: "Code", docs: "Document", shift_log: "Shift log", inspection: "Inspection", incident: "Incident", default: "" };
 
   // This week: words per day for the last 7 days, today's column in the data green.
   const week = $derived(stats ? lastDays(stats.activity, 7) : []);

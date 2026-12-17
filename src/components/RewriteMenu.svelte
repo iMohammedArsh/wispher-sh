@@ -7,6 +7,9 @@
     { id: "email", label: "Email", hint: "Professional, in paragraphs" },
     { id: "docs", label: "Document", hint: "Complete sentences" },
     { id: "code", label: "Code", hint: "Keeps symbols, no AI" },
+    { id: "shift_log", label: "Shift log", hint: "Handover with headings, needs AI" },
+    { id: "inspection", label: "Inspection report", hint: "Findings and actions, needs AI" },
+    { id: "incident", label: "Incident report", hint: "Trip or outage, needs AI" },
   ];
 </script>
 

@@ -539,7 +539,7 @@ export type Status_Serialize = {
 	can_retry: boolean,
 };
 
-export type Style = "default" | "messaging" | "email" | "code" | "docs";
+export type Style = "default" | "messaging" | "email" | "code" | "docs" | "shift_log" | "inspection" | "incident";
 
 export type StyleInfo = {
 	id: Style,

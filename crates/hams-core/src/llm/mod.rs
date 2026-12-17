@@ -1,6 +1,7 @@
 //! Optional AI polish: one HTTP call to the user's chosen provider, with a hard
 //! timeout. Any failure falls back to the locally cleaned text.
 
+pub mod facts;
 pub mod ollama;
 pub mod prompts;
 pub mod styles;
@@ -15,6 +16,8 @@ use crate::settings::{AiProvider, AiSettings};
 
 #[derive(Debug, Clone)]
 pub enum Task {
+    /// A polish into a report with set headings (see `Style::is_report`).
+    Report { transcript: String },
     /// Clean up a dictation.
     Polish { transcript: String },
     /// Command mode: apply a spoken instruction to the selection (or write new text).
@@ -45,7 +48,8 @@ impl Task {
     /// Summaries read a long transcript, so they get more time than a paste-path polish.
     fn min_timeout(&self) -> Duration {
         match self {
-            Task::Summarize { .. } => Duration::from_secs(60),
+            // A report is minutes of speech, often written by a model on this computer.
+            Task::Summarize { .. } | Task::Report { .. } => Duration::from_secs(60),
             _ => Duration::ZERO,
         }
     }

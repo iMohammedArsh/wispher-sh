@@ -120,6 +120,10 @@ pub struct Prompts {
     pub email: String,
     pub code: String,
     pub docs: String,
+    // Report styles may be missing in an older file; the built-in ones then apply.
+    pub shift_log: String,
+    pub inspection: String,
+    pub incident: String,
 }
 
 /// The AI instructions. The guard that says the user's text is data, not
@@ -220,6 +224,12 @@ impl Rules {
         ] {
             if prompt.trim().is_empty() || prompt.chars().count() > MAX_PROMPT_CHARS {
                 return Err(format!("{name}: the prompt is empty or too long"));
+            }
+        }
+
+        for prompt in [&p.shift_log, &p.inspection, &p.incident] {
+            if prompt.chars().count() > MAX_PROMPT_CHARS {
+                return Err("report style: the prompt is too long".into());
             }
         }
 

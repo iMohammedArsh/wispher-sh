@@ -32,6 +32,9 @@
     code: "VS Code, Cursor, Xcode, JetBrains, Terminal, iTerm, Warp",
     docs: "Notes, Notion, Obsidian, Pages, Word",
     default: "Everything else, including browsers",
+    shift_log: "Your app rules, or Rewrite as",
+    inspection: "Your app rules, or Rewrite as",
+    incident: "Your app rules, or Rewrite as",
   };
 
   // A typical rambling sentence for each style, to try the style on.
@@ -41,7 +44,12 @@
     code: "rename the function handle submit to commit prompt and add a test for it",
     docs: "so the onboarding has three steps first permissions then the model download and uh finally a test dictation",
     default: "best low profile mechanical keyboard for mac",
+    shift_log: "night shift uh feeder three tripped at two ten on earth fault we closed it again at two forty permit twelve is still open for the day shift",
+    inspection: "inspected transformer two at the north substation oil level is low and um there is a small leak at the drain valve needs repair this week",
+    incident: "at six fifteen this morning breaker four opened and the east feeder lost supply we found a damaged cable joint and power was restored at eight",
   };
+
+  const isReport = (id: StyleId) => id === "shift_log" || id === "inspection" || id === "incident";
 
   const current = $derived(selected === "rules" ? null : (styles.find((x) => x.id === selected) ?? null));
   const rulesFor = (id: StyleId) => rules.filter((r) => r.style === id);
@@ -169,7 +177,11 @@
             <span class="small muted">Built-in</span>
           {/if}
         </div>
-        <p class="muted small used">Used in {examples[style.id]}{#if rulesFor(style.id).length}, and by your rules for {rulesFor(style.id).map((r) => r.app).join(", ")}{/if}.</p>
+        {#if isReport(style.id)}
+          <p class="muted small used">Writes a report with headings. Pin an app to it under App rules, or pick Rewrite as in History. It needs AI polish; with a local model (Ollama) it works offline.</p>
+        {:else}
+          <p class="muted small used">Used in {examples[style.id]}{#if rulesFor(style.id).length}, and by your rules for {rulesFor(style.id).map((r) => r.app).join(", ")}{/if}.</p>
+        {/if}
 
         <label class="field">
           <span>Instructions for the AI</span>

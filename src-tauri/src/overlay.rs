@@ -44,6 +44,8 @@ const CAPTIONED: (f64, f64) = (440.0, 112.0);
 fn size_for(status: &Status, caption: bool) -> Option<(f64, f64)> {
     match status.phase {
         Phase::Idle => None,
+        // Something to tell: why the words came out differently from usual.
+        Phase::Done if status.message.is_some() => Some((380.0, 64.0)),
         Phase::Recording if status.preview || caption => Some(CAPTIONED),
         Phase::Recording | Phase::Transcribing | Phase::Polishing | Phase::Delivering | Phase::Done => Some(PILL),
         Phase::Error => Some((380.0, 64.0)),
@@ -67,7 +69,8 @@ pub fn present(app: &AppHandle, status: &Status) {
     show_without_focus(app, &window);
 
     let linger = match status.phase {
-        Phase::Done => Some(Duration::from_millis(900)),
+        Phase::Done if status.message.is_none() => Some(Duration::from_millis(900)),
+        Phase::Done => Some(Duration::from_secs(5)),
         Phase::Error => Some(Duration::from_secs(5)),
         _ => None,
     };

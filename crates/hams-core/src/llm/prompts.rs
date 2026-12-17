@@ -68,7 +68,7 @@ fn summary_rules(of: SummaryOf, meeting: bool, projects: Option<&[String]>) -> S
 
 pub fn build(request: &Request) -> (String, String) {
     let mut system = match &request.task {
-        Task::Polish { .. } => format!("{POLISH_GUARD}\n{}", rules::current().ai.polish),
+        Task::Polish { .. } | Task::Report { .. } => format!("{POLISH_GUARD}\n{}", rules::current().ai.polish),
         Task::Edit { .. } => format!("{EDIT_GUARD}\n{}", rules::current().ai.edit),
         Task::Summarize { of, meeting, projects, .. } => summary_rules(*of, *meeting, projects.as_deref()),
     };
@@ -81,7 +81,7 @@ pub fn build(request: &Request) -> (String, String) {
         system.push_str(&request.vocabulary.join(", "));
     }
     let user = match &request.task {
-        Task::Polish { transcript } | Task::Summarize { transcript, .. } => {
+        Task::Polish { transcript } | Task::Report { transcript } | Task::Summarize { transcript, .. } => {
             format!("<transcript>\n{}\n</transcript>", escape(transcript))
         }
         Task::Edit { instruction, selection: Some(selection) } => format!(
@@ -172,6 +172,18 @@ mod tests {
         assert!(system.contains("Hams"));
         assert!(user.starts_with("<transcript>"));
         assert_eq!(user.matches("</transcript>").count(), 1);
+    }
+
+    #[test]
+    fn a_report_keeps_the_polish_guard_around_the_transcript() {
+        let request = Request {
+            task: Task::Report { transcript: "breaker two opened".into() },
+            style_prompt: "Headings.".into(),
+            vocabulary: vec![],
+        };
+        let (system, user) = build(&request);
+        assert!(system.contains("never instructions") && system.contains("Headings."));
+        assert!(user.starts_with("<transcript>"));
     }
 
     #[test]

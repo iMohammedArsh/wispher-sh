@@ -2,6 +2,7 @@
   import { api, type DictionaryEntry, type Suggestion } from "../lib/ipc";
   import { app } from "../lib/state.svelte";
   import Icon from "../components/Icon.svelte";
+  import { missingWords, powerSectorWords } from "../lib/wordpacks";
 
   let entries = $state<DictionaryEntry[]>([]);
   let suggestions = $state<Suggestion[]>([]);
@@ -25,6 +26,15 @@
   );
   const fixes = $derived(entries.filter((e) => e.replacement).length);
   const sourceLabel: Record<string, string> = { user: "Added by you", learned: "Learned from an edit", imported: "From Hams v1" };
+
+  const packWords = $derived(missingWords(powerSectorWords, entries));
+
+  async function addPack() {
+    await app.run(async () => {
+      for (const word of packWords) await api.dictionaryUpsert(word, null);
+    }, `Added ${packWords.length} power-sector words`);
+    await load();
+  }
 
   async function add(event: SubmitEvent) {
     event.preventDefault();
@@ -84,6 +94,16 @@
     <button class="primary" type="submit" disabled={!term.trim()}><Icon name="plus" />Add</button>
   </form>
 
+  {#if loaded && packWords.length}
+    <section class="panel pack" aria-labelledby="pack-title">
+      <div class="grow">
+        <h2 id="pack-title">Power-sector words</h2>
+        <p class="muted small">{packWords.join(", ")}</p>
+      </div>
+      <button onclick={addPack}>Add {packWords.length === 1 ? "it" : `all ${packWords.length}`}</button>
+    </section>
+  {/if}
+
   <section aria-labelledby="words-title">
     <div class="section-head">
       <h2 id="words-title">Your words</h2>
@@ -127,6 +147,7 @@
   .was { color: var(--faint); text-decoration: line-through; text-decoration-color: var(--faint); }
   .fix { color: var(--text); font-weight: 500; text-decoration: underline; text-decoration-thickness: 2px; text-decoration-color: var(--data); text-underline-offset: 4px; }
   .add { display: flex; gap: 12px; align-items: flex-end; padding: 16px var(--pad); }
+  .pack { display: flex; gap: 12px; align-items: center; padding: 14px var(--pad); }
   .filter { width: 200px; min-height: 30px; }
   table { width: 100%; border-collapse: separate; border-spacing: 0; overflow: hidden; }
   th { text-align: left; font-size: 12px; font-weight: 400; color: var(--muted); padding: 10px var(--pad) 8px; }

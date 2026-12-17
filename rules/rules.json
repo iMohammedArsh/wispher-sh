@@ -7,7 +7,7 @@
     "new_paragraph": ["new paragraph"],
     "scratch_that": ["scratch that", "delete that"],
     "emoji": [
-      {"emoji": "😊", "names": ["smile", "smiling", "smiley", "happy"]},
+      {"emoji": "😊", "names": ["smile", "smiling", "smiley", "happy", "happiness"]},
       {"emoji": "😀", "names": ["grinning", "big smile", "grin"]},
       {"emoji": "😂", "names": ["laughing", "laugh", "crying laughing", "laughing crying", "tears of joy", "lol"]},
       {"emoji": "🤣", "names": ["rolling on the floor laughing", "rofl"]},
@@ -18,9 +18,9 @@
       {"emoji": "😎", "names": ["cool", "sunglasses"]},
       {"emoji": "🤔", "names": ["thinking", "hmm"]},
       {"emoji": "😅", "names": ["sweat smile", "nervous laugh"]},
-      {"emoji": "😢", "names": ["sad"]},
+      {"emoji": "😢", "names": ["sad", "sadness"]},
       {"emoji": "😭", "names": ["crying", "cry", "sobbing", "loudly crying"]},
-      {"emoji": "😠", "names": ["angry"]},
+      {"emoji": "😠", "names": ["angry", "anger"]},
       {"emoji": "😡", "names": ["rage", "very angry"]},
       {"emoji": "😮", "names": ["surprised", "wow"]},
       {"emoji": "😱", "names": ["shocked", "scream", "screaming"]},
@@ -140,6 +140,19 @@
       {"emoji": "🐶", "names": ["dog", "puppy"]},
       {"emoji": "🐱", "names": ["cat", "kitten"]},
       {"emoji": "🐛", "names": ["bug"]},
+      {"emoji": "😞", "names": ["depressed", "depression", "disappointed", "disappointment"]},
+      {"emoji": "😔", "names": ["lonely", "sorry"]},
+      {"emoji": "😟", "names": ["worried", "worry", "upset"]},
+      {"emoji": "😰", "names": ["anxious", "anxiety", "nervous"]},
+      {"emoji": "😨", "names": ["scared", "afraid", "fear"]},
+      {"emoji": "😫", "names": ["tired", "stressed", "stress", "exhausted"]},
+      {"emoji": "😤", "names": ["frustrated", "frustration"]},
+      {"emoji": "😒", "names": ["annoyed", "bored"]},
+      {"emoji": "😕", "names": ["confused", "confusion"]},
+      {"emoji": "😳", "names": ["embarrassed", "shy"]},
+      {"emoji": "🤩", "names": ["excited", "excitement"]},
+      {"emoji": "😌", "names": ["relieved", "calm", "proud"]},
+      {"emoji": "🥹", "names": ["emotional", "grateful"]},
       {"emoji": "💩", "names": ["poop"]}
     ],
     "corrections": []
@@ -194,7 +207,10 @@
       "messaging": "Casual chat message. Keep it short and conversational, sentence case, no sign-off. Omit the final period of a single-sentence message.",
       "email": "Professional email tone with proper paragraphs. Do not invent a greeting or sign-off that wasn't spoken.",
       "code": "Developer context. Preserve code identifiers, file names, CLI commands and symbols exactly; spoken symbols like 'dash dash' or 'dot' become characters when clearly part of code. Minimal punctuation changes.",
-      "docs": "Well-structured document prose with complete sentences and paragraphs."
+      "docs": "Well-structured document prose with complete sentences and paragraphs.",
+      "shift_log": "Power-sector shift log and handover. Use these headings in this order: Shift, Equipment status, Switching operations, Alarms and events, Permits, Pending for next shift. List events in time order. Put each heading alone on its line with a blank line between sections, and use \"- \" bullets under it. Leave out any heading nothing was said about. Keep every time, reading, unit and equipment number exactly as spoken. Never invent or guess a value, cause or action that wasn't said.",
+      "inspection": "Power-sector inspection report. Use these headings in this order: Asset, Location, Findings, Readings, Condition, Action required. Put each heading alone on its line with a blank line between sections, and use \"- \" bullets under it. Leave out any heading nothing was said about. Keep every time, reading, unit and equipment number exactly as spoken. Never invent or guess a value, cause or action that wasn't said.",
+      "incident": "Power-sector incident and outage report. Use these headings in this order: Summary, Time of occurrence, Equipment affected, Sequence of events, Cause, Restoration, Follow-up. State a cause only if the speaker gave one. Put each heading alone on its line with a blank line between sections, and use \"- \" bullets under it. Leave out any heading nothing was said about. Keep every time, reading, unit and equipment number exactly as spoken. Never invent or guess a value, cause or action that wasn't said."
     }
   },
   "ai": {

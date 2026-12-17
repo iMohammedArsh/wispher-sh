@@ -76,6 +76,14 @@ mod tests {
     }
 
     #[test]
+    fn a_feeling_is_enough_of_a_name() {
+        assert_eq!(apply("depression emoji"), "😞");
+        assert_eq!(apply("I am done tired emoji"), "I am done 😫");
+        assert_eq!(apply("so excited face emoji"), "so 🤩");
+        assert_eq!(apply("I feel depressed"), "I feel depressed");
+    }
+
+    #[test]
     fn punctuation_around_the_phrase_is_tidied() {
         assert_eq!(apply("That's great. Fire emoji."), "That's great 🔥");
         assert_eq!(apply("Thanks, heart emoji."), "Thanks ❤️");

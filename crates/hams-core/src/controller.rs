@@ -890,7 +890,8 @@ impl Actor {
             &settings.app_rules,
             &settings.style_overrides,
         );
-        resolved.polish.then(|| Refiner {
+        // A report written piece by piece would repeat its headings.
+        (resolved.polish && !resolved.style.is_report()).then(|| Refiner {
             polisher,
             style_prompt: resolved.prompt.clone(),
             vocabulary: text::vocabulary(&self.deps.store.dictionary().unwrap_or_default()),
@@ -1437,12 +1438,14 @@ pub async fn restyle(
     let text = if polished {
         let reply = polisher
             .run(llm::Request {
-                task: Task::Polish { transcript: cleaned.clone() },
+                task: style.task(cleaned.clone()),
                 style_prompt: resolved.prompt,
                 vocabulary: text::vocabulary(dictionary),
             })
             .await?;
         llm::prompts::vet_polish(&cleaned, &reply).map_err(|why| AppError::Polish(why.into()))?;
+        llm::facts::check(&cleaned, &reply, style.is_report())
+            .map_err(|slip| AppError::Polish(format!("{slip}, so the rewrite wasn't used")))?;
         reply
     } else {
         cleaned
@@ -1664,14 +1667,21 @@ async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>, retry: Option
                 let (polished, notice) = if polisher.enabled() && resolved.polish && long_enough {
                     deps.ui.status(&status(Phase::Polishing));
                     let request = llm::Request {
-                        task: Task::Polish { transcript: cleaned.clone() },
+                        task: style.task(cleaned.clone()),
                         style_prompt: resolved.prompt.clone(),
                         vocabulary,
                     };
                     match polisher.run(request).await {
                         // What you said goes to a model, so its reply is checked before it is typed.
                         Ok(text) => match llm::prompts::vet_polish(&cleaned, &text) {
-                            Ok(()) => (text, None),
+                            Ok(()) => match llm::facts::check(&cleaned, &text, style.is_report()) {
+                                Ok(()) => (text, None),
+                                Err(slip) => {
+                                    // The slip quotes what was said, so only the fact of it is logged.
+                                    tracing::warn!("AI reply ignored: it changed a number or a \"not\"");
+                                    (cleaned.clone(), Some(format!("{slip}. Used your own words.")))
+                                }
+                            },
                             Err(why) => {
                                 tracing::warn!("AI reply ignored: {why}");
                                 (cleaned.clone(), Some(format!("{why}. Pasted the plain transcript.")))
@@ -3112,6 +3122,23 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn an_app_pinned_to_a_report_style_gets_a_report() {
+        use crate::llm::styles::AppRule;
+        let report = "Shift log\n\nAlarms and events\n- Feeder 3 tripped at 02:10";
+        let h = harness("feeder three tripped at two ten", Some(Ok(report.into())));
+        let mut settings = Settings::default();
+        settings.ai.provider = crate::settings::AiProvider::Gemini;
+        settings.app_rules = vec![AppRule { app: "textedit".into(), style: Style::ShiftLog }];
+        h.settings.save(settings).unwrap();
+        h.press();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        h.release();
+        settle().await;
+        assert_eq!(h.delivered(), vec![report.to_string()]);
+        assert_eq!(h.store.history("", 1).unwrap()[0].style, "shift_log");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn single_quick_tap_is_ignored() {
         let h = harness("hello", None);
         h.press();
@@ -3490,6 +3517,25 @@ mod tests {
         h.release();
         settle().await;
         assert_eq!(h.delivered(), vec!["Ship it on Tauri today, please.".to_string()]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_number_the_ai_changed_is_not_typed() {
+        let h = harness("I can come at four thirty tomorrow", Some(Ok("I can come at 5:30 tomorrow.".into())));
+        h.press();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        h.release();
+        settle().await;
+        assert_eq!(h.delivered(), vec!["I can come at 4:30 tomorrow".to_string()]);
+        let done = h.ui.statuses.lock().last().cloned().unwrap();
+        assert_eq!(done.message.as_deref(), Some("The AI changed 4:30 to 5:30. Used your own words."));
+    }
+
+    #[tokio::test]
+    async fn restyle_refuses_a_rewrite_that_loses_a_not() {
+        let polisher = FakePolisher(Some(Ok("Please open the isolator.".into())));
+        let refused = restyle("please do not open the isolator", Style::Email, &Settings::default(), &[], &polisher).await;
+        assert!(refused.unwrap_err().to_string().contains("not"));
     }
 
     #[tokio::test]

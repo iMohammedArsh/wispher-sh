@@ -96,7 +96,11 @@
     <span class="word">{label}</span>
   {:else if phase === "done"}
     <svg class="tick" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" /></svg>
-    <span class="word">{note ? "Note saved" : status?.app ? `Pasted into ${status.app}` : "Done"}</span>
+    {#if status?.message}
+      <span class="message">{status.message}</span>
+    {:else}
+      <span class="word">{note ? "Note saved" : status?.app ? `Pasted into ${status.app}` : "Done"}</span>
+    {/if}
   {:else if phase === "error"}
     <span class="dot bad" aria-hidden="true"></span>
     <span class="message">{status?.message ?? "Something went wrong"}</span>

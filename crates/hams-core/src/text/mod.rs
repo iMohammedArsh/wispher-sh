@@ -8,6 +8,7 @@ use crate::store::{DictionaryEntry, Snippet};
 
 mod diff;
 mod emoji;
+mod times;
 pub use diff::{change_summary, diff_words, word_key, Run, RunKind, WordDiff};
 
 #[derive(Debug, Clone, Default)]
@@ -45,7 +46,7 @@ pub(crate) fn clean_with(raw: &str, options: &Options, rules: &Compiled) -> Stri
         text = emoji::apply(&text, rules);
     }
 
-    let mut text = tidy_spaces(&text);
+    let mut text = times::apply(&tidy_spaces(&text));
     if started_upper {
         text = capitalize_first(&text);
     }

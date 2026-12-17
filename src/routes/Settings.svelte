@@ -612,6 +612,7 @@
                 </select>
               </label>
             </div>
+            <p class="muted small">If the AI changes a number or a “not”, Hams pastes your own words and tells you. This checks numbers and English words like “not” and “never”.</p>
           {/if}
         </div>
 
