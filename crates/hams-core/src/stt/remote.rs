@@ -162,6 +162,9 @@ pub struct RemoteEngine {
     client: Client,
     /// Does the server do its own audio clean-up (a Hams server)? Learned once.
     raw_ok: parking_lot::Mutex<Option<bool>>,
+    /// Hams cloud: it reads the list of languages even when it can't say what it is right
+    /// now (the Hams server is away and the backup will answer).
+    takes_languages: bool,
 }
 
 impl RemoteEngine {
@@ -174,7 +177,12 @@ impl RemoteEngine {
             .user_agent(concat!("Hams/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|e| AppError::Transcription(format!("could not start the network client: {e}")))?;
-        Ok(Self { config, client, raw_ok: parking_lot::Mutex::new(None) })
+        Ok(Self { config, client, raw_ok: parking_lot::Mutex::new(None), takes_languages: false })
+    }
+
+    pub fn taking_languages(mut self, yes: bool) -> Self {
+        self.takes_languages = yes;
+        self
     }
 
     /// A Hams server (`/v1/hams`) cleans up the audio itself, so it wants the
@@ -268,7 +276,7 @@ impl RemoteEngine {
         }
         // A Hams server picks among the languages the user speaks. Other servers don't
         // know the field.
-        if language.is_none() && !request.languages.is_empty() && self.accepts_raw(&url) {
+        if language.is_none() && !request.languages.is_empty() && (self.takes_languages || self.accepts_raw(&url)) {
             form = form.text("languages", request.languages.join(","));
         }
         if let Some(language) = language {
@@ -527,6 +535,19 @@ mod tests {
         let upload = seen.recv().unwrap();
         assert!(!upload.contains("hams_raw"), "an ordinary server gets the cleaned-up audio");
         assert!(upload.len() < 5_000);
+    }
+
+    #[test]
+    fn hams_cloud_is_told_the_languages_even_while_its_server_is_away() {
+        let (url, seen) = serve_paths(vec![
+            ("/v1/hams", "503 Service Unavailable", "{}"),
+            ("/v1/audio/transcriptions", "200 OK", r#"{"text":"ok"}"#),
+        ]);
+        let engine = RemoteEngine::new(config(url)).unwrap().taking_languages(true);
+        let request = SttRequest { language: "auto".into(), languages: vec!["en".into(), "ml".into()], ..Default::default() };
+        engine.request(&[0.5; 100], &request).unwrap();
+        let upload = std::iter::from_fn(|| seen.recv().ok()).find(|r| r.starts_with("POST")).unwrap();
+        assert!(upload.contains("name=\"languages\"\r\n\r\nen,ml"));
     }
 
     #[test]

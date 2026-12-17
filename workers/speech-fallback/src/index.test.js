@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker from "./index.js";
+import worker, { retryIn } from "./index.js";
 
 const URL_ = "https://stt.example.com";
 const realFetch = globalThis.fetch;
@@ -87,4 +87,26 @@ test("an oversized recording is refused while the Mac is down", async () => {
   big.set("file", new Blob([new Uint8Array(9 * 1024 * 1024)]), "a.wav");
   const r = await worker.fetch(new Request(`${URL_}/v1/audio/transcriptions`, { method: "POST", headers: { authorization: "Bearer secret" }, body: big }), env());
   assert.equal(r.status, 413);
+});
+
+test("a guess outside the speaker's languages is written again in their main one", async () => {
+  mac(530);
+  const asked = [];
+  const r = await worker.fetch(post("secret", { languages: "en,ar" }), env(async (_, i) => {
+    asked.push(i.language);
+    return i.language ? { text: "hello" } : { text: "helo", transcription_info: { language: "ms" } };
+  }));
+  assert.equal((await r.json()).text, "hello");
+  assert.deepEqual(asked, [undefined, "en"]);
+});
+test("a guess the speaker listed, or with no list, is kept", () => {
+  assert.equal(retryIn("ar", "en,ar"), null);
+  assert.equal(retryIn("ms", ""), null);
+  assert.equal(retryIn(undefined, "en"), null);
+});
+test("what may be Malayalam is never forced into another language", () => {
+  assert.equal(retryIn("ta", "en,ml"), null);
+  assert.equal(retryIn("tr", "en,ml"), null);
+  assert.equal(retryIn("ms", "ml,en"), null);
+  assert.equal(retryIn("ms", "en,ml"), "en");
 });

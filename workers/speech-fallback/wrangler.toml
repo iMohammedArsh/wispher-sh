@@ -16,7 +16,7 @@ zone_name = "wusla.co"
 
 [vars]
 # "off" turns Hams cloud speech (sign-in instead of token) off for everyone. Redeploy.
-CLOUD_SPEECH = "off"
+CLOUD_SPEECH = "on"
 # Audio per account per day, and on the day the account was made.
 USER_SECONDS_PER_DAY = "600"
 NEW_USER_SECONDS_PER_DAY = "120"

@@ -69,6 +69,25 @@ async function backup(request, body, env) {
   return workersAi(form, await file.arrayBuffer(), env);
 }
 
+// Languages the backup can't write, and the ones Whisper takes Malayalam speech for. For a
+// speaker of the former, a guess among the latter must not be rewritten: forced into English,
+// Malayalam comes out translated.
+const CANT_WRITE = ["ml", "ta", "te", "kn", "si"];
+const LOOKS_LIKE_THEM = ["hi", "mr", "ne", "sa", "bn", "as", "pa", "gu", "ta", "te", "kn", "si", "ur", "tr"];
+
+/**
+ * The backup guesses among every language it knows. When it guesses one the speaker didn't
+ * list (accented English heard as Malay, say), the language to write the recording in again:
+ * their main one. null to keep the first answer.
+ */
+export function retryIn(heard, languages) {
+  const spoken = String(languages || "").split(",").map((c) => c.trim()).filter((c) => c && c !== "auto");
+  if (!heard || !spoken.length || spoken.includes(heard)) return null;
+  if (CANT_WRITE.includes(spoken[0])) return null;
+  if (spoken.some((c) => CANT_WRITE.includes(c)) && LOOKS_LIKE_THEM.includes(heard)) return null;
+  return spoken[0];
+}
+
 /** Cloudflare's Whisper. */
 async function workersAi(form, audio, env) {
   const { buffer, gainDb } = boost(audio);
@@ -79,7 +98,11 @@ async function workersAi(form, audio, env) {
   if (prompt) input.initial_prompt = prompt;
 
   try {
-    const result = await env.AI.run(MODEL, input);
+    let result = await env.AI.run(MODEL, input);
+    if (!input.language) {
+      const again = retryIn(result?.transcription_info?.language, form.get("languages"));
+      if (again) result = await env.AI.run(MODEL, { ...input, language: again });
+    }
     return json({ text: String(result?.text ?? "").trim(), hams: { fallback: "cloudflare", model: MODEL, gain_db: gainDb } });
   } catch (error) {
     // 503 so the apps treat it as "server unavailable" and use the model on the device.

@@ -98,7 +98,7 @@ impl Routed {
             token: Some(token),
             model,
             timeout: Duration::from_millis(speech.remote_timeout_ms),
-        })?);
+        })?.taking_languages(speech.engine == SpeechEngine::Cloud));
         *slot = Some((key, Arc::clone(&engine)));
         Ok(engine)
     }
