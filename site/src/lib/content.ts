@@ -10,7 +10,7 @@ export const PRIVACY = "/privacy/mac/";
 
 /** The phone app: a voice keyboard. Set PLAY_LIVE to true the day the Google Play listing is public. */
 export const PLAY_URL = "https://play.google.com/store/apps/details?id=com.wusla.hams";
-export const PLAY_LIVE = false;
+export const PLAY_LIVE = true;
 export const PLAY_TEXT = PLAY_LIVE ? "Get it on Google Play" : "Google Play · coming soon";
 
 /** What the Android section says. Only things the phone app does today. */

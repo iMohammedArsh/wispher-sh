@@ -39,8 +39,8 @@
         <div class="shot" class:wide={!t.themed}>
           {#if t.themed}
             <picture>
-              <source media="(prefers-color-scheme: dark)" srcset="{t.src}-dark.jpg" />
-              <img src="{t.src}-light.jpg" width={t.width} height={t.height} alt={t.alt} loading="lazy" />
+              <source media="(prefers-color-scheme: dark)" srcset="{t.src}-dark.jpg?v=2" />
+              <img src="{t.src}-light.jpg?v=2" width={t.width} height={t.height} alt={t.alt} loading="lazy" />
             </picture>
           {:else}
             <img src={t.src} width={t.width} height={t.height} alt={t.alt} loading="lazy" />
