@@ -1,0 +1,19 @@
+name Українська
+script CYRILLIC
+shift yes
+row й ц у к е н г ш щ з х
+row ф і в а п р о л д ж є
+row я ч с м и т ь б ю
+alt й 1
+alt ц 2
+alt у 3
+alt к 4
+alt е 5 ё
+alt н 6
+alt г ґ 7
+alt ш 8
+alt щ 9
+alt з 0
+alt і ї
+alt х ї
+alt ь ’

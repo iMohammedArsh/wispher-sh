@@ -1,0 +1,26 @@
+name ಕನ್ನಡ
+script KANNADA
+row ಾ ಿ ೀ ು ೂ ೆ ೇ ೈ ೊ ೋ ್
+row ಕ ಗ ಚ ಜ ಟ ಡ ತ ದ ನ ಪ ಬ
+row ಮ ಯ ರ ಲ ವ ಸ ಹ ಶ ಖ ಘ ಛ
+row ಝ ಠ ಢ ಣ ಥ ಧ ಫ ಭ ಂ
+page
+row ಅ ಆ ಇ ಈ ಉ ಊ ಋ ಎ ಏ ಐ ಒ
+row ಓ ಔ ೃ ೌ ಃ ಙ ಞ ಷ ಳ ಱ ೞ
+row ಕ್ಷ ಜ್ಞ ೦ ೧ ೨ ೩ ೪ ೫ ೬
+row ೭ ೮ ೯
+alt ಕ ಖ
+alt ಗ ಘ
+alt ಚ ಛ
+alt ಜ ಝ
+alt ಟ ಠ
+alt ಡ ಢ
+alt ತ ಥ
+alt ದ ಧ
+alt ನ ಣ ಙ ಞ
+alt ಪ ಫ
+alt ಬ ಭ
+alt ಸ ಶ ಷ
+alt ಲ ಳ
+alt ಂ ಃ
+alt ೋ ೌ

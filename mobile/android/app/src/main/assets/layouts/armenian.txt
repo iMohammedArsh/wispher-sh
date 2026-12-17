@@ -1,0 +1,9 @@
+name Հայերեն
+script ARMENIAN
+shift yes
+row ք ո ե ռ տ ը ւ ի օ պ
+row ա ս դ ֆ գ հ յ կ լ խ
+row զ ղ ց վ բ ն մ շ թ
+row է ժ ծ ճ չ ջ փ ձ
+alt ե և
+alt ո ՞ ՜

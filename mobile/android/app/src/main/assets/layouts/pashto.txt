@@ -1,0 +1,14 @@
+name پښتو
+script ARABIC
+comma ،
+row ض ص ث ق ف غ ع ه خ ح چ
+row ش س ی ب ل ا ت ن م ک ګ
+row ظ ط ز ر د پ و ې ؤ
+row ټ څ ځ ډ ړ ږ ښ ڼ ۍ ئ
+alt چ ج ځ څ
+alt ه ۀ
+alt ا آ أ
+alt ز ژ ږ
+alt ی ۍ ئ
+alt د ذ
+alt ک ؟

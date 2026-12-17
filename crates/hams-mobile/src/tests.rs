@@ -409,6 +409,11 @@ fn api_keys_go_to_the_vault() {
 
 /// A tiny HTTP server that answers every request with `{"text": …}`.
 fn speech_server(text: &'static str) -> String {
+    json_server(format!(r#"{{"text":"{text}"}}"#))
+}
+
+/// Answers every request with `body`.
+fn json_server(body: String) -> String {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -434,11 +439,82 @@ fn speech_server(text: &'static str) -> String {
                     }
                 }
             }
-            let body = format!(r#"{{"text":"{text}"}}"#);
             let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
         }
     });
     url
+}
+
+/// An engine whose AI is a local server that always replies `reply`.
+fn engine_with_ai(host: &Arc<FakeHost>, reply: &str) -> Arc<HamsEngine> {
+    let engine = engine(host, "unused");
+    let url = json_server(serde_json::json!({ "choices": [{ "message": { "content": reply } }] }).to_string());
+    let mut view: serde_json::Value = serde_json::from_str(&engine.settings_json().unwrap()).unwrap();
+    view["settings"]["ai"]["provider"] = "ollama".into();
+    view["settings"]["ai"]["model"] = "test".into();
+    view["settings"]["ai"]["base_url"] = url.into();
+    engine.save_settings_json(view["settings"].to_string()).unwrap();
+    engine
+}
+
+#[test]
+fn fix_changes_the_words_in_the_box_and_undo_puts_them_back() {
+    let host = FakeHost::new(FieldKind::Text);
+    let engine = engine_with_ai(&host, "Can you send me the address?");
+    *host.text.lock() = "can u send me the adress ".into();
+    assert!(engine.ai_ready());
+
+    assert!(engine.rewrite_box(BoxAction::Fix).unwrap());
+    assert_eq!(*host.text.lock(), "Can you send me the address? ");
+    assert!(engine.undo_rewrite());
+    assert_eq!(*host.text.lock(), "can u send me the adress ");
+    assert!(!engine.undo_rewrite(), "only once");
+}
+
+#[test]
+fn undo_after_fix_leaves_text_typed_since_alone() {
+    let host = FakeHost::new(FieldKind::Text);
+    let engine = engine_with_ai(&host, "Hello there.");
+    *host.text.lock() = "helo ther".into();
+    engine.rewrite_box(BoxAction::Fix).unwrap();
+    host.text.lock().push_str(" and more");
+    assert!(!engine.undo_rewrite());
+    assert_eq!(*host.text.lock(), "Hello there. and more");
+}
+
+#[test]
+fn a_reply_that_changes_a_number_changes_nothing() {
+    let host = FakeHost::new(FieldKind::Text);
+    let engine = engine_with_ai(&host, "Please pay 600 rupees by Friday.");
+    *host.text.lock() = "pls pay 500 rupees by friday".into();
+    let refused = engine.rewrite_box(BoxAction::Polite).unwrap_err().to_string();
+    assert!(refused.contains("nothing was changed"), "{refused}");
+    assert_eq!(*host.text.lock(), "pls pay 500 rupees by friday");
+}
+
+#[test]
+fn private_and_password_fields_are_never_sent_to_the_ai() {
+    for (kind, private) in [(FieldKind::Password, false), (FieldKind::Text, true)] {
+        let host = FakeHost::new(kind);
+        host.field.lock().private = private;
+        let engine = engine_with_ai(&host, "changed");
+        *host.text.lock() = "secret words".into();
+        let refused = engine.rewrite_box(BoxAction::Fix).unwrap_err().to_string();
+        assert!(refused.contains("private"), "{refused}");
+        assert_eq!(*host.text.lock(), "secret words");
+    }
+}
+
+#[test]
+fn fix_says_when_no_ai_is_set_up_or_there_is_nothing_to_fix() {
+    let host = FakeHost::new(FieldKind::Text);
+    let engine = engine(&host, "unused");
+    assert!(!engine.ai_ready());
+    assert!(engine.rewrite_box(BoxAction::Fix).unwrap_err().to_string().contains("Set up AI"));
+
+    let engine = engine_with_ai(&host, "changed");
+    assert!(engine.rewrite_box(BoxAction::Fix).unwrap_err().to_string().contains("first"));
+    assert!(host.text.lock().is_empty());
 }
 
 #[test]

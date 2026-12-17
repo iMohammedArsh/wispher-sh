@@ -1,0 +1,25 @@
+name ਪੰਜਾਬੀ
+script GURMUKHI
+stop ।
+row ਾ ਿ ੀ ੁ ੂ ੇ ੈ ੋ ੌ ੰ ੱ
+row ਕ ਗ ਚ ਜ ਟ ਡ ਤ ਦ ਨ ਪ ਬ
+row ਮ ਯ ਰ ਲ ਵ ਸ ਹ ਖ ਘ ਛ ਝ
+row ਠ ਢ ਣ ਥ ਧ ਫ ਭ ੜ ੍
+page
+row ਅ ਆ ਇ ਈ ਉ ਊ ਏ ਐ ਓ ਔ ੴ
+row ੳ ੲ ਂ ਃ ਼ ਸ਼ ਖ਼ ਗ਼ ਜ਼ ਫ਼ ਲ਼
+row ਙ ਞ । ੦ ੧ ੨ ੩ ੪ ੫
+row ੬ ੭ ੮ ੯
+alt ਕ ਖ
+alt ਗ ਘ
+alt ਚ ਛ
+alt ਜ ਝ
+alt ਟ ਠ
+alt ਡ ਢ
+alt ਤ ਥ
+alt ਦ ਧ
+alt ਨ ਣ ਙ ਞ
+alt ਪ ਫ
+alt ਬ ਭ
+alt ਰ ੜ
+alt ੰ ਂ

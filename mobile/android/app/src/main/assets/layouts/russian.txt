@@ -1,0 +1,31 @@
+name Русский
+script CYRILLIC
+shift yes
+row й ц у к е н г ш щ з х
+row ф ы в а п р о л д ж э
+row я ч с м и т ь б ю
+alt г ґ ғ
+alt е ё 5
+alt х ъ һ
+alt ь ъ
+alt и і ӣ
+alt у ў ү ұ ӯ 3
+alt к қ ќ ҡ 4
+alt н ң ҥ
+alt о ө 9
+alt а ә
+alt ж җ җ
+alt з ҙ ѕ 0 ѓ
+alt с ҫ
+alt ч ҷ ћ
+alt ш щ 8
+alt д ђ ҙ
+alt л љ
+alt ф ғ
+alt й ј 1
+alt ц џ 2
+alt я ї
+alt щ 9
+alt р 6
+alt т ќ
+alt п ѓ

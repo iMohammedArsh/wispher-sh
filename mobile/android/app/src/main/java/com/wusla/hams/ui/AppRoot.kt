@@ -129,6 +129,8 @@ fun AppRoot(section: String?, onSectionHandled: () -> Unit, requestMic: ((Boolea
             "permission" -> requestMic { model.refreshSetup() }
             "model" -> { tab = Tab.You; settingsArea = "model" }
             "languages" -> { tab = Tab.You; settingsArea = "languages" }
+            "ai" -> { tab = Tab.You; settingsArea = "ai" }
+            "words" -> tab = Tab.Words
             "settings" -> tab = Tab.You
         }
         if (section != null) onSectionHandled()

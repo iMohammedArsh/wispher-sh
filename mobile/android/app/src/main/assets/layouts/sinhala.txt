@@ -1,0 +1,23 @@
+name සිංහල
+script SINHALA
+row ා ැ ි ී ු ූ ෙ ේ ො ෝ ්
+row ක ග ච ජ ට ඩ ත ද න ප බ
+row ම ය ර ල ව ස හ ළ ණ ශ ෂ
+row ඛ ඝ ඨ ඪ ථ ධ භ ං ෆ
+page
+row අ ආ ඇ ඈ ඉ ඊ උ ඌ එ ඒ ඔ
+row ඕ ඓ ඖ ඍ ෑ ෘ ෛ ෞ ඃ ඞ ඤ
+row ඡ ඣ ඵ U+200D:ZWJ
+alt ක ඛ
+alt ග ඝ
+alt ච ඡ
+alt ජ ඣ
+alt ට ඨ
+alt ඩ ඪ
+alt ත ථ
+alt ද ධ
+alt න ණ ඞ ඤ
+alt ප ඵ
+alt බ භ
+alt ස ශ ෂ
+alt ල ළ

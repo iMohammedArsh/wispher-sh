@@ -1,0 +1,27 @@
+name മലയാളം
+script MALAYALAM
+row ാ ി ീ ു ൂ െ േ ൊ ോ ് ം
+row ക ഗ ച ജ ട ഡ ണ ത ദ ന പ
+row ബ മ യ ര ല വ ശ സ ഹ ള ഴ
+row റ ങ ഞ ൻ ർ ൽ ൾ ൈ ൃ
+page
+row അ ആ ഇ ഈ ഉ ഊ ഋ എ ഏ ഐ ഒ
+row ഓ ഔ ഖ ഘ ഛ ഝ ഠ ഢ ഥ ധ ഫ
+row ഭ ഷ ൺ ൿ ൗ ൌ ഃ ൦ ൧
+row ൨ ൩ ൪ ൫ ൬ ൭ ൮ ൯
+alt ക ഖ
+alt ഗ ഘ
+alt ച ഛ
+alt ജ ഝ
+alt ട ഠ
+alt ഡ ഢ
+alt ത ഥ
+alt ദ ധ
+alt ന ഩ
+alt പ ഫ
+alt ബ ഭ
+alt സ ഷ ശ
+alt ൻ ൺ
+alt ോ ൗ ൌ
+alt ം ഃ
+alt ൾ ൿ

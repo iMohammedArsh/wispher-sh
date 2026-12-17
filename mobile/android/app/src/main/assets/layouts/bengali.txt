@@ -1,0 +1,26 @@
+name বাংলা
+script BENGALI
+stop ।
+row া ি ী ু ূ ে ৈ ো ৌ ং ্
+row ক গ চ জ ট ড ত দ ন প ব
+row ম য র ল শ স হ খ ঘ ছ ঝ
+row ঠ ঢ ণ থ ধ ফ ভ য় ঁ
+page
+row অ আ ই ঈ উ ঊ ঋ এ ঐ ও ঔ
+row ৃ ঃ ঙ ঞ ষ ড় ঢ় ৎ ৰ ৱ ।
+row ০ ১ ২ ৩ ৪ ৫ ৬ ৭ ৮ ৯
+row ক্ষ জ্ঞ ৳
+alt ক খ
+alt গ ঘ
+alt চ ছ
+alt জ ঝ
+alt ট ঠ
+alt ড ঢ ড়
+alt ত থ ৎ
+alt দ ধ
+alt ন ণ ঙ ঞ
+alt প ফ
+alt ব ভ
+alt স শ ষ
+alt র ৰ
+alt য য়

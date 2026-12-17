@@ -1,0 +1,30 @@
+name English
+script LATIN
+shift yes
+row q w e r t y u i o p
+row a s d f g h j k l
+row z x c v b n m
+alt q 1
+alt w 2 ŵ
+alt e 3 é è ê ë ē ė ę ě ẹ ẻ ẽ ə
+alt r 4 ř ŕ
+alt t 5 ț ť ŧ þ
+alt y 6 ý ÿ ŷ
+alt u 7 ú ù û ü ū ů ű ų ư ụ ủ ũ
+alt i 8 í ì î ï ī į ı ị ỉ ĩ
+alt o 9 ó ò ô ö õ ø ō ő ơ ọ ỏ œ
+alt p 0
+alt a á à â ä ã å ā ă ą æ ả ạ
+alt s ß ś š ş ș ŝ
+alt d đ ð ď ɗ
+alt f ƒ
+alt g ğ ġ ĝ
+alt h ħ ĥ
+alt j ĵ
+alt k ķ ƙ
+alt l ł ĺ ļ ľ ŀ
+alt z ź ż ž
+alt c ç ć č ĉ ċ
+alt v ʻ
+alt b ɓ
+alt n ñ ń ň ņ ŋ ṅ

@@ -1,0 +1,27 @@
+name हिन्दी
+script DEVANAGARI
+stop ।
+row ा ि ी ु ू े ै ो ौ ं ्
+row क ग च ज ट ड त द न प ब
+row म य र ल व स ह श ख घ छ
+row झ ठ ढ ण थ ध फ भ ँ
+page
+row अ आ इ ई उ ऊ ऋ ए ऐ ओ औ
+row ृ ः ़ ॅ ॉ ऑ ऍ ङ ञ ष ळ
+row क्ष त्र ज्ञ श्र ऽ । ॐ ० १
+row २ ३ ४ ५ ६ ७ ८ ९
+alt क ख
+alt ग घ
+alt च छ
+alt ज झ
+alt ट ठ
+alt ड ढ
+alt त थ
+alt द ध
+alt न ण ङ ञ
+alt प फ
+alt ब भ
+alt स श ष
+alt ं ँ ः
+alt ् ृ
+alt ल ळ

@@ -1,0 +1,20 @@
+name ไทย
+script THAI
+row ภ ถ ุ ึ ค ต จ ข ช
+row ๆ ไ ำ พ ะ ั ี ร น ย
+row ฟ ห ก ด เ ้ ่ า ส ว
+row ผ ป แ อ ิ ื ท ม ใ
+page
+row บ ล ง ฝ ู ฎ ฑ ธ ํ ๊
+row ณ ฯ ญ ฐ ฤ ฆ ฏ โ ฌ ็
+row ๋ ษ ศ ซ ฉ ฮ ฺ ์ ฒ
+row ฬ ฦ ฃ ฅ ๅ ฿
+alt ค ๑
+alt ต ๒
+alt จ ๓
+alt ข ๔
+alt ช ๕
+alt ภ ๖
+alt ถ ๗
+alt ุ ๘ ู
+alt ึ ๙ ๐

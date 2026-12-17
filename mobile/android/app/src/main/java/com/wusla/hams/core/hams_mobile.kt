@@ -857,6 +857,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_account_sign_out_device(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_ai_ready(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_backup_json(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_can_undo(
@@ -933,6 +935,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_retry(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_rewrite_box(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_rules_version(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_save_settings_json(
@@ -982,6 +986,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hams_mobile_checksum_method_hamsengine_toggle(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_undo_last(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_undo_rewrite(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_warm_up(
     ): Int
@@ -1078,6 +1084,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_account_sign_out_device(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_ai_ready(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_backup_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_can_undo(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1154,6 +1162,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_retry(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_rewrite_box(`ptr`: Long,`action`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_rules_version(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_hams_mobile_fn_method_hamsengine_save_settings_json(`ptr`: Long,`settings`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1203,6 +1213,8 @@ internal object UniffiLib {
     external fun uniffi_hams_mobile_fn_method_hamsengine_toggle(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_undo_last(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
+    external fun uniffi_hams_mobile_fn_method_hamsengine_undo_rewrite(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_warm_up(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1414,6 +1426,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_account_sign_out_device() and 0xFFFF) != 38479) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_ai_ready() and 0xFFFF) != 6867) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_backup_json() and 0xFFFF) != 62341) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1528,6 +1543,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_retry() and 0xFFFF) != 51491) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_rewrite_box() and 0xFFFF) != 7049) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_rules_version() and 0xFFFF) != 1444) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1601,6 +1619,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_undo_last() and 0xFFFF) != 8958) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_undo_rewrite() and 0xFFFF) != 33585) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_warm_up() and 0xFFFF) != 16993) {
@@ -2561,6 +2582,11 @@ public interface HamsEngineInterface {
     fun `accountSignOutDevice`(`id`: kotlin.String)
     
     /**
+     * Whether an AI is set up, so Fix and Polite can work.
+     */
+    fun `aiReady`(): kotlin.Boolean
+    
+    /**
      * A copy of the dictations, notes, words and snippets as one file the person keeps, with
      * the text of the file as the result. The streak and stats come back by themselves after a
      * restore (they are counted from the dictations). Settings, keys and the account are not in it.
@@ -2743,6 +2769,13 @@ public interface HamsEngineInterface {
     fun `retry`()
     
     /**
+     * Blocking (calls the AI). Fix or soften what is in the box, typed or spoken: the selected
+     * text, or else everything before the cursor. False when there was nothing to change.
+     * The words are sent to the AI only for this, and are kept nowhere but for Undo.
+     */
+    fun `rewriteBox`(`action`: BoxAction): kotlin.Boolean
+    
+    /**
      * The version of the writing rules in force (emoji names, voice commands, prompts).
      */
     fun `rulesVersion`(): kotlin.ULong
@@ -2872,6 +2905,11 @@ public interface HamsEngineInterface {
      * Remove the last inserted dictation, if it's still right before the cursor.
      */
     fun `undoLast`(): kotlin.Boolean
+    
+    /**
+     * Put back what Fix or Polite replaced, if their words are still right before the cursor.
+     */
+    fun `undoRewrite`(): kotlin.Boolean
     
     /**
      * Load the speech model in the background so the first dictation is fast.
@@ -3163,6 +3201,22 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 }
     }
     
+    
+
+    
+    /**
+     * Whether an AI is set up, so Fix and Polite can work.
+     */override fun `aiReady`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_ai_ready(
+        it,
+        _status)
+}
+    }
+    )
+    }
     
 
     
@@ -3800,6 +3854,26 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 
     
     /**
+     * Blocking (calls the AI). Fix or soften what is in the box, typed or spoken: the selected
+     * text, or else everything before the cursor. False when there was nothing to change.
+     * The words are sent to the AI only for this, and are kept nowhere but for Undo.
+     */
+    @Throws(HamsException::class)override fun `rewriteBox`(`action`: BoxAction): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_rewrite_box(
+        it,
+        
+        FfiConverterTypeBoxAction.lower(`action`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * The version of the writing rules in force (emoji names, voice commands, prompts).
      */override fun `rulesVersion`(): kotlin.ULong {
             return FfiConverterULong.lift(
@@ -4222,6 +4296,22 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
     callWithHandle {
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_undo_last(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Put back what Fix or Polite replaced, if their words are still right before the cursor.
+     */override fun `undoRewrite`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_undo_rewrite(
         it,
         _status)
 }
@@ -5708,6 +5798,43 @@ public object FfiConverterTypeFieldInfo: FfiConverterRustBuffer<FieldInfo> {
             FfiConverterBoolean.write(value.`private`, buf)
     }
 }
+
+
+
+/**
+ * What the keyboard's Fix and Polite buttons ask of the words already in the box.
+ */
+
+enum class BoxAction {
+    
+    FIX,
+    POLITE;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeBoxAction: FfiConverterRustBuffer<BoxAction> {
+    override fun read(buf: ByteBuffer) = try {
+        BoxAction.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: BoxAction) = 4UL
+
+    override fun write(value: BoxAction, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
 
 
 

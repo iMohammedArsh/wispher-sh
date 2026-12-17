@@ -1,0 +1,13 @@
+name ქართული
+script GEORGIAN
+row ქ წ ე რ ტ ყ უ ი ო პ
+row ა ს დ ფ გ ჰ ჯ კ ლ
+row ზ ხ ც ვ ბ ნ მ ჭ ღ
+row თ შ ჟ ძ ჩ
+alt წ ჭ
+alt რ ღ
+alt ტ თ
+alt ს შ
+alt ჯ ჟ
+alt ზ ძ
+alt ც ჩ

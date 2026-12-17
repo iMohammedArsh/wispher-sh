@@ -1,0 +1,12 @@
+name فارسی
+script ARABIC
+comma ،
+row ض ص ث ق ف غ ع ه خ ح ج
+row ش س ی ب ل ا ت ن م ک گ
+row ظ ط ز ر ذ د پ و چ
+row ژ U+200C:نیم‌فاصله ؟
+alt ا آ أ
+alt ه ۀ
+alt ی ئ
+alt و ؤ
+alt ز ژ

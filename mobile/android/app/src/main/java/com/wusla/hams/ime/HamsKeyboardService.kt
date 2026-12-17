@@ -81,6 +81,12 @@ class HamsKeyboardService :
         val micAllowed: Boolean = true,
         val speechReady: Boolean = true,
         val engineError: String? = null,
+        /** Changes with the text box, and `cursor` with every move in it. */
+        val field: Long = 0L,
+        val cursor: Int = 0,
+        val capsAtCursor: Boolean = false,
+        /** The box asked for nothing to be learned from it: Fix and Polite are off. */
+        val private: Boolean = false,
     )
 
     private val _editor = MutableStateFlow(Editor())
@@ -200,6 +206,10 @@ class HamsKeyboardService :
             enter = FieldKinds.enterOf(info.inputType, info.imeOptions),
             kind = field.kind,
             hasSelection = info.initialSelStart != info.initialSelEnd,
+            field = field.token.toLong(),
+            private = field.private,
+            cursor = _editor.value.cursor + 1,
+            capsAtCursor = FieldKinds.wantsCapital(info.inputType, info.initialCapsMode),
         )
         refreshClip()
     }
@@ -250,8 +260,12 @@ class HamsKeyboardService :
 
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        val selected = newSelStart != newSelEnd
-        if (selected != _editor.value.hasSelection) _editor.value = _editor.value.copy(hasSelection = selected)
+        val inputType = currentInputEditorInfo?.inputType ?: 0
+        _editor.value = _editor.value.copy(
+            hasSelection = newSelStart != newSelEnd,
+            cursor = _editor.value.cursor + 1,
+            capsAtCursor = FieldKinds.wantsCapital(inputType, currentInputConnection?.getCursorCapsMode(inputType) ?: 0),
+        )
     }
 
     override fun onDestroy() {
@@ -312,6 +326,12 @@ class HamsKeyboardService :
     }
 
     // ---- keys -------------------------------------------------------------------------
+
+    private val layouts = mutableMapOf<String, Layout>()
+
+    /** A typing layout from the app's assets, read once. */
+    fun layout(id: String): Layout =
+        layouts.getOrPut(id) { Layouts.parse(assets.open("layouts/$id.txt").bufferedReader().use { it.readText() }) }
 
     fun type(text: String) {
         currentInputConnection?.commitText(text, 1)

@@ -1,0 +1,17 @@
+name தமிழ்
+script TAMIL
+row ா ி ீ ு ூ ெ ே ை ொ ோ ்
+row க ங ச ஞ ட ண த ந ப ம ய
+row ர ல வ ழ ள ற ன ஜ ஷ ஸ ஹ
+row ௌ ஂ அ ஆ இ உ எ ஒ ஃ
+page
+row அ ஆ இ ஈ உ ஊ எ ஏ ஐ ஒ ஓ
+row ஔ ஃ ௗ க்ஷ ஸ்ரீ ௐ
+row ௦ ௧ ௨ ௩ ௪ ௫ ௬ ௭ ௮ ௯
+alt இ ஈ
+alt உ ஊ
+alt எ ஏ ஐ
+alt ஒ ஓ ஔ
+alt ஸ ஸ்ரீ
+alt ங ஞ
+alt ந ன ண

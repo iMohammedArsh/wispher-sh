@@ -1,0 +1,21 @@
+name ខ្មែរ
+script KHMER
+row ា ិ ី ុ ូ េ ែ ោ ្ ំ ់
+row ក ខ គ ង ច ឆ ជ ញ ដ ឋ ត
+row ថ ទ ធ ន ប ផ ព ភ ម យ រ
+row ល វ ស ហ អ ឌ ណ ឡ ះ
+page
+row ឃ ឈ ឍ ឹ ឺ ួ ើ ឿ ៀ ៃ ៅ
+row ៈ ៉ ៊ ៌ ៍ ៎ ៏ ័ ឥ ឦ ឧ
+row ឩ ឪ ឫ ឬ ឭ ឮ ឯ ឰ ឱ
+row ឳ ។ ៕ ៖ ៛
+row ០ ១ ២ ៣ ៤ ៥ ៦ ៧ ៨ ៩
+alt គ ឃ
+alt ជ ឈ
+alt ដ ឍ
+alt ិ ឹ
+alt ី ឺ
+alt ូ ួ
+alt េ ើ ឿ ៀ
+alt ែ ៃ
+alt ោ ៅ

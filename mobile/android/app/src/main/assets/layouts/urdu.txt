@@ -1,0 +1,24 @@
+name اردو
+script ARABIC
+comma ،
+stop ۔
+row ق و ع ر ت ے ء ی ہ پ
+row ا س د ف گ ح ج ک ل
+row ز ش چ ط ب ن م ں ھ
+row ڑ ٹ ڈ ص غ خ آ ؤ ئ ۃ
+alt ر ڑ
+alt ت ٹ
+alt د ڈ ذ
+alt س ص
+alt ہ ھ ۃ
+alt ح خ
+alt ا آ أ
+alt ن ں
+alt ز ذ ض ظ ژ
+alt ش ث
+alt گ غ
+alt ع ء
+alt و ؤ
+alt ی ئ
+alt ے ۓ
+alt ک ؟ ؛

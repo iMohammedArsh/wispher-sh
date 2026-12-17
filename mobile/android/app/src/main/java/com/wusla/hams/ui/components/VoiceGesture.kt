@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.foundation.gestures.awaitFirstDown
 import com.wusla.hams.core.HamsEngine
 import com.wusla.hams.core.Pad
@@ -62,9 +63,11 @@ suspend fun AwaitPointerEventScope.voiceGesture(
     lockPx: Float,
     cancelPx: Float,
     drag: VoiceDrag?,
+    /** The finger, when the caller has already waited on it (the space bar). */
+    held: PointerInputChange? = null,
     onPressed: () -> Unit = {},
 ): VoiceEnd {
-    val down = awaitFirstDown(requireUnconsumed = false)
+    val down = held ?: awaitFirstDown(requireUnconsumed = false)
     val began = System.currentTimeMillis()
     onPressed()
     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)

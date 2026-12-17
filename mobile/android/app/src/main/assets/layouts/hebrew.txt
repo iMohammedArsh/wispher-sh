@@ -1,0 +1,8 @@
+name עברית
+script HEBREW
+row ' ־ ק ר א ט ו ן ם פ
+row ש ד ג כ ע י ח ל ך ף
+row ז ס ב ה נ מ צ ת ץ
+alt ו װ ױ
+alt י ײ
+alt ' ׳ ״

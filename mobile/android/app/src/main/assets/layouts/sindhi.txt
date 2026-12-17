@@ -1,0 +1,13 @@
+name سنڌي
+script ARABIC
+comma ،
+row ق ص ي ر ت ٿ ع ڳ و پ
+row ا س د ف گ ه ج ڪ ل ک
+row ز خ ط ڀ ب ن م ڻ ۾
+row ٻ ٽ ٺ ڦ ڄ ڃ ڇ چ ڍ ڊ ڏ
+row ڌ ڙ ڱ ش غ ح ض ظ ذ ث
+alt ه ھ
+alt ا آ ء
+alt ي ئ
+alt و ؤ
+alt ۾ ۽

@@ -1,0 +1,12 @@
+name العربية
+script ARABIC
+comma ،
+row ض ص ث ق ف غ ع ه خ ح ج
+row ش س ي ب ل ا ت ن م ك ط
+row ذ د ر ز و ة ى ء ظ
+alt ا أ إ آ ٱ
+alt و ؤ
+alt ي ئ
+alt ل لا
+alt ه هـ
+alt ء ؟ ؛

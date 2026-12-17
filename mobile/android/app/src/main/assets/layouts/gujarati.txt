@@ -1,0 +1,24 @@
+name ગુજરાતી
+script GUJARATI
+row ા િ ી ુ ૂ ે ૈ ો ૌ ં ્
+row ક ગ ચ જ ટ ડ ત દ ન પ બ
+row મ ય ર લ વ સ હ શ ખ ઘ છ
+row ઝ ઠ ઢ ણ થ ધ ફ ભ ળ
+page
+row અ આ ઇ ઈ ઉ ઊ ઋ એ ઐ ઓ ઔ
+row ૃ ઃ ઁ ૅ ૉ ઍ ઑ ઙ ઞ ષ ઼
+row ક્ષ ત્ર જ્ઞ શ્ર ૐ ૦ ૧ ૨ ૩
+row ૪ ૫ ૬ ૭ ૮ ૯
+alt ક ખ
+alt ગ ઘ
+alt ચ છ
+alt જ ઝ
+alt ટ ઠ
+alt ડ ઢ
+alt ત થ
+alt દ ધ
+alt ન ણ ઙ ઞ
+alt પ ફ
+alt બ ભ
+alt સ શ ષ
+alt લ ળ

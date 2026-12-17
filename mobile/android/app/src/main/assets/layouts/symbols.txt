@@ -1,0 +1,22 @@
+name 123
+script COMMON
+row 1 2 3 4 5 6 7 8 9 0
+row @ # $ _ & - + ( ) /
+row * " ' : ; ! ? % =
+page
+row ~ ` | \ ^ ° • { } [
+row ] < > € £ ¥ ₹ § © ®
+row × ÷ … ¿ ¡ « » π √
+alt 1 ¹ ½ ¼
+alt 2 ² ⅔
+alt 3 ³ ¾
+alt 0 ⁰ ∅
+alt $ ₹ € £ ¥ ¢
+alt - – — ·
+alt " “ ” „
+alt ' ‘ ’
+alt ! ¡
+alt ? ¿
+alt = ≠ ≈
+alt + ±
+alt % ‰

@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.wusla.hams.ime.Layouts
 import com.wusla.hams.R
 import com.wusla.hams.core.Lang
 import com.wusla.hams.core.POPULAR_LANGUAGES
@@ -109,6 +110,12 @@ fun LanguagesArea(model: AppModel, openPacks: () -> Unit) {
                 color = if (mine.size < MAX_LANGUAGES) c.text else c.faint,
             )
         }
+    }
+
+    // Chinese, Japanese and Korean are typed by sound, which the Hams keys can't do.
+    val noKeys = mine.filter { it in Layouts.NO_KEYS }
+    if (noKeys.isNotEmpty()) {
+        Muted("No typing keys for ${noKeys.joinToString(" or ") { model.lang(it)?.name ?: it }} yet: the Hams keyboard shows English letters. Speaking works.")
     }
 
     SectionTitle("Speech pack")

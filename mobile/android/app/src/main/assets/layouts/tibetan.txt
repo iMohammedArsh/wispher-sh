@@ -1,0 +1,18 @@
+name བོད་ཡིག
+script TIBETAN
+comma ་
+stop །
+row ི ུ ེ ོ ་ ཀ ཁ ག ང ཅ ཆ
+row ཇ ཉ ཏ ཐ ད ན པ ཕ བ མ ཙ
+row ཚ ཛ ཝ ཞ ཟ འ ཡ ར ལ ཤ ས
+row ཧ ཨ ྱ ྲ ླ ྭ ྷ ཾ ཿ
+page
+row ྐ ྑ ྒ ྔ ྕ ྖ ྗ ྙ ྟ ྠ ྡ
+row ྣ ྤ ྥ ྦ ྨ ྩ ྪ ྫ ྮ ྯ ྰ
+row ྴ ྶ ྸ ྵ ཊ ཋ ཌ ཎ ཥ
+row ། ༎ ༄ ༅ ྄ ཱ ྀ ཻ ཽ
+row ༠ ༡ ༢ ༣ ༤ ༥ ༦ ༧ ༨ ༩
+alt ་ །
+alt ི ྀ
+alt ེ ཻ
+alt ོ ཽ

@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +52,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -60,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wusla.hams.core.BoxAction
 import com.wusla.hams.core.Dictation
 import com.wusla.hams.core.DictationKind
 import com.wusla.hams.core.FieldKind
@@ -70,6 +74,7 @@ import com.wusla.hams.core.Parse
 import com.wusla.hams.core.Pad
 import com.wusla.hams.core.Phase
 import com.wusla.hams.core.SettingsDoc
+import com.wusla.hams.core.Snippet
 import com.wusla.hams.core.io
 import com.wusla.hams.R
 import com.wusla.hams.ui.components.HamsIcon
@@ -89,20 +94,23 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-/** Rewrite chips shown after a dictation: (style id, label). */
-private val REWRITES = listOf("messaging" to "Casual", "email" to "Formal", "docs" to "Tidy")
+/** How long the space bar is held before it listens; anything shorter types a space. */
+private const val SPACE_HOLD_MS = 300L
 
 /** One height in every phase, so the app above never jumps. */
 private val KEYBOARD_HEIGHT = 300.dp
 
 /**
- * The keyboard: voice first, with no letter keys. One fixed height in every phase
- * (the same rule as the desktop overlay's fixed pill).
+ * The keyboard: voice first, with letter keys one tap away. One fixed height in every
+ * phase (the same rule as the desktop overlay's fixed pill).
  *
- *   ┌ strip: language, Undo + rewrite chips (REC and the time while recording) ┐
- *   │ pad:   hold to talk · after a dictation: what was written, wide mic bar    │
- *   └ 🌐  ,  .  ?  [ language ]  ⌫  ⏎                                           ┘
+ *   ┌ strip: mic|keys switch, Fix · Polite · Saved (REC while recording)         ┐
+ *   │ pad:   hold to talk · after a dictation: what was written, wide mic bar     │
+ *   └ lang  ,  .  ?  [ space ]  ⌫  ⏎                                             ┘
  *
+ * The switch swaps the pad for the letter keys ([LetterPad]) and the row for
+ * `123 lang , [space: hold to talk] . ⏎`; holding the switch lists the other keyboards.
+ * Fix and Polite change the words in the box, typed or spoken; Saved puts in a snippet.
  * While recording, a voice panel covers the pad and the key row: live words, the
  * level bars and the controls.
  */
@@ -121,7 +129,11 @@ fun KeyboardScreen(service: HamsKeyboardService) {
 
     var last by remember { mutableStateOf<Dictation?>(null) }
     var canUndo by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf<BoxAction?>(null) }
+    // Which of Fix and Polite changed the box last: that button now reads Undo.
+    var changed by remember(editor.field) { mutableStateOf<BoxAction?>(null) }
+    var saved by remember { mutableStateOf<List<Snippet>?>(null) }
+    val presses = remember { Presses() }
     var notice by remember { mutableStateOf<String?>(null) }
     // The last dictation failed in speech-to-text and the recording is still here to send again.
     var canRetry by remember { mutableStateOf(false) }
@@ -172,9 +184,53 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                 delay(5_000)
                 if (notice == status.message) notice = null
             }
+        } else if (status.phase == Phase.DONE && status.message != null) {
+            // The words came out differently from usual, and the message says why.
+            canRetry = false
+            notice = status.message
+            delay(5_000)
+            if (notice == status.message) notice = null
         } else if (canRetry) {
             canRetry = false
             notice = null
+        }
+    }
+
+    LaunchedEffect(status.phase) { if (status.phase == Phase.RECORDING) changed = null }
+    // Messages from the buttons go away by themselves.
+    fun say(message: String) {
+        notice = message
+        scope.launch {
+            delay(4_000)
+            if (notice == message) notice = null
+        }
+    }
+    fun edited() {
+        canUndo = false
+        changed = null
+    }
+    fun onAction(action: BoxAction) {
+        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        val signedIn = Hams.account.value != null
+        scope.launch {
+            busy = action
+            if (changed == action) {
+                io { undoRewrite() }
+                    .onSuccess { if (!it) say("The text moved, so there's nothing to undo.") }
+                    .onFailure { say(it.message ?: "That didn't work.") }
+                changed = null
+            } else if (!signedIn) {
+                say("Sign in to Hams to use this.")
+                service.openApp("signin")
+            } else if (io { aiReady() }.getOrDefault(false)) {
+                io { rewriteBox(action) }
+                    .onSuccess { if (it) { changed = action; canUndo = false } else say("Nothing to change.") }
+                    .onFailure { say(it.message ?: "That didn't work.") }
+            } else {
+                say("Set up AI in Hams to use this.")
+                service.openApp("ai")
+            }
+            busy = null
         }
     }
 
@@ -183,17 +239,41 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     val paused by Mic.paused.collectAsState()
     val seconds = elapsedSeconds(status.startedAt, recording)
     val undoable = last.takeIf { canUndo }
-    val spaceLabel = when {
-        language == "auto" || language.isEmpty() -> "Auto"
-        else -> catalog[language]?.title ?: language.uppercase()
+    // Letters or mic. Password, number and phone boxes open on letters; elsewhere the last choice holds.
+    var typing by remember(editor.field, editor.kind) {
+        mutableStateOf(KeyboardMode.startsTyping(editor.kind, tipPrefs.getBoolean("typing", false)))
     }
+    var numbers by remember(editor.field, editor.kind) { mutableStateOf(KeyboardMode.startsOnNumbers(editor.kind)) }
+    fun setTyping(on: Boolean) {
+        typing = on
+        if (KeyboardMode.remembers(editor.kind)) tipPrefs.edit().putBoolean("typing", on).apply()
+    }
+    val typingLanguage = KeyboardMode.typingLanguage(language, languages)
+    val ownLayout = remember(typingLanguage) { service.layout(Layouts.idFor(typingLanguage)) }
+    val ownIsLatin = ownLayout.scripts == listOf("LATIN")
+    // A second language script keeps English letters one tap away, and password boxes start there.
+    var english by remember(editor.field, typingLanguage, editor.kind) {
+        mutableStateOf(!ownIsLatin && KeyboardMode.wantsLatin(editor.kind))
+    }
+    val englishLayout = remember { service.layout("qwerty") }
+    val symbolLayout = remember { service.layout("symbols") }
+    val letters = if (english) englishLayout else ownLayout
 
     Box(Modifier.fillMaxWidth().background(c.ground).navigationBarsPadding().height(KEYBOARD_HEIGHT)) {
         Column(Modifier.fillMaxSize().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 8.dp)) {
             Strip(
                 modifier = Modifier.fillMaxWidth().height(46.dp),
-                last = undoable,
+                typing = typing,
+                // A password box has nothing to switch to: Hams doesn't listen there.
+                showSwitch = KeyboardMode.micShown(editor.kind),
+                onTyping = { setTyping(it) },
+                onPickKeyboard = { service.showPicker() },
+                canUndo = undoable != null,
+                // Hams doesn't listen or send anything from password boxes.
+                showActions = KeyboardMode.micShown(editor.kind),
+                showRewrites = !editor.private,
                 busy = busy,
+                changed = changed,
                 notice = notice,
                 canRetry = canRetry,
                 onRetry = { Hams.engineOrNull?.retry() },
@@ -201,14 +281,11 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                 paused = paused,
                 seconds = seconds,
                 kind = status.kind,
-                language = language,
-                showLanguage = ready,
-                onLanguage = { if (languages.size >= 2) picker = true else service.openApp("languages") },
-                onLongLanguage = { picker = true },
                 clip = clip,
                 onPaste = {
                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     service.pasteClip()
+                    edited()
                 },
                 onDismissClip = { service.dismissClip() },
                 packTip = packTip,
@@ -223,11 +300,11 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                         io { undoLast() }.onSuccess { if (it) canUndo = false }
                     }
                 },
-                onRewrite = { style, label ->
-                    busy = label
+                onAction = ::onAction,
+                onSaved = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     scope.launch {
-                        io { restyleLast(style) }.onFailure { notice = it.message }
-                        busy = null
+                        io { Parse.snippets(snippetsJson()) }.onSuccess { saved = it }.onFailure { say(it.message ?: "That didn't work.") }
                     }
                 },
                 onSettings = { service.openApp(null) },
@@ -235,17 +312,58 @@ fun KeyboardScreen(service: HamsKeyboardService) {
             Spacer(Modifier.height(8.dp))
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 Column(Modifier.fillMaxSize()) {
-                    MicPad(
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                        editor = editor,
-                        ready = ready,
-                        phase = status.phase,
-                        result = undoable.takeIf { notice == null && !working },
-                        onOpenApp = { service.openApp(it) },
-                        onNotice = { notice = it },
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    KeyRow(service, editor, spaceLabel)
+                    if (typing) {
+                        LetterPad(
+                            presses = presses,
+                            layout = if (numbers) symbolLayout else letters,
+                            language = if (english) "en" else typingLanguage,
+                            symbols = numbers,
+                            editor = editor,
+                            preview = editor.kind != FieldKind.PASSWORD,
+                            // Undo is for the last dictation, which is no longer the last thing in the box.
+                            onType = { service.type(it); edited() },
+                            onBackspace = { presses.flush(); service.backspace(); edited() },
+                            onDeleteWord = { service.deleteWord(); edited() },
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        TypingRow(
+                            presses = presses,
+                            service = service,
+                            editor = editor,
+                            ready = ready,
+                            working = working,
+                            numbers = numbers,
+                            layout = letters,
+                            otherScript = if (ownIsLatin) null else if (english) typingLanguage.uppercase() else "EN",
+                            onNumbers = { numbers = !numbers },
+                            onOtherScript = { english = !english; numbers = false },
+                            language = languageLabel(language),
+                            onLanguage = { if (languages.size >= 2) picker = true else service.openApp("languages") },
+                            onLongLanguage = { picker = true },
+                            onTyped = ::edited,
+                            onNotice = ::say,
+                        )
+                    } else {
+                        MicPad(
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            editor = editor,
+                            ready = ready,
+                            phase = status.phase,
+                            result = undoable.takeIf { notice == null && !working },
+                            onOpenApp = { service.openApp(it) },
+                            onNotice = { notice = it },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        KeyRow(
+                            service = service,
+                            editor = editor,
+                            language = languageLabel(language),
+                            onLanguage = { if (languages.size >= 2) picker = true else service.openApp("languages") },
+                            onLongLanguage = { picker = true },
+                            onTyped = ::edited,
+                        )
+                    }
                 }
                 if (recording) {
                     VoicePanel(
@@ -275,6 +393,18 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                 onClose = { picker = false },
             )
         }
+        saved?.let { snippets ->
+            SavedPanel(
+                snippets = snippets,
+                onPick = { snippet ->
+                    saved = null
+                    service.type(snippet.expansion)
+                    edited()
+                },
+                onAdd = { saved = null; service.openApp("words") },
+                onClose = { saved = null },
+            )
+        }
     }
 }
 
@@ -283,8 +413,15 @@ fun KeyboardScreen(service: HamsKeyboardService) {
 @Composable
 private fun Strip(
     modifier: Modifier,
-    last: Dictation?,
-    busy: String?,
+    typing: Boolean,
+    showSwitch: Boolean,
+    onTyping: (Boolean) -> Unit,
+    onPickKeyboard: () -> Unit,
+    canUndo: Boolean,
+    showActions: Boolean,
+    showRewrites: Boolean,
+    busy: BoxAction?,
+    changed: BoxAction?,
     notice: String?,
     canRetry: Boolean,
     onRetry: () -> Unit,
@@ -292,10 +429,6 @@ private fun Strip(
     paused: Boolean,
     seconds: Long,
     kind: DictationKind,
-    language: String,
-    showLanguage: Boolean,
-    onLanguage: () -> Unit,
-    onLongLanguage: () -> Unit,
     clip: ClipOffer?,
     onPaste: () -> Unit,
     onDismissClip: () -> Unit,
@@ -304,11 +437,17 @@ private fun Strip(
     onPackTip: () -> Unit,
     onDismissPackTip: () -> Unit,
     onUndo: () -> Unit,
-    onRewrite: (String, String) -> Unit,
+    onAction: (BoxAction) -> Unit,
+    onSaved: () -> Unit,
     onSettings: () -> Unit,
 ) {
     val c = Tokens.colors
     Row(modifier.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Always in the same place, so the mic is one tap away from the letters.
+        if (showSwitch && !recording) {
+            ModeSwitch(typing, onTyping, onPickKeyboard)
+            Spacer(Modifier.width(8.dp))
+        }
         when {
             recording -> Listening(kind, paused, seconds, Modifier.fillMaxSize().padding(horizontal = 4.dp))
             notice != null -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp)) {
@@ -321,10 +460,6 @@ private fun Strip(
                 }
             }
             else -> {
-                if (showLanguage) {
-                    LanguageChip(language, onLanguage, onLongLanguage)
-                    Spacer(Modifier.width(8.dp))
-                }
                 Row(
                     Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -334,16 +469,13 @@ private fun Strip(
                     if (clip != null) PasteChip(ClipSuggestions.preview(clip.text), onPaste, onDismissClip)
                     when {
                         packTip -> PackTip(packTipEnglishOnly, onPackTip, onDismissPackTip)
-                        last != null -> {
-                            StripChip("Undo", icon = R.drawable.ic_undo, enabled = busy == null, onClick = onUndo)
-                            REWRITES.forEach { (style, label) ->
-                                StripChip(if (busy == label) "$label…" else label, enabled = busy == null) { onRewrite(style, label) }
+                        showActions -> {
+                            if (canUndo) UndoDictation(onUndo)
+                            if (showRewrites) {
+                                ActionChip("Fix", changed == BoxAction.FIX, busy == BoxAction.FIX, busy == null, main = true) { onAction(BoxAction.FIX) }
+                                ActionChip("Polite", changed == BoxAction.POLITE, busy == BoxAction.POLITE, busy == null) { onAction(BoxAction.POLITE) }
                             }
-                        }
-                        clip != null -> {}
-                        else -> {
-                            Mark(size = 14, tint = c.mint)
-                            Text("Hams cleans it up as you speak", style = HamsType.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            ActionChip("Saved", undo = false, working = false, enabled = true, onClick = onSaved)
                         }
                     }
                 }
@@ -357,6 +489,121 @@ private fun Strip(
                         .clickable(onClick = onSettings),
                     contentAlignment = Alignment.Center,
                 ) { HamsIcon(R.drawable.ic_styles, tint = c.text, size = 18.dp) }
+            }
+        }
+    }
+}
+
+/** One of Fix, Polite or Saved. After it has changed the box it offers to undo that. */
+@Composable
+private fun ActionChip(label: String, undo: Boolean, working: Boolean, enabled: Boolean, main: Boolean = false, onClick: () -> Unit) {
+    val c = Tokens.colors
+    val shape = RoundedCornerShape(50)
+    val ink = when {
+        undo -> c.voice
+        main -> c.primaryInk
+        else -> c.text
+    }
+    Box(
+        Modifier
+            .height(36.dp)
+            .clip(shape)
+            .background(if (undo) c.voiceSoft else if (main) c.primary else c.surface)
+            .border(1.dp, if (undo) c.voice else if (main) c.primary else c.border, shape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        // The label keeps its place while the AI works, so the row doesn't jump.
+        Text(if (undo) "Undo" else label, style = HamsType.label, color = if (working) Color.Transparent else ink, maxLines = 1)
+        if (working) CircularProgressIndicator(color = ink, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+    }
+}
+
+/** Take back the last dictation. */
+@Composable
+private fun UndoDictation(onUndo: () -> Unit) {
+    val c = Tokens.colors
+    Box(
+        Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(c.surface)
+            .border(1.dp, c.border, CircleShape)
+            .semantics { contentDescription = "Undo the last dictation" }
+            .clickable(onClick = onUndo),
+        contentAlignment = Alignment.Center,
+    ) { HamsIcon(R.drawable.ic_undo, tint = c.text, size = 16.dp) }
+}
+
+/** Snippets over the whole keyboard: tap one to put it in the box. */
+@Composable
+private fun SavedPanel(snippets: List<Snippet>, onPick: (Snippet) -> Unit, onAdd: () -> Unit, onClose: () -> Unit) {
+    val c = Tokens.colors
+    Column(
+        Modifier.fillMaxSize().background(c.ground).pointerInput(Unit) { detectTapGestures { } }.padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Saved", style = HamsType.section, color = c.text, modifier = Modifier.weight(1f))
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onClose).semantics { contentDescription = "Close" },
+                contentAlignment = Alignment.Center,
+            ) { HamsIcon(R.drawable.ic_close, tint = c.muted, size = 18.dp) }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            snippets.forEach { LanguageRow(it.trigger, it.expansion, false) { onPick(it) } }
+            LanguageRow(
+                if (snippets.isEmpty()) "Nothing saved yet" else "Add or change",
+                if (snippets.isEmpty()) "Add your address, email or a usual reply as a snippet" else "Opens snippets in Hams",
+                false,
+                onClick = onAdd,
+            )
+        }
+    }
+}
+
+/** Voice or letters. The mic keeps its coral even when the letters are showing, to invite a try. */
+@Composable
+private fun ModeSwitch(typing: Boolean, onTyping: (Boolean) -> Unit, onPickKeyboard: () -> Unit) {
+    val c = Tokens.colors
+    val view = LocalView.current
+    val pick by rememberUpdatedState(onPickKeyboard)
+    val change by rememberUpdatedState(onTyping)
+    Row(
+        Modifier.clip(CircleShape).background(c.surface).border(1.dp, c.border, CircleShape).padding(3.dp),
+    ) {
+        listOf(false, true).forEach { keys ->
+            val on = typing == keys
+            Box(
+                Modifier
+                    .width(44.dp)
+                    .height(32.dp)
+                    .clip(CircleShape)
+                    .background(if (!on) Color.Transparent else if (keys) c.active else c.voice)
+                    .semantics {
+                        contentDescription = if (keys) "Letter keys" else "Voice typing"
+                        selected = on
+                        onClick { change(keys); true }
+                    }
+                    .pointerInput(keys) {
+                        detectTapGestures(
+                            onTap = {
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                change(keys)
+                            },
+                            onLongPress = {
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                pick()
+                            },
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                HamsIcon(
+                    if (keys) R.drawable.ic_keyboard else R.drawable.ic_mic,
+                    tint = if (keys) { if (on) c.text else c.muted } else { if (on) c.voiceInk else c.voice },
+                    size = 19.dp,
+                )
             }
         }
     }
@@ -459,24 +706,8 @@ private fun PasteChip(preview: String, onPaste: () -> Unit, onDismiss: () -> Uni
     }
 }
 
-/** The dictation language. With several, a tap lists them; with one or none a tap opens Languages in the app. A long press always lists them. */
-@Composable
-private fun LanguageChip(language: String, onTap: () -> Unit, onLongPress: () -> Unit) {
-    val c = Tokens.colors
-    val label = if (language == "auto" || language.isEmpty()) "AUTO" else language.uppercase()
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(c.surface)
-            .border(1.dp, c.border, RoundedCornerShape(50))
-            .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }, onLongPress = { onLongPress() }) }
-            .semantics { contentDescription = "Dictation language: $label. Tap to change it." }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, style = HamsType.label.copy(fontSize = 13.sp), color = c.text)
-    }
-}
+/** The dictation language on a key. */
+private fun languageLabel(language: String) = if (language == "auto" || language.isEmpty()) "AUTO" else language.uppercase()
 
 /** Every language the user has, over the whole keyboard: tap one to dictate in it. */
 @Composable
@@ -571,16 +802,7 @@ private fun MicPad(
     val working = phase == Phase.TRANSCRIBING || phase == Phase.POLISHING || phase == Phase.DELIVERING
     val pad = if (editor.hasSelection) Pad.COMMAND else Pad.DICTATE
 
-    // Setup problems the keyboard can't fix itself: send the user to the app.
-    val blocker: Pair<String, String?>? = when {
-        !ready -> "Starting…" to "-"
-        engine == null -> "Hams couldn't start. Open the app to see why." to null
-        !signedIn -> "Tap to sign in to Hams." to "signin"
-        editor.kind == FieldKind.PASSWORD -> "Hams is off in password fields." to "-"
-        !editor.micAllowed -> "Tap to allow the microphone in Hams." to "permission"
-        !editor.speechReady -> "Tap to set up speech in Hams." to "model"
-        else -> null
-    }
+    val blocker = micBlocker(editor, ready, engine != null, signedIn)
 
     val density = LocalDensity.current
     val cancelDistance = with(density) { 96.dp.toPx() }
@@ -669,6 +891,17 @@ private fun MicPad(
             MicOrb(working = working, enabled = blocker == null, edit = pad == Pad.COMMAND)
         }
     }
+}
+
+/** Setup problems the keyboard can't fix itself: what to say, and where in the app to go ("-": nowhere). */
+private fun micBlocker(editor: HamsKeyboardService.Editor, ready: Boolean, started: Boolean, signedIn: Boolean): Pair<String, String?>? = when {
+    !ready -> "Starting…" to "-"
+    !started -> "Hams couldn't start. Open the app to see why." to null
+    !signedIn -> "Tap to sign in to Hams." to "signin"
+    editor.kind == FieldKind.PASSWORD -> "Hams is off in password fields." to "-"
+    !editor.micAllowed -> "Tap to allow the microphone in Hams." to "permission"
+    !editor.speechReady -> "Tap to set up speech in Hams." to "model"
+    else -> null
 }
 
 /** The big mic: coral when ready (forest when editing a selection), a spinner while working, flat when it can't be used. */
@@ -856,7 +1089,152 @@ private fun RoundButton(icon: Int?, description: String, filled: Boolean, size: 
 // ---- the essential keys ------------------------------------------------------------------
 
 @Composable
-private fun KeyRow(service: HamsKeyboardService, editor: HamsKeyboardService.Editor, spaceLabel: String) {
+private fun KeyRow(
+    service: HamsKeyboardService,
+    editor: HamsKeyboardService.Editor,
+    language: String,
+    onLanguage: () -> Unit,
+    onLongLanguage: () -> Unit,
+    onTyped: () -> Unit,
+) {
+    fun type(text: String) {
+        service.type(text)
+        onTyped()
+    }
+    Row(Modifier.fillMaxWidth().height(52.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Key(language, Modifier.weight(1.3f), alt = true, description = "Dictation language: $language. Tap to change it.", onLongPress = onLongLanguage, onTap = onLanguage)
+        Key(",", Modifier.weight(1f)) { type(",") }
+        Key(".", Modifier.weight(1f)) { type(".") }
+        Key("?", Modifier.weight(1f)) { type("?") }
+        Key("space", Modifier.weight(2.4f), quiet = true, description = "Space") { type(" ") }
+        RepeatKey(Modifier.weight(1.3f), description = "Delete", onLongPress = { service.deleteWord(); onTyped() }) { service.backspace(); onTyped() }
+        EnterKey(service, editor, Modifier.weight(1.4f))
+    }
+}
+
+/** Under the letters: numbers, language, punctuation, the space bar you hold to talk, and Enter. */
+@Composable
+private fun TypingRow(
+    presses: Presses,
+    service: HamsKeyboardService,
+    editor: HamsKeyboardService.Editor,
+    ready: Boolean,
+    working: Boolean,
+    numbers: Boolean,
+    layout: Layout,
+    otherScript: String?,
+    onNumbers: () -> Unit,
+    onOtherScript: () -> Unit,
+    language: String,
+    onLanguage: () -> Unit,
+    onLongLanguage: () -> Unit,
+    onTyped: () -> Unit,
+    onNotice: (String) -> Unit,
+) {
+    // In an email or web address the comma's place holds what those need.
+    val comma = when (editor.kind) {
+        FieldKind.EMAIL -> "@"
+        FieldKind.URL -> "/"
+        else -> layout.comma
+    }
+    val stop = if (KeyboardMode.wantsLatin(editor.kind)) "." else layout.stop
+    fun type(text: String) {
+        service.type(text)
+        onTyped()
+    }
+    Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Key(if (numbers) "ABC" else "123", Modifier.weight(1.1f), alt = true, onTap = onNumbers)
+        // With a second script the key flips the letters, and holding it lists the languages.
+        if (otherScript != null) {
+            Key(otherScript, Modifier.weight(1f), alt = true, description = "Switch to $otherScript letters", onLongPress = onLongLanguage, onTap = onOtherScript)
+        } else {
+            Key(language, Modifier.weight(1f), alt = true, description = "Dictation language: $language. Tap to change it.", onLongPress = onLongLanguage, onTap = onLanguage)
+        }
+        Key(comma, Modifier.weight(0.9f), presses = presses) { type(comma) }
+        SpaceKey(presses, service, editor, ready, working, layout.name, Modifier.weight(3.4f), onSpace = { type(" ") }, onNotice = onNotice)
+        Key(stop, Modifier.weight(0.9f), presses = presses) { type(stop) }
+        EnterKey(service, editor, Modifier.weight(1.3f), presses)
+    }
+}
+
+/** Tap for a space, hold to talk: the biggest key, so talking is never far from typing. */
+@Composable
+private fun RowScope.SpaceKey(
+    presses: Presses,
+    service: HamsKeyboardService,
+    editor: HamsKeyboardService.Editor,
+    ready: Boolean,
+    working: Boolean,
+    name: String,
+    modifier: Modifier,
+    onSpace: () -> Unit,
+    onNotice: (String) -> Unit,
+) {
+    val c = Tokens.colors
+    val view = LocalView.current
+    val engine = Hams.engineOrNull
+    val signedIn = Hams.account.collectAsState().value != null
+    val talks = KeyboardMode.micShown(editor.kind)
+    val blocker by rememberUpdatedState(micBlocker(editor, ready, engine != null, signedIn))
+    val space by rememberUpdatedState(onSpace)
+    val say by rememberUpdatedState(onNotice)
+    val pad = if (editor.hasSelection) Pad.COMMAND else Pad.DICTATE
+    val density = LocalDensity.current
+    val cancelDistance = with(density) { 96.dp.toPx() }
+    val lockDistance = with(density) { 72.dp.toPx() }
+    val shape = RoundedCornerShape(26.dp)
+    Row(
+        modifier
+            .fillMaxHeight()
+            .clip(shape)
+            .background(c.surface)
+            .border(1.dp, c.border, shape)
+            .semantics {
+                contentDescription = if (talks) "Space. Hold to talk." else "Space"
+                onClick { space(); true }
+            }
+            .pointerInput(pad, talks, engine) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    val press = presses.down { space() }
+                    val released = withTimeoutOrNull(SPACE_HOLD_MS) { waitUntilUp() }
+                    // Another key went down meanwhile: a space typed fast, not a hold.
+                    if (released != null || !talks || press.done) {
+                        if (released == null) waitUntilUp()
+                        press.finish()
+                        return@awaitEachGesture
+                    }
+                    press.cancel()
+                    val why = blocker
+                    if (why != null || engine == null) {
+                        why?.let {
+                            say(it.first)
+                            if (it.second != "-") service.openApp(it.second)
+                        }
+                        waitUntilUp()
+                        return@awaitEachGesture
+                    }
+                    voiceGesture(engine, pad, view, lockDistance, cancelDistance, null, held = down)
+                }
+            },
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (working) {
+            CircularProgressIndicator(color = c.voice, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+        } else if (talks) {
+            HamsIcon(R.drawable.ic_mic, tint = c.voice, size = 17.dp)
+            Spacer(Modifier.width(6.dp))
+            Text("Hold to talk", style = HamsType.label, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else {
+            Text(name, style = HamsType.label, color = c.muted, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun RowScope.EnterKey(service: HamsKeyboardService, editor: HamsKeyboardService.Editor, modifier: Modifier, presses: Presses? = null) {
     val enterLabel = when (editor.enter) {
         FieldKinds.Enter.GO -> "Go"
         FieldKinds.Enter.SEARCH -> "Search"
@@ -866,19 +1244,12 @@ private fun KeyRow(service: HamsKeyboardService, editor: HamsKeyboardService.Edi
         FieldKinds.Enter.PREVIOUS -> "Back"
         FieldKinds.Enter.NEWLINE -> "⏎"
     }
-    Row(Modifier.fillMaxWidth().height(52.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Key("", Modifier.weight(1f), alt = true, icon = R.drawable.ic_globe, description = "Switch keyboard", onLongPress = { service.showPicker() }) { service.switchKeyboard() }
-        Key(",", Modifier.weight(1f)) { service.type(",") }
-        Key(".", Modifier.weight(1f)) { service.type(".") }
-        Key("?", Modifier.weight(1f)) { service.type("?") }
-        Key(spaceLabel, Modifier.weight(3f), quiet = true, description = "Space") { service.type(" ") }
-        RepeatKey(Modifier.weight(1.3f), description = "Delete", onLongPress = { service.deleteWord() }) { service.backspace() }
-        Key(
-            if (editor.enter == FieldKinds.Enter.NEWLINE) "" else enterLabel, Modifier.weight(1.4f),
-            primary = true, icon = if (editor.enter == FieldKinds.Enter.NEWLINE) R.drawable.ic_enter else null,
-            description = if (editor.enter == FieldKinds.Enter.NEWLINE) "Enter" else enterLabel,
-        ) { service.enter() }
-    }
+    Key(
+        if (editor.enter == FieldKinds.Enter.NEWLINE) "" else enterLabel, modifier,
+        primary = true, icon = if (editor.enter == FieldKinds.Enter.NEWLINE) R.drawable.ic_enter else null,
+        presses = presses,
+        description = if (editor.enter == FieldKinds.Enter.NEWLINE) "Enter" else enterLabel,
+    ) { service.enter() }
 }
 
 @Composable
@@ -891,10 +1262,14 @@ private fun RowScope.Key(
     icon: Int? = null,
     description: String? = null,
     onLongPress: (() -> Unit)? = null,
+    /** Set on the typing row, so a letter still under a finger is typed before this key. */
+    presses: Presses? = null,
     onTap: () -> Unit,
 ) {
     val c = Tokens.colors
     val view = LocalView.current
+    val currentTap by rememberUpdatedState(onTap)
+    val currentLongPress by rememberUpdatedState(onLongPress)
     Box(
         modifier
             .fillMaxHeight()
@@ -907,23 +1282,24 @@ private fun RowScope.Key(
                 },
             )
             .semantics { contentDescription = description ?: label }
-            .pointerInput(onLongPress) {
+            .pointerInput(onLongPress != null) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     var longPressed = false
+                    val press = presses?.down { currentTap() }
                     if (onLongPress != null) {
                         val released = withTimeoutOrNull(450) { waitUntilUp() }
                         if (released == null) {
                             longPressed = true
                             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                            onLongPress()
+                            currentLongPress?.invoke()
                             waitUntilUp()
                         }
                     } else {
                         waitUntilUp()
                     }
-                    if (!longPressed) onTap()
+                    if (longPressed) press?.cancel() else if (press != null) press.finish() else currentTap()
                 }
             },
         contentAlignment = Alignment.Center,
@@ -942,7 +1318,7 @@ private fun RowScope.Key(
 }
 
 /** Wait until every finger is up. */
-private suspend fun AwaitPointerEventScope.waitUntilUp() {
+internal suspend fun AwaitPointerEventScope.waitUntilUp() {
     while (true) {
         if (awaitPointerEvent().changes.none { it.pressed }) return
     }
@@ -950,10 +1326,12 @@ private suspend fun AwaitPointerEventScope.waitUntilUp() {
 
 /** Backspace: repeats while held, speeding up; after a second and a half it deletes whole words. */
 @Composable
-private fun RowScope.RepeatKey(modifier: Modifier, description: String, onLongPress: () -> Unit, onTap: () -> Unit) {
+internal fun RowScope.RepeatKey(modifier: Modifier, description: String, onLongPress: () -> Unit, onTap: () -> Unit) {
     val c = Tokens.colors
     val view = LocalView.current
     val scope = rememberCoroutineScope()
+    val currentTap by rememberUpdatedState(onTap)
+    val currentLongPress by rememberUpdatedState(onLongPress)
     Box(
         modifier
             .fillMaxHeight()
@@ -964,13 +1342,14 @@ private fun RowScope.RepeatKey(modifier: Modifier, description: String, onLongPr
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    onTap()
+                    val tap = currentTap
+                    tap()
                     val repeater = scope.launch {
                         delay(450)
                         val started = System.currentTimeMillis()
                         var interval = 110L
                         while (isActive) {
-                            if (System.currentTimeMillis() - started > 1_500) onLongPress() else onTap()
+                            if (System.currentTimeMillis() - started > 1_500) currentLongPress() else currentTap()
                             delay(interval)
                             interval = (interval * 0.9).toLong().coerceAtLeast(45)
                         }

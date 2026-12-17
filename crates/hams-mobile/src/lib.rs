@@ -522,6 +522,33 @@ fn phone_defaults(mut settings: Settings) -> Settings {
     settings
 }
 
+/// What the keyboard's Fix and Polite buttons ask of the words already in the box.
+#[derive(Clone, Copy, Debug, uniffi::Enum)]
+pub enum BoxAction {
+    Fix,
+    Polite,
+}
+
+impl BoxAction {
+    fn instruction(self) -> &'static str {
+        match self {
+            BoxAction::Fix => "Correct the spelling, grammar, capitalisation and punctuation, and write text-message shorthand out in full. Keep the wording, the tone, the language and the script. Change nothing else.",
+            BoxAction::Polite => "Rewrite this so it is polite and friendly. Keep the meaning, every name, number, date and time, and the language and script. Keep it about as short.",
+        }
+    }
+}
+
+/// The most Fix or Polite changes at once, in UTF-16 units.
+const BOX_MAX: u32 = 4_000;
+
+/// The last thing Fix or Polite changed, so one tap can put it back.
+#[derive(Clone)]
+struct Rewritten {
+    token: u64,
+    before: String,
+    after: String,
+}
+
 fn style_from(id: &str) -> Result<Style> {
     Style::from_id(id).ok_or_else(|| failed(format!("Unknown style \"{id}\"")))
 }
@@ -551,6 +578,7 @@ pub struct HamsEngine {
     host: Arc<dyn Host>,
     recording: Arc<AtomicBool>,
     last: Arc<Mutex<Option<LastCommit>>>,
+    rewritten: Mutex<Option<Rewritten>>,
     account: Arc<AccountState>,
 }
 
@@ -726,6 +754,91 @@ impl HamsEngine {
     /// Whether Undo / Rewrite still apply to the field under the keyboard.
     pub fn can_undo(&self) -> bool {
         self.last.lock().as_ref().is_some_and(|l| l.token == self.host.field().token)
+    }
+
+    /// Whether an AI is set up, so Fix and Polite can work.
+    pub fn ai_ready(&self) -> bool {
+        let provider = self.settings.get().ai.provider;
+        provider != AiProvider::Off && (!provider.needs_key() || self.secrets.has(provider))
+    }
+
+    /// Blocking (calls the AI). Fix or soften what is in the box, typed or spoken: the selected
+    /// text, or else everything before the cursor. False when there was nothing to change.
+    /// The words are sent to the AI only for this, and are kept nowhere but for Undo.
+    pub fn rewrite_box(&self, action: BoxAction) -> Result<bool> {
+        if self.account.account().is_none() {
+            return Err(failed(controller::SIGN_IN_FIRST));
+        }
+        let field = self.host.field();
+        if field.kind == FieldKind::Password || field.private {
+            return Err(failed("Fix and Polite are off in private fields."));
+        }
+        let settings = self.settings.get();
+        let polisher = make_polisher(&self.secrets, &settings);
+        if !self.ai_ready() {
+            return Err(failed("Set up AI in Hams first."));
+        }
+        let selection = self.host.selected_text();
+        let selected = !selection.is_empty();
+        let read = || if selected { self.host.selected_text() } else { self.host.text_before_cursor(BOX_MAX + 1) };
+        let original = if selected { selection } else { read() };
+        let core = original.trim();
+        if core.is_empty() {
+            return Err(failed("Type or say something first."));
+        }
+        if utf16_len(&original) > BOX_MAX {
+            return Err(failed("That's too long to change at once. Select part of it."));
+        }
+        let dictionary = self.store.dictionary()?;
+        let request = llm::Request {
+            task: Task::Edit { instruction: action.instruction().into(), selection: Some(core.to_string()) },
+            style_prompt: String::new(),
+            vocabulary: hams_core::text::vocabulary(&dictionary),
+        };
+        let reply = self.runtime.block_on(polisher.run(request))?;
+        let reply = reply.trim();
+        llm::prompts::vet_polish(core, reply).map_err(|why| failed(format!("Nothing was changed: {why}.")))?;
+        llm::facts::check(core, reply, false).map_err(|slip| failed(format!("{slip}, so nothing was changed.")))?;
+
+        let lead = &original[..original.len() - original.trim_start().len()];
+        let trail = &original[original.trim_end().len()..];
+        let new = format!("{lead}{}{trail}", hams_core::text::apply_replacements(reply, &dictionary));
+        if new == original {
+            return Ok(false);
+        }
+        // The AI took a moment: change nothing if the person has typed or moved since.
+        if self.host.field().token != field.token || read() != original {
+            return Err(failed("The text changed, so nothing was done."));
+        }
+        // Committing over a selection replaces it; otherwise the old words go first.
+        if !selected && !self.host.delete_before_cursor(field.token, utf16_len(&original)) {
+            return Err(failed("This box can't be changed."));
+        }
+        if !self.host.commit(field.token, new.clone()) {
+            self.host.copy(original);
+            return Err(failed("The box changed, so your words were copied."));
+        }
+        *self.rewritten.lock() = Some(Rewritten { token: field.token, before: original, after: new });
+        // The last dictation is no longer what sits there.
+        *self.last.lock() = None;
+        Ok(true)
+    }
+
+    /// Put back what Fix or Polite replaced, if their words are still right before the cursor.
+    pub fn undo_rewrite(&self) -> bool {
+        let Some(done) = self.rewritten.lock().clone() else { return false };
+        if self.host.field().token != done.token {
+            return false;
+        }
+        let count = utf16_len(&done.after);
+        if !self.host.text_before_cursor(count).ends_with(&done.after) || !self.host.delete_before_cursor(done.token, count) {
+            return false;
+        }
+        if !self.host.commit(done.token, done.before.clone()) {
+            self.host.copy(done.before);
+        }
+        *self.rewritten.lock() = None;
+        true
     }
 
     /// Blocking (may call the AI). Rewrite the last dictation in `style`
@@ -1341,7 +1454,7 @@ impl HamsEngine {
             let _guard = runtime.enter();
             Controller::spawn(deps)
         };
-        Ok(Self { runtime, controller, recorder, store, settings, secrets, stt, routed, host, recording, last, account })
+        Ok(Self { runtime, controller, recorder, store, settings, secrets, stt, routed, host, recording, last, rewritten: Mutex::new(None), account })
     }
 }
 

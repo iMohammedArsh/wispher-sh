@@ -1,0 +1,15 @@
+name ລາວ
+script LAO
+row ະ ັ າ ິ ີ ຸ ູ ເ ່ ້ ໄ
+row ກ ຂ ຄ ງ ຈ ສ ຊ ຍ ດ ຕ ຖ
+row ທ ນ ບ ປ ຜ ຝ ພ ຟ ມ ຢ ຣ
+row ລ ວ ຫ ອ ຮ ແ ໂ ໃ ຳ
+page
+row ຶ ື ົ ຼ ຽ ໊ ໋ ໌ ໍ ໜ ໝ
+row ຯ ໆ ໐ ໑ ໒ ໓ ໔ ໕ ໖
+row ໗ ໘ ໙ ₭
+alt ິ ຶ
+alt ີ ື
+alt ່ ໊
+alt ້ ໋
+alt ັ ົ

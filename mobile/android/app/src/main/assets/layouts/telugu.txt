@@ -1,0 +1,27 @@
+name తెలుగు
+script TELUGU
+row ా ి ీ ు ూ ె ే ై ొ ో ్
+row క గ చ జ ట డ త ద న ప బ
+row మ య ర ల వ స హ శ ఖ ఘ ఛ
+row ఝ ఠ ఢ ణ థ ధ ఫ భ ం
+page
+row అ ఆ ఇ ఈ ఉ ఊ ఋ ఎ ఏ ఐ ఒ
+row ఓ ఔ ృ ౌ ః ఁ ఙ ఞ ష ళ ఱ
+row క్ష ౦ ౧ ౨ ౩ ౪ ౫ ౬ ౭
+row ౮ ౯
+alt క ఖ
+alt గ ఘ
+alt చ ఛ
+alt జ ఝ
+alt ట ఠ
+alt డ ఢ
+alt త థ
+alt ద ధ
+alt న ణ ఙ ఞ
+alt ప ఫ
+alt బ భ
+alt స శ ష
+alt ల ళ
+alt ర ఱ
+alt ం ః ఁ
+alt ో ౌ

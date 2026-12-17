@@ -1,0 +1,14 @@
+name Ελληνικά
+script GREEK
+shift yes
+row ς ε ρ τ υ θ ι ο π
+row α σ δ φ γ η ξ κ λ
+row ζ χ ψ ω β ν μ
+alt ε έ
+alt υ ύ ϋ ΰ
+alt ι ί ϊ ΐ
+alt ο ό
+alt α ά
+alt η ή
+alt ω ώ
+alt ς ; ·

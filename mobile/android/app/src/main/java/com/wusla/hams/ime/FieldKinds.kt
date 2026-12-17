@@ -26,6 +26,15 @@ object FieldKinds {
         }
     }
 
+    /**
+     * Whether Shift should be on by itself: the field asks for capitals here. Never in a password,
+     * email or address box, whatever the app reports.
+     */
+    fun wantsCapital(inputType: Int, capsMode: Int): Boolean {
+        val asked = InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        return !KeyboardMode.wantsLatin(kindOf(inputType)) && capsMode and inputType and asked != 0
+    }
+
     /** The field asks keyboards not to learn from it (private browser tabs do). */
     fun isPrivate(imeOptions: Int): Boolean = imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
 

@@ -1,0 +1,21 @@
+name မြန်မာ
+script MYANMAR
+comma ၊
+stop ။
+row ာ ိ ီ ု ူ ေ ဲ ် ျ ြ ့
+row က ခ ဂ င စ ဆ ဇ ည တ ထ ဒ
+row ဓ န ပ ဖ ဗ ဘ မ ယ ရ လ ဝ
+row သ ဟ အ ါ ံ း ွ ှ ္
+page
+row ဃ ဈ ဋ ဌ ဍ ဎ ဏ ဠ ဣ ဤ ဥ
+row ဦ ဧ ဩ ဪ ဿ ၊ ။ ၌ ၍ ၎ ၏
+row ၀ ၁ ၂ ၃ ၄ ၅ ၆ ၇ ၈
+row ၉
+alt ဂ ဃ
+alt ဇ ဈ
+alt တ ဋ
+alt ထ ဌ
+alt ဒ ဍ
+alt ဓ ဎ
+alt န ဏ
+alt လ ဠ
