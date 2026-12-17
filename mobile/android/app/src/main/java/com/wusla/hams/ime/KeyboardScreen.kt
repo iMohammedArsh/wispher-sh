@@ -89,6 +89,8 @@ import com.wusla.hams.ui.components.runs
 import com.wusla.hams.ui.theme.HamsShape
 import com.wusla.hams.ui.theme.HamsType
 import com.wusla.hams.ui.theme.Tokens
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -124,6 +126,13 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     val dataVersion by Hams.dataVersion.collectAsState()
     val ready by Hams.ready.collectAsState()
     val clip by service.clip.collectAsState()
+    val typed by service.typed.collectAsState()
+    // What the word under way would become, and ways to finish it. Looked up off the main thread.
+    var choices by remember { mutableStateOf<Pair<String?, List<String>>>(null to emptyList()) }
+    LaunchedEffect(typed) {
+        val opens = service.typedOpensSentence
+        choices = if (typed.isEmpty()) null to emptyList() else withContext(Dispatchers.Default) { service.choices(typed, opens) }
+    }
     val view = LocalView.current
     val scope = rememberCoroutineScope()
 
@@ -258,6 +267,8 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     val englishLayout = remember { service.layout("qwerty") }
     val symbolLayout = remember { service.layout("symbols") }
     val letters = if (english) englishLayout else ownLayout
+    // Spelling is fixed for English letters only: the word list is English.
+    val englishLetters = english || typingLanguage == "en"
 
     Box(Modifier.fillMaxWidth().background(c.ground).navigationBarsPadding().height(KEYBOARD_HEIGHT)) {
         Column(Modifier.fillMaxSize().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 8.dp)) {
@@ -282,6 +293,12 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                 seconds = seconds,
                 kind = status.kind,
                 clip = clip,
+                choices = if (typing && editor.corrects && englishLetters && typed.isNotEmpty()) choicesFor(typed, choices.first, choices.second) else emptyList(),
+                onChoice = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    service.pick(it)
+                    edited()
+                },
                 onPaste = {
                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     service.pasteClip()
@@ -321,7 +338,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                             editor = editor,
                             preview = editor.kind != FieldKind.PASSWORD,
                             // Undo is for the last dictation, which is no longer the last thing in the box.
-                            onType = { service.type(it); edited() },
+                            onType = { service.key(it, englishLetters); edited() },
                             onBackspace = { presses.flush(); service.backspace(); edited() },
                             onDeleteWord = { service.deleteWord(); edited() },
                             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -335,6 +352,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                             working = working,
                             numbers = numbers,
                             layout = letters,
+                            english = englishLetters,
                             otherScript = if (ownIsLatin) null else if (english) typingLanguage.uppercase() else "EN",
                             onNumbers = { numbers = !numbers },
                             onOtherScript = { english = !english; numbers = false },
@@ -430,6 +448,9 @@ private fun Strip(
     seconds: Long,
     kind: DictationKind,
     clip: ClipOffer?,
+    /** The words offered for the one being typed; they take the buttons' place meanwhile. */
+    choices: List<Choice>,
+    onChoice: (String) -> Unit,
     onPaste: () -> Unit,
     onDismissClip: () -> Unit,
     packTip: Boolean,
@@ -459,6 +480,7 @@ private fun Strip(
                     StripChip("Try again", onClick = onRetry)
                 }
             }
+            choices.isNotEmpty() -> ChoiceRow(choices, onChoice, Modifier.weight(1f))
             else -> {
                 Row(
                     Modifier.weight(1f).horizontalScroll(rememberScrollState()),
@@ -489,6 +511,39 @@ private fun Strip(
                         .clickable(onClick = onSettings),
                     contentAlignment = Alignment.Center,
                 ) { HamsIcon(R.drawable.ic_styles, tint = c.text, size = 18.dp) }
+            }
+        }
+    }
+}
+
+/** A word offered above the keys. [fix] marks the one Space would put in by itself. */
+private data class Choice(val word: String, val fix: Boolean)
+
+/** What was typed, then what Space would make of it, then ways to finish it. */
+private fun choicesFor(typed: String, fix: String?, endings: List<String>): List<Choice> =
+    (listOf(Choice(typed, false)) + listOfNotNull(fix?.let { Choice(it, true) }) + endings.map { Choice(it, false) })
+        .distinctBy { it.word }
+        .take(3)
+
+/** Three words to tap, the way a typing keyboard offers them. */
+@Composable
+private fun ChoiceRow(choices: List<Choice>, onChoice: (String) -> Unit, modifier: Modifier) {
+    val c = Tokens.colors
+    Row(modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+        choices.forEachIndexed { index, choice ->
+            if (index > 0) Box(Modifier.width(1.dp).height(20.dp).background(c.border))
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(36.dp)
+                    .padding(horizontal = 3.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (choice.fix) c.active else Color.Transparent)
+                    .clickable { onChoice(choice.word) }
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(choice.word, style = HamsType.body, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -1098,7 +1153,7 @@ private fun KeyRow(
     onTyped: () -> Unit,
 ) {
     fun type(text: String) {
-        service.type(text)
+        service.key(text, english = false)
         onTyped()
     }
     Row(Modifier.fillMaxWidth().height(52.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1122,6 +1177,7 @@ private fun TypingRow(
     working: Boolean,
     numbers: Boolean,
     layout: Layout,
+    english: Boolean,
     otherScript: String?,
     onNumbers: () -> Unit,
     onOtherScript: () -> Unit,
@@ -1139,7 +1195,7 @@ private fun TypingRow(
     }
     val stop = if (KeyboardMode.wantsLatin(editor.kind)) "." else layout.stop
     fun type(text: String) {
-        service.type(text)
+        service.key(text, english)
         onTyped()
     }
     Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -1153,7 +1209,7 @@ private fun TypingRow(
         Key(comma, Modifier.weight(0.9f), presses = presses) { type(comma) }
         SpaceKey(presses, service, editor, ready, working, layout.name, Modifier.weight(3.4f), onSpace = { type(" ") }, onNotice = onNotice)
         Key(stop, Modifier.weight(0.9f), presses = presses) { type(stop) }
-        EnterKey(service, editor, Modifier.weight(1.3f), presses)
+        EnterKey(service, editor, Modifier.weight(1.3f), presses, english)
     }
 }
 
@@ -1234,7 +1290,13 @@ private fun RowScope.SpaceKey(
 }
 
 @Composable
-private fun RowScope.EnterKey(service: HamsKeyboardService, editor: HamsKeyboardService.Editor, modifier: Modifier, presses: Presses? = null) {
+private fun RowScope.EnterKey(
+    service: HamsKeyboardService,
+    editor: HamsKeyboardService.Editor,
+    modifier: Modifier,
+    presses: Presses? = null,
+    english: Boolean = false,
+) {
     val enterLabel = when (editor.enter) {
         FieldKinds.Enter.GO -> "Go"
         FieldKinds.Enter.SEARCH -> "Search"
@@ -1249,7 +1311,7 @@ private fun RowScope.EnterKey(service: HamsKeyboardService, editor: HamsKeyboard
         primary = true, icon = if (editor.enter == FieldKinds.Enter.NEWLINE) R.drawable.ic_enter else null,
         presses = presses,
         description = if (editor.enter == FieldKinds.Enter.NEWLINE) "Enter" else enterLabel,
-    ) { service.enter() }
+    ) { service.enter(english) }
 }
 
 @Composable

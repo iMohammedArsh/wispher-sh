@@ -37,6 +37,8 @@ class KeyboardModeTest {
         val password = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
         assertTrue(FieldKinds.wantsCapital(sentences, InputType.TYPE_TEXT_FLAG_CAP_SENTENCES))
         assertFalse(FieldKinds.wantsCapital(sentences, 0))
+        // What Android reports at the very start of such a box.
+        assertTrue(FieldKinds.wantsCapital(sentences, InputType.TYPE_TEXT_FLAG_CAP_WORDS))
         assertFalse(FieldKinds.wantsCapital(password, InputType.TYPE_TEXT_FLAG_CAP_SENTENCES))
         assertFalse(FieldKinds.wantsCapital(InputType.TYPE_CLASS_TEXT, InputType.TYPE_TEXT_FLAG_CAP_SENTENCES))
     }

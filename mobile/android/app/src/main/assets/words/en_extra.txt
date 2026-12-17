@@ -1,0 +1,214 @@
+# Words the book-based list lacks or counts too low, and what people mean by some
+# spellings. "word count" adds or overrides a word; "typed>meant" always corrects;
+# a word on its own is left as typed and never suggested.
+
+ok 300000000
+okay 150000000
+hi 200000000
+hello 200000000
+hey 100000000
+bye 60000000
+thanks 200000000
+pls 30000000
+plz 20000000
+thx 20000000
+yeah 100000000
+yep 20000000
+nope 20000000
+hmm 20000000
+haha 30000000
+lol 30000000
+omg 10000000
+bro 40000000
+dude 10000000
+yaar 8000000
+da 8000000
+machan 3000000
+anna 8000000
+lakh 3000000
+crore 3000000
+app 60000000
+apps 30000000
+wifi 20000000
+online 600000000
+email 100000000
+gmail 20000000
+google 90000000
+youtube 120000000
+whatsapp 20000000
+instagram 10000000
+facebook 20000000
+iphone 10000000
+ipad 5000000
+android 20000000
+selfie 5000000
+emoji 5000000
+login 8000000
+signup 3000000
+otp 5000000
+upi 3000000
+hams 5000000
+wusla 1000000
+
+i>I
+i'm>I'm
+i've>I've
+i'll>I'll
+i'd>I'd
+im>I'm
+ive>I've
+dont>don't
+cant>can't
+wont>won't
+doesnt>doesn't
+didnt>didn't
+isnt>isn't
+arent>aren't
+wasnt>wasn't
+werent>weren't
+havent>haven't
+hasnt>hasn't
+hadnt>hadn't
+couldnt>couldn't
+wouldnt>wouldn't
+shouldnt>shouldn't
+youre>you're
+youve>you've
+theyre>they're
+theyve>they've
+weve>we've
+thats>that's
+whats>what's
+theres>there's
+heres>here's
+hes>he's
+shes>she's
+alot>a lot
+wierd>weird
+howru>how are you
+noone>no one
+letsgo>let's go
+
+# Chat shorthand.
+gud
+nite
+idk
+btw
+brb
+tmrw
+asap
+gn
+gm
+hii
+heyy
+plzz
+
+# Malayalam typed in English letters.
+enthaa
+entha
+enthina
+enthu
+engane
+evide
+evideya
+evidunnu
+sugamano
+sugam
+pinne
+alle
+alla
+aanu
+aano
+aayi
+illa
+undu
+undo
+varam
+vaa
+poda
+podi
+poyi
+vannu
+vanno
+venda
+venam
+chetta
+chechi
+ikka
+namaskaram
+adipoli
+kollam
+sheri
+shari
+machane
+ningal
+ningalude
+enikku
+njan
+njaan
+nee
+ende
+ente
+ippo
+ippol
+appo
+athu
+ithu
+nale
+innu
+innale
+mone
+mole
+amma
+appa
+achan
+umma
+uppa
+vappa
+kazhicho
+kazhichu
+kandu
+parayu
+paranju
+cheyyu
+cheythu
+nokku
+nokkam
+pakshe
+oru
+randu
+kurach
+valare
+nalla
+
+# Hindi typed in English letters.
+acha
+accha
+theek
+thik
+hai
+haan
+nahi
+nahin
+kya
+kyu
+kyun
+kaise
+kaisa
+bhai
+matlab
+abhi
+bas
+chalo
+chal
+karo
+raha
+rahi
+rahe
+mera
+meri
+tera
+teri
+tum
+aap
+hum

@@ -32,7 +32,21 @@ object FieldKinds {
      */
     fun wantsCapital(inputType: Int, capsMode: Int): Boolean {
         val asked = InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-        return !KeyboardMode.wantsLatin(kindOf(inputType)) && capsMode and inputType and asked != 0
+        // Not the same bit on both sides: at the start of a box Android reports "words" for a box
+        // that asked for sentences.
+        return !KeyboardMode.wantsLatin(kindOf(inputType)) && inputType and asked != 0 && capsMode and asked != 0
+    }
+
+    /**
+     * Whether spelling may be fixed here: words are written here, not passwords, addresses or
+     * numbers, and the field hasn't asked for no suggestions.
+     */
+    fun corrects(inputType: Int): Boolean {
+        if (inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
+        val kind = kindOf(inputType)
+        if (kind != FieldKind.TEXT && kind != FieldKind.SHORT_TEXT) return false
+        return inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS == 0 &&
+            inputType and InputType.TYPE_MASK_VARIATION != InputType.TYPE_TEXT_VARIATION_FILTER
     }
 
     /** The field asks keyboards not to learn from it (private browser tabs do). */

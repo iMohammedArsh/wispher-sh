@@ -66,6 +66,8 @@ fun HelpArea(model: AppModel) {
         Muted("If dictation doesn't start: check You → Setup check. The keyboard, the microphone and a speech pack all need to be on.")
         Spacer(Modifier.height(10.dp))
         Muted("Privacy policy: hams.wusla.co/privacy")
+        Spacer(Modifier.height(10.dp))
+        Muted("Typing corrections use word counts from Google Books Ngram (CC BY 3.0) and the SCOWL word lists, as put together by SymSpell.")
     }
 }
 

@@ -44,6 +44,23 @@ class FieldKindsTest {
     }
 
     @Test
+    fun spellingIsFixedOnlyWhereWordsAreWritten() {
+        assertTrue(FieldKinds.corrects(text))
+        assertTrue(FieldKinds.corrects(text or InputType.TYPE_TEXT_FLAG_MULTI_LINE))
+        listOf(
+            text or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            text or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+            text or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            text or InputType.TYPE_TEXT_VARIATION_URI,
+            text or InputType.TYPE_TEXT_VARIATION_FILTER,
+            text or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+            InputType.TYPE_CLASS_NUMBER,
+            InputType.TYPE_CLASS_PHONE,
+            0,
+        ).forEach { assertFalse(it.toString(), FieldKinds.corrects(it)) }
+    }
+
+    @Test
     fun enterSendsInChatsAndBreaksLinesInNotes() {
         assertEquals(FieldKinds.Enter.SEND, FieldKinds.enterOf(text, EditorInfo.IME_ACTION_SEND))
         assertEquals(FieldKinds.Enter.SEARCH, FieldKinds.enterOf(text, EditorInfo.IME_ACTION_SEARCH))

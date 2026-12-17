@@ -1,5 +1,8 @@
 package com.wusla.hams.ui.screens
 
+import com.wusla.hams.ime.HamsKeyboardService
+import androidx.compose.ui.platform.LocalContext
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -163,8 +166,16 @@ private fun ModelArea(model: AppModel) {
 @Composable
 private fun CleanUpArea(model: AppModel) {
     val s = model.settings ?: return
+    val context = LocalContext.current
+    val keyboard = remember { context.getSharedPreferences(HamsKeyboardService.PREFS, Context.MODE_PRIVATE) }
+    var fixSpelling by remember { mutableStateOf(keyboard.getBoolean(HamsKeyboardService.FIX_SPELLING, true)) }
     ScreenTitle("Clean-up", "What Hams tidies on this phone before anything else.")
     Panel {
+        SwitchRow("Fix spelling as I type", "English keys: the right word and missing spaces when you press space. Delete right after brings yours back.", fixSpelling, { v ->
+            fixSpelling = v
+            keyboard.edit().putBoolean(HamsKeyboardService.FIX_SPELLING, v).apply()
+        })
+        Rule()
         SwitchRow("Remove filler words", "um, uh, you know, repeated words", s.removeFillers, { v -> model.save { edit { put("remove_fillers", v) } } })
         Rule()
         SwitchRow("Voice commands", "\"new line\", \"new paragraph\", \"scratch that\", \"fire emoji\" → 🔥", s.voiceCommands, { v -> model.save { edit { put("voice_commands", v) } } })

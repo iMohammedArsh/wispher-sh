@@ -32,7 +32,9 @@ import com.wusla.hams.core.Hams
 import com.wusla.hams.core.ListeningService
 import com.wusla.hams.core.Mic
 import com.wusla.hams.core.Pad
+import com.wusla.hams.core.Parse
 import com.wusla.hams.core.Phase
+import com.wusla.hams.core.io
 import com.wusla.hams.ui.MainActivity
 import com.wusla.hams.ui.theme.HamsTheme
 import kotlinx.coroutines.CoroutineScope
@@ -87,6 +89,8 @@ class HamsKeyboardService :
         val capsAtCursor: Boolean = false,
         /** The box asked for nothing to be learned from it: Fix and Polite are off. */
         val private: Boolean = false,
+        /** Words are typed here, so their spelling may be fixed. */
+        val corrects: Boolean = false,
     )
 
     private val _editor = MutableStateFlow(Editor())
@@ -128,6 +132,7 @@ class HamsKeyboardService :
     /** Type the offered copy into the field (replacing a selection), then retire the chip. */
     fun pasteClip() {
         val offer = _clip.value ?: return
+        forgetWord()
         currentInputConnection?.commitText(offer.text, 1)
         handledClip = offer.stamp
         _clip.value = null
@@ -149,10 +154,25 @@ class HamsKeyboardService :
         // the engine on the main thread (that would also freeze the app's own
         // window). The keyboard shows "Starting…" until it's ready.
         Hams.initAsync(applicationContext)
+        scope.launch(Dispatchers.Default) {
+            // Until it is read, words are typed as they are.
+            words = Words.load(assetLines("words/en.txt"), assetLines("words/en_extra.txt"))
+        }
         scope.launch {
             Hams.ready.first { it }
             refreshEngineState()
+            // Names and words added under Words are spelled right by definition.
+            Hams.dataVersion.collect {
+                io { Parse.dictionary(dictionaryJson()) }.onSuccess { entries ->
+                    mine = entries.flatMap { (it.replacement ?: it.term).lowercase().split(' ') }.toSet()
+                }
+            }
         }
+    }
+
+    companion object {
+        const val PREFS = "hams_keyboard"
+        const val FIX_SPELLING = "fix_spelling"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -200,6 +220,7 @@ class HamsKeyboardService :
         if (key != fieldKey || field.token == 0uL || interrupted) {
             fieldKey = key
             field = FieldInfo(nextToken++.toULong(), pkg, appLabel(pkg), FieldKinds.kindOf(info.inputType), private)
+            forgetWord()
         }
         Hams.field = this
         _editor.value = _editor.value.copy(
@@ -210,6 +231,7 @@ class HamsKeyboardService :
             private = field.private,
             cursor = _editor.value.cursor + 1,
             capsAtCursor = FieldKinds.wantsCapital(info.inputType, info.initialCapsMode),
+            corrects = FieldKinds.corrects(info.inputType),
         )
         refreshClip()
     }
@@ -266,6 +288,8 @@ class HamsKeyboardService :
             cursor = _editor.value.cursor + 1,
             capsAtCursor = FieldKinds.wantsCapital(inputType, currentInputConnection?.getCursorCapsMode(inputType) ?: 0),
         )
+        if (newSelStart != newSelEnd) auto.reset() else auto.moved(box)
+        _typed.value = auto.word
     }
 
     override fun onDestroy() {
@@ -297,6 +321,7 @@ class HamsKeyboardService :
     override fun commit(token: Long, text: String): Boolean = onMain(false) {
         val ic = currentInputConnection
         if (token.toULong() != field.token || ic == null) return@onMain false
+        forgetWord()
         ic.beginBatchEdit()
         val ok = ic.commitText(text, 1)
         ic.endBatchEdit()
@@ -306,6 +331,7 @@ class HamsKeyboardService :
     override fun deleteBeforeCursor(token: Long, count: Int): Boolean = onMain(false) {
         val ic = currentInputConnection
         if (token.toULong() != field.token || ic == null) return@onMain false
+        forgetWord()
         ic.deleteSurroundingText(count, 0)
     }
 
@@ -333,18 +359,80 @@ class HamsKeyboardService :
     fun layout(id: String): Layout =
         layouts.getOrPut(id) { Layouts.parse(assets.open("layouts/$id.txt").bufferedReader().use { it.readText() }) }
 
+    // Spelling: the word being typed is followed so it can be fixed when it ends.
+
+    @Volatile private var words: Words? = null
+    private val auto = AutoCorrect({ words }, { mine }, { fixing })
+    @Volatile private var mine: Set<String> = emptySet()
+    private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
+    /** The "Fix spelling as I type" switch in the app. */
+    private val fixing: Boolean get() = prefs.getBoolean(FIX_SPELLING, true)
+    private val _typed = MutableStateFlow("")
+    /** The word under way, for the choices above the keys. Held in memory only. */
+    val typed: StateFlow<String> = _typed.asStateFlow()
+
+    private val box = object : TextBox {
+        override fun before(most: Int): String = currentInputConnection?.getTextBeforeCursor(most, 0)?.toString().orEmpty()
+
+        override fun replace(delete: Int, insert: String) {
+            val ic = currentInputConnection ?: return
+            ic.beginBatchEdit()
+            if (delete > 0) ic.deleteSurroundingText(delete, 0)
+            ic.commitText(insert, 1)
+            ic.endBatchEdit()
+        }
+    }
+
+    private fun assetLines(path: String): Sequence<String> = assets.open(path).bufferedReader().readLines().asSequence()
+
+    private fun forgetWord() {
+        auto.reset()
+        _typed.value = ""
+    }
+
+    /** What the word under way would become, and ways to finish it. Safe off the main thread. */
+    fun choices(word: String, sentenceStart: Boolean): Pair<String?, List<String>> {
+        val list = words ?: return null to emptyList()
+        val fix = if (!fixing || auto.leaves(word)) null else list.correct(word, sentenceStart, mine)
+        return fix to list.complete(word, 3)
+    }
+
+    val typedOpensSentence: Boolean get() = auto.sentenceStart
+
+    /** A key on the keyboard. [english] is whether its letters are English ones. */
+    fun key(text: String, english: Boolean) {
+        auto.key(text, box, english && _editor.value.corrects)
+        _typed.value = auto.word
+    }
+
+    /** A word tapped above the keys. */
+    fun pick(word: String) {
+        auto.pick(word, box, learn = !field.private)
+        _typed.value = auto.word
+    }
+
+    /** Text put in whole: a saved snippet. */
     fun type(text: String) {
+        forgetWord()
         currentInputConnection?.commitText(text, 1)
     }
 
     fun backspace() {
         val ic = currentInputConnection ?: return
-        if (!ic.getSelectedText(0).isNullOrEmpty()) ic.commitText("", 1) else sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+        if (!ic.getSelectedText(0).isNullOrEmpty()) {
+            forgetWord()
+            ic.commitText("", 1)
+            return
+        }
+        // Straight after a correction, Delete gives back what was typed.
+        if (!auto.backspace(box, learn = !field.private)) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+        _typed.value = auto.word
     }
 
     /** Delete the word before the cursor (long-press backspace). */
     fun deleteWord() {
         val ic = currentInputConnection ?: return
+        forgetWord()
         val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: return
         val trimmed = before.trimEnd()
         val start = trimmed.lastIndexOfAny(charArrayOf(' ', '\n')) + 1
@@ -352,10 +440,16 @@ class HamsKeyboardService :
         if (count > 0) ic.deleteSurroundingText(count, 0)
     }
 
-    fun enter() {
+    fun enter(english: Boolean) {
         val ic = currentInputConnection ?: return
         val enter = _editor.value.enter
-        if (enter == FieldKinds.Enter.NEWLINE) ic.commitText("\n", 1) else ic.performEditorAction(FieldKinds.actionOf(enter))
+        if (enter == FieldKinds.Enter.NEWLINE) {
+            key("\n", english)
+        } else {
+            auto.finish(box, english && _editor.value.corrects)
+            _typed.value = ""
+            ic.performEditorAction(FieldKinds.actionOf(enter))
+        }
     }
 
     /** Back to the user's typing keyboard. */

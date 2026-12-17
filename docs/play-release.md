@@ -51,6 +51,7 @@ Contact: wuslateam@gmail.com
 ```notes
 A new keyboard:
 • Type with letters, numbers and your own script without switching keyboards
+• English typing fixes spelling and adds missing spaces
 • Hold the space bar to talk
 • Fix and Polite clean up what you wrote in one tap (needs your own AI key)
 • Saved puts in your snippets

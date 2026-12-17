@@ -131,6 +131,11 @@ internal fun LetterPad(
         onType(text)
         if (shift == Shift.ONCE) shift = Shift.OFF
     }
+    // A key's touch handler is set up once and outlives the layout it was first drawn for,
+    // so it reaches Shift, the language and the field through these.
+    val showNow by rememberUpdatedState<(String) -> String> { shown(it) }
+    val typeNow by rememberUpdatedState<(String) -> Unit> { typed(it) }
+    val previewNow by rememberUpdatedState(preview)
 
     val rows = layout.pages[page.coerceAtMost(layout.pages.lastIndex)]
     val widest = rows.maxOf { it.size }.coerceAtLeast(10)
@@ -189,12 +194,12 @@ internal fun LetterPad(
                                             presses.flush()
                                             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                             val key = current
-                                            val text = shown(key.text)
+                                            val text = showNow(key.text)
                                             var options = emptyList<String>()
                                             var chosen = 0
-                                            val press = presses.down { typed(options.getOrNull(chosen) ?: text) }
+                                            val press = presses.down { typeNow(options.getOrNull(chosen) ?: text) }
                                             val label = if (text == key.text) key.label else Layouts.labelOf(text)
-                                            if (preview) pressed = label to bounds
+                                            if (previewNow) pressed = label to bounds
                                             val released = withTimeoutOrNull(350) { waitUntilUp() }
                                             if (released == null && key.alts.isNotEmpty()) {
                                                 view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -205,8 +210,8 @@ internal fun LetterPad(
                                                 val cell = minOf(with(density) { 38.dp.toPx() }, width / alts.size)
                                                 val left = (if (fromRight) bounds.right - cell * alts.size else bounds.left)
                                                     .coerceIn(0f, (width - cell * alts.size).coerceAtLeast(0f))
-                                                options = alts.map { shown(Layouts.textOf(it)) }
-                                                val labels = alts.map { if (it.startsWith("U+")) Layouts.labelOf(it) else Layouts.labelOf(shown(it)) }
+                                                options = alts.map { showNow(Layouts.textOf(it)) }
+                                                val labels = alts.map { if (it.startsWith("U+")) Layouts.labelOf(it) else Layouts.labelOf(showNow(it)) }
                                                 // A long list can't open right over the key, so the choice follows
                                                 // how far the finger has slid, not where the popup ended up.
                                                 val first = if (fromRight) alts.lastIndex else 0
