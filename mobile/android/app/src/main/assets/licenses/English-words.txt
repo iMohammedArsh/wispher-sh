@@ -56,3 +56,11 @@ are in the Public Domain, but Alan Beale <biljir@pobox.com> deserves special
 credit as he is the author of 12dicts and a major contributor to ENABLE2K.  In
 addition, he gave me an incredible amount of feedback and created a number of
 special lists in order to help improve the overall quality of ESDB.
+
+---- Next-word list ----
+
+assets/words/en_next.txt is made from frequency_bigramdictionary_en_243_342.txt from
+SymSpell (https://github.com/wolfgarbe/SymSpell), under the same licences as above
+(MIT for SymSpell, CC BY 3.0 for the Google Books Ngram data). It keeps, for each word,
+the six words that most often come after it, and only words that are also in en.txt.
+assets/words/en_next_extra.txt is written by hand.

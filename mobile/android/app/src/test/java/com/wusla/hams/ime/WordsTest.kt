@@ -87,11 +87,73 @@ class WordsTest {
         assertEquals(emptyList<String>(), words.complete("", 3))
     }
 
+    @Test
+    fun slips_that_a_far_key_or_a_missing_letter_made_are_put_right() = expect(
+        mapOf(
+            "wich" to "which", "wuld" to "would", "diffrent" to "different", "rhe" to "the", "ghe" to "the",
+            "helli" to "hello", "importent" to "important", "beleive" to "believe", "yesterady" to "yesterday",
+        ),
+    )
+
+    @Test
+    fun a_real_word_with_a_slip_is_not_cut_into_two() {
+        assertEquals("different", fix("diffrent"))
+        // Still two words when nothing close is one.
+        assertEquals("a lot", fix("alot"))
+    }
+
+    @Test
+    fun the_word_before_helps_choose() {
+        // Both are one slip away; only one of them goes with what came before.
+        assertEquals("their", words.correct("thier", false, previous = "in"))
+        assertEquals("sorry", words.correct("sirry", false, previous = "i'm"))
+        assertNull(words.correct("form", false, previous = "from"))
+    }
+
+    @Test
+    fun what_comes_next_after_a_word() {
+        assertEquals("you", words.next("thank", 3).first())
+        assertEquals("me", words.next("let", 3).first())
+        assertTrue(words.next("good", 4).containsAll(listOf("morning", "night")))
+        assertEquals(listOf("going", "not"), words.next("i'm", 4).take(2))
+        // "i" is always a capital.
+        assertTrue(words.next("and", 8).none { it == "i" })
+        assertEquals(emptyList<String>(), words.next("zzzzz", 3))
+        assertEquals(emptyList<String>(), words.next(null, 3))
+    }
+
+    @Test
+    fun endings_follow_the_word_before() {
+        assertEquals("think", words.complete("th", 3, previous = "i").first())
+        assertEquals("the", words.complete("th", 3).first())
+        assertEquals("what", words.complete("wh", 3, previous = "see").first())
+        assertTrue(words.complete("th", 3, previous = "i").none { it == "th" })
+        // Names keep their capital.
+        assertTrue(words.complete("Tom", 3).all { it[0].isUpperCase() })
+    }
+
+    @Test
+    fun the_next_letter_is_guessed_from_what_was_typed() {
+        val th = words.letterOdds("th")!!
+        assertEquals(1f, th.sum(), 0.01f)
+        assertTrue("e is the likeliest after th", th['e' - 'a'] > th['a' - 'a'] && th['e' - 'a'] > 0.4f)
+        assertTrue("q is nearly always followed by u", words.letterOdds("q")!!['u' - 'a'] > 0.9f)
+        // The word before changes the guess.
+        val after = words.letterOdds("th", "i")!!
+        assertTrue(after['i' - 'a'] > th['i' - 'a'])
+        // The start of a word: how words begin, and how they begin after "thank".
+        assertEquals(1f, words.letterOdds("")!!.sum(), 0.01f)
+        assertTrue(words.letterOdds("", "thank")!!['y' - 'a'] > 0.3f)
+        // A slip, or something that is not a word, makes no guess.
+        assertNull(words.letterOdds("xqz"))
+        assertNull(words.letterOdds("a1"))
+    }
+
     companion object {
         /** Read once for every test that needs it. */
         val shipped: Words by lazy {
             fun lines(name: String) = File("src/main/assets/words/$name").readLines().asSequence()
-            Words.load(lines("en.txt"), lines("en_extra.txt"))
+            Words.load(lines("en.txt"), lines("en_extra.txt"), lines("en_next.txt") + lines("en_next_extra.txt"))
         }
     }
 }

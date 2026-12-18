@@ -11,58 +11,166 @@ import kotlin.math.min
  */
 class Words private constructor(
     private val counts: Map<String, Long>,
-    /** Most common first, for finishing a half-typed word. */
-    private val ranked: List<String>,
     private val byLength: List<List<String>>,
     /** Which letters each word of [byLength] has, to skip the ones that can't be it. */
     private val letters: List<IntArray>,
     private val fixes: Map<String, String>,
     /** Words people write that the list doesn't have: left as typed, and never suggested. */
     private val leave: Set<String>,
+    /** For each word, the words that most often come after it. */
+    private val after: Map<String, Follow>,
+    /** The same words in alphabetical order, so everything that starts with some letters is one stretch. */
+    private val alpha: Array<String>,
+    private val alphaCounts: LongArray,
+    private val lnTotal: Double,
+    private val total: Double,
 ) {
+    /** The words that follow one word, most often first. */
+    internal class Follow(val words: Array<String>, val counts: LongArray) {
+        val total: Double = counts.sum().toDouble()
+        private val at: Map<String, Int> = words.withIndex().associate { it.value to it.index }
+        fun countOf(word: String): Long? = at[word]?.let { counts[it] }
+    }
+
     /**
      * What [typed] was meant to be, or null to leave it as it is. A capital in the middle of
      * a sentence was typed on purpose (a name), so such a word only gets the sure fixes.
      * [mine] are the words the person has added to Hams themselves.
      */
-    fun correct(typed: String, sentenceStart: Boolean, mine: Set<String> = emptySet()): String? {
+    fun correct(typed: String, sentenceStart: Boolean, mine: Set<String> = emptySet(), previous: String? = null): String? {
         if (typed.isEmpty() || typed.length > LONGEST || !typed.all { it.isLetter() || it == '\'' }) return null
         // Acronyms and names like iPhone.
         if (typed.drop(1).any { it.isUpperCase() }) return null
         val word = typed.lowercase()
         if (word in mine || word in leave) return null
-        val meant = meant(word, sureOnly = typed[0].isUpperCase() && !sentenceStart) ?: return null
+        val meant = meant(word, sureOnly = typed[0].isUpperCase() && !sentenceStart, follow = followOf(previous)) ?: return null
         val fixed = if (typed[0].isUpperCase()) meant.replaceFirstChar { it.uppercase() } else meant
         return fixed.takeIf { it != typed }
     }
 
-    private fun meant(word: String, sureOnly: Boolean): String? {
+    private fun followOf(previous: String?): Follow? = previous?.lowercase()?.let { after[it] }
+
+    private fun meant(word: String, sureOnly: Boolean, follow: Follow?): String? {
         fixes[word]?.let { return it }
         if (sureOnly || word.length < 2 || word in counts) return null
         // Somebody's something: the name is theirs to spell.
         if (word.startsWith('\'') || word.endsWith("'s")) return null
-        val near = nearest(word)
+        val near = nearest(word, follow)
         // A doubled or missed double letter is the surest slip there is.
         if (near.sure != null) return near.sure
-        return split(word) ?: near.best
+        val cut = split(word) ?: return near.best
+        // Words run together, or one word with a slip in it ("diffrent" is not "diff rent").
+        return if (near.best != null && near.bestScore >= cut.second) near.best else cut.first
     }
 
-    /** Up to [limit] words that begin with [typed], the most common first. */
-    fun complete(typed: String, limit: Int): List<String> {
+    /**
+     * Up to [limit] words that begin with [typed], the likeliest first: the common ones, and
+     * the ones that tend to come after [previous].
+     */
+    fun complete(typed: String, limit: Int, previous: String? = null): List<String> {
         if (typed.isEmpty()) return emptyList()
         val start = typed.lowercase()
-        val found = ranked.asSequence().filter { it.length > start.length && it.startsWith(start) }.take(limit).toList()
-        return found.map { word ->
-            val shown = if (word == "i" || word.startsWith("i'")) word.replaceFirstChar { it.uppercase() } else word
-            if (typed[0].isUpperCase()) shown.replaceFirstChar { it.uppercase() } else shown
+        val follow = followOf(previous)
+        val best = arrayOfNulls<String>(limit)
+        val scores = DoubleArray(limit)
+        var held = 0
+        for (at in from(start) until to(start)) {
+            val word = alpha[at]
+            if (word.length <= start.length) continue
+            val score = weight(alphaCounts[at], word, follow)
+            if (held == limit && score <= scores[limit - 1]) continue
+            var i = if (held < limit) held++ else limit - 1
+            while (i > 0 && scores[i - 1] < score) {
+                best[i] = best[i - 1]
+                scores[i] = scores[i - 1]
+                i--
+            }
+            best[i] = word
+            scores[i] = score
         }
+        return (0 until held).map { shown(best[it]!!, typed) }
+    }
+
+    /** The words most likely to come next after [previous], for the choices once a word is finished. */
+    fun next(previous: String?, limit: Int): List<String> {
+        val follow = followOf(previous) ?: return emptyList()
+        return follow.words.take(limit).map { shown(it, "") }
+    }
+
+    /**
+     * How likely each letter a to z is to come next after [typed] (the letters of a word being
+     * typed, which may be empty), after the word [previous]. Adds up to 1; null when [typed]
+     * doesn't begin any word, which is how a slip shows, so nothing is assumed.
+     */
+    fun letterOdds(typed: String, previous: String? = null): FloatArray? {
+        val start = typed.lowercase()
+        if (start.any { it !in 'a'..'z' && it != '\'' }) return null
+        val follow = followOf(previous)
+        val odds = DoubleArray(26)
+        if (start.isEmpty()) {
+            // A new word: how words begin, and how they begin after this one.
+            for (i in odds.indices) odds[i] = firstLetters[i] * (if (follow != null) 0.4 else 1.0)
+            if (follow != null) {
+                for (i in follow.words.indices) {
+                    val letter = follow.words[i][0]
+                    if (letter in 'a'..'z') odds[letter - 'a'] += follow.counts[i] / follow.total * 0.6
+                }
+            }
+        } else {
+            for (at in from(start) until to(start)) {
+                val word = alpha[at]
+                if (word.length <= start.length) continue
+                val letter = word[start.length]
+                if (letter in 'a'..'z') odds[letter - 'a'] += weight(alphaCounts[at], word, follow)
+            }
+        }
+        val sum = odds.sum()
+        if (sum <= 0.0) return null
+        return FloatArray(26) { (odds[it] / sum).toFloat() }
+    }
+
+    private val firstLetters: DoubleArray by lazy {
+        DoubleArray(26).also { odds ->
+            for (at in alpha.indices) {
+                val letter = alpha[at][0]
+                if (letter in 'a'..'z') odds[letter - 'a'] += alphaCounts[at] / total
+            }
+        }
+    }
+
+    /** How likely [word] is here: how common it is, and how often it follows the word before. */
+    private fun weight(count: Long, word: String, follow: Follow?): Double {
+        val common = count / total
+        val together = follow?.countOf(word) ?: return common
+        return common * 0.4 + together / follow.total * 0.6
+    }
+
+    private fun shown(word: String, typed: String): String {
+        val fixed = if (word == "i" || word.startsWith("i'")) word.replaceFirstChar { it.uppercase() } else word
+        return if (typed.isNotEmpty() && typed[0].isUpperCase()) fixed.replaceFirstChar { it.uppercase() } else fixed
+    }
+
+    /** The stretch of [alpha] that begins with [start]: its first place, and the one after its last. */
+    private fun from(start: String): Int = bound(start, false)
+    private fun to(start: String): Int = bound(start, true)
+
+    private fun bound(start: String, past: Boolean): Int {
+        var low = 0
+        var high = alpha.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            val word = alpha[mid]
+            val before = if (past) word.startsWith(start) || word < start else word < start
+            if (before) low = mid + 1 else high = mid
+        }
+        return low
     }
 
     // ---- spelling ---------------------------------------------------------------------
 
-    private class Near(val sure: String?, val best: String?)
+    private class Near(val sure: String?, val best: String?, val bestScore: Double)
 
-    private fun nearest(word: String): Near {
+    private fun nearest(word: String, follow: Follow?): Near {
         val most = when (word.length) {
             2 -> 0.7f
             3, 4 -> 1.0f
@@ -84,7 +192,9 @@ class Words private constructor(
                 val cost = distance(word, candidate, most, rows)
                 if (cost > most) return@forEachIndexed
                 val count = counts.getValue(candidate)
-                val weight = ln(count.toDouble())
+                // A word that goes with the one before it is likelier, however rare.
+                val context = follow?.countOf(candidate)?.let { 2.0 + ln(it / 1e7).coerceIn(0.0, 2.0) } ?: 0.0
+                val weight = ln(count.toDouble()) + context
                 // The further from what was typed, the more common a word has to be.
                 if (weight < 9 + 4 * cost) return@forEachIndexed
                 if (cost <= SURE && count >= 1_000_000 && count > sureCount) {
@@ -98,7 +208,7 @@ class Words private constructor(
                 }
             }
         }
-        return Near(sure, best)
+        return Near(sure, best, bestScore)
     }
 
     /**
@@ -118,9 +228,9 @@ class Words private constructor(
             var lowest = row[0]
             for (j in 1..word.length) {
                 val w = word[j - 1]
-                val swap = last[j - 1] + if (t == w) 0f else if (neighbours(t, w)) 0.7f else 1f
+                val swap = last[j - 1] + if (t == w) 0f else if (neighbours(t, w)) 0.7f else FAR
                 val extra = last[j] + if (i >= 2 && t == typed[i - 2]) SURE else 1f
-                val missed = row[j - 1] + if (w == '\'') 0.2f else if (j >= 2 && w == word[j - 2]) SURE else 1f
+                val missed = row[j - 1] + if (w == '\'') 0.2f else if (j >= 2 && w == word[j - 2]) SURE else OMITTED
                 var cost = min(swap, min(extra, missed))
                 if (i >= 2 && j >= 2 && t == word[j - 2] && typed[i - 2] == w && t != w) cost = min(cost, before[j - 2] + 0.7f)
                 row[j] = cost
@@ -136,7 +246,9 @@ class Words private constructor(
         }
         var total = last[word.length]
         // The first letter is the one people get right.
-        if (typed[0] != word[0] && !(typed.length > 1 && typed[1] == word[0] && word.length > 1 && word[1] == typed[0])) total += 0.5f
+        if (typed[0] != word[0] && !(typed.length > 1 && typed[1] == word[0] && word.length > 1 && word[1] == typed[0])) {
+            total += if (neighbours(typed[0], word[0])) 0.2f else 0.5f
+        }
         return total
     }
 
@@ -144,8 +256,8 @@ class Words private constructor(
 
     private class Cut(val parts: Int, val score: Double, val from: Int, val word: String)
 
-    /** Words typed without their spaces, or null unless every piece is a common word. */
-    private fun split(typed: String): String? {
+    /** Words typed without their spaces and how likely that is, or null unless every piece is a common word. */
+    private fun split(typed: String): Pair<String, Double>? {
         if (typed.length < 3) return null
         val best = arrayOfNulls<Cut>(typed.length + 1)
         best[0] = Cut(0, 0.0, 0, "")
@@ -167,12 +279,14 @@ class Words private constructor(
         var cut = best[typed.length] ?: return null
         // "fat him a" is nobody's sentence.
         if (cut.parts !in 2..MOST_PARTS || cut.word == "a" || cut.word == "an") return null
+        val score = cut.score
         val words = ArrayDeque<String>()
         while (cut.parts > 0) {
             words.addFirst(cut.word)
             cut = best[cut.from]!!
         }
-        return words.joinToString(" ")
+        // Each missing space is a slip too, and each word a split makes is one more to be right about.
+        return words.joinToString(" ") to score - (words.size - 1) * (lnTotal + MISSING_SPACE)
     }
 
     /** Pairs that don't occur, which is how a name gets cut in two ("an and"). */
@@ -197,9 +311,15 @@ class Words private constructor(
 
     companion object {
         private const val LONGEST = 40
+        private const val MOST_FOLLOWERS = 8
         private const val LONGEST_PART = 18
         private const val MOST_PARTS = 6
         private const val SURE = 0.35f
+        private const val MISSING_SPACE = 1.5
+
+        /** A letter left out is the commonest slip; a far-off key the rarest. */
+        private const val OMITTED = 0.9f
+        private const val FAR = 1.05f
         private val TWO_LETTERS = setOf(
             "am", "an", "as", "at", "be", "by", "do", "go", "he", "hi", "if", "in", "is", "it",
             "me", "my", "no", "of", "oh", "ok", "on", "or", "so", "to", "up", "us", "we",
@@ -226,7 +346,7 @@ class Words private constructor(
          * [list] is `word count` lines, most common first. [extra] adds words the same way,
          * `typed>meant` fixes, and words on their own that are to be left as typed.
          */
-        fun load(list: Sequence<String>, extra: Sequence<String>): Words {
+        fun load(list: Sequence<String>, extra: Sequence<String>, next: Sequence<String> = emptySequence()): Words {
             val counts = HashMap<String, Long>(120_000)
             val ranked = ArrayList<String>(90_000)
             val fixes = HashMap<String, String>()
@@ -248,13 +368,31 @@ class Words private constructor(
                     else -> leave.add(line.trim())
                 }
             }
+            // `first second count`: how often one word comes after another.
+            val pairs = HashMap<String, HashMap<String, Long>>(20_000)
+            for (line in next) {
+                if (line.isBlank() || line.startsWith('#')) continue
+                val parts = line.trim().split(' ')
+                if (parts.size != 3) continue
+                val count = parts[2].toLongOrNull() ?: continue
+                if (parts[0] !in counts || parts[1] !in counts) continue
+                val now = pairs.getOrPut(parts[0]) { HashMap() }
+                // A later line (the hand-written ones) wins.
+                now[parts[1]] = maxOf(now[parts[1]] ?: 0L, count)
+            }
+            val after = pairs.mapValues { (_, followers) ->
+                val order = followers.entries.sortedByDescending { it.value }.take(MOST_FOLLOWERS)
+                Follow(order.map { it.key }.toTypedArray(), order.map { it.value }.toLongArray())
+            }
             // Stable, so words the list already ordered keep their order.
             ranked.sortByDescending { counts.getValue(it) }
             val longest = ranked.maxOfOrNull { it.length } ?: 0
             val byLength = List(longest + 1) { ArrayList<String>() }
             ranked.forEach { byLength[it.length].add(it) }
             val letters = byLength.map { words -> IntArray(words.size) { lettersOf(words[it]) } }
-            return Words(counts, ranked, byLength, letters, fixes, leave)
+            val alpha = ranked.filter { word -> word.all { it in 'a'..'z' || it == '\'' } }.sorted().toTypedArray()
+            val total = counts.values.sumOf { it.toDouble() }
+            return Words(counts, byLength, letters, fixes, leave, after, alpha, LongArray(alpha.size) { counts.getValue(alpha[it]) }, ln(total), total)
         }
     }
 }

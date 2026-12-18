@@ -81,12 +81,13 @@ class AutoCorrect(
     private fun correct(box: TextBox, end: String): Boolean {
         val typed = word
         if (typed.isEmpty() || !fixing() || leaves(typed)) return false
-        val before = box.before(typed.length + 4)
+        val before = box.before(typed.length + 60)
         if (!before.endsWith(typed)) return false
         val head = before.dropLast(typed.length)
         // Part of something longer: an address, a handle, a word the cursor was put into.
         if (head.isNotEmpty() && !head.last().isWhitespace() && head.last() !in OPENERS) return false
-        val fixed = words()?.correct(typed, startsSentence(head), mine()) ?: return false
+        // The word before it helps tell "form" from "from", and which of two near words was meant.
+        val fixed = words()?.correct(typed, startsSentence(head), mine(), wordBefore(before, typed)) ?: return false
         box.replace(typed.length, fixed + end)
         if (end.isNotEmpty()) change = Change(fixed + end, typed + end, typed)
         return true
@@ -120,6 +121,13 @@ class AutoCorrect(
         spaceAdded = true
     }
 
+    /** A word offered after a finished one is put in, with its space. */
+    fun suggest(choice: String, box: TextBox) {
+        reset()
+        box.replace(0, "$choice ")
+        spaceAdded = true
+    }
+
     /** The cursor moved: forget the word if it is no longer the one before it. */
     fun moved(box: TextBox) {
         if (word.isNotEmpty() && !box.before(word.length).endsWith(word)) word = ""
@@ -141,10 +149,20 @@ class AutoCorrect(
         return text.isEmpty() || text.last() in ".!?\n"
     }
 
-    private companion object {
-        val ENDS = setOf(" ", "\n", ".", ",", "?", "!", ";", ":", ")")
-        val PUNCTUATION = setOf(".", ",", "?", "!", ";", ":")
-        const val OPENERS = "\"'([{“‘"
-        const val MOST_KEPT = 200
+    companion object {
+        /**
+         * The word before the one being typed ([typed], possibly empty), lower case, when only
+         * spaces lie between them: a full stop, a comma or a new line starts afresh.
+         */
+        fun wordBefore(text: String, typed: String): String? {
+            val head = if (typed.isNotEmpty() && text.endsWith(typed)) text.dropLast(typed.length) else text
+            if (head.isEmpty() || head.last() != ' ') return null
+            return head.trimEnd(' ').takeLastWhile { it.isLetter() || it == '\'' }.lowercase().takeIf { it.isNotEmpty() }
+        }
+
+        private val ENDS = setOf(" ", "\n", ".", ",", "?", "!", ";", ":", ")")
+        private val PUNCTUATION = setOf(".", ",", "?", "!", ";", ":")
+        private const val OPENERS = "\"'([{“‘"
+        private const val MOST_KEPT = 200
     }
 }

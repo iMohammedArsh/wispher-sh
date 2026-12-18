@@ -4,6 +4,8 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -30,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -91,6 +95,9 @@ internal class Presses {
     }
 }
 
+/** Where a letter key is, and which key that is. Found again by touch, so the likely keys can be the ones hit. */
+private class Entry(val rect: Rect, val def: () -> KeyDef)
+
 /** The long-press choices showing above a key. */
 private data class Popup(val options: List<String>, val labels: List<String>, val left: Float, val top: Float, val cell: Float, val height: Float, val chosen: Int)
 
@@ -107,6 +114,8 @@ internal fun LetterPad(
     symbols: Boolean,
     editor: HamsKeyboardService.Editor,
     preview: Boolean,
+    /** How likely each letter a to z is next, or null: the likely keys are drawn a little bigger and easier to hit. */
+    odds: FloatArray?,
     onType: (String) -> Unit,
     onBackspace: () -> Unit,
     onDeleteWord: () -> Unit,
@@ -136,6 +145,22 @@ internal fun LetterPad(
     val showNow by rememberUpdatedState<(String) -> String> { shown(it) }
     val typeNow by rememberUpdatedState<(String) -> Unit> { typed(it) }
     val previewNow by rememberUpdatedState(preview)
+    val oddsNow by rememberUpdatedState(odds)
+    val entries = remember { HashMap<Int, Entry>() }
+    // A thumb lands off-centre: near the edge of two keys, the one the next letter is likelier to be wins.
+    fun resolve(x: Float, y: Float): Entry? {
+        val guess = oddsNow ?: return null
+        val all = entries.values.toList()
+        val spots = ArrayList<TouchModel.Spot>(all.size)
+        val kept = ArrayList<Entry>(all.size)
+        for (entry in all) {
+            val letter = entry.def().text.singleOrNull()?.lowercaseChar() ?: continue
+            if (letter !in 'a'..'z') continue
+            spots += TouchModel.Spot(letter, entry.rect.left, entry.rect.top, entry.rect.width, entry.rect.height)
+            kept += entry
+        }
+        return kept.getOrNull(TouchModel.pick(x, y, spots, guess))
+    }
 
     val rows = layout.pages[page.coerceAtMost(layout.pages.lastIndex)]
     val widest = rows.maxOf { it.size }.coerceAtLeast(10)
@@ -174,15 +199,23 @@ internal fun LetterPad(
                         } else if (row.size < widest) {
                             Box(Modifier.weight((widest - row.size) / 2f).fillMaxHeight())
                         }
-                        row.forEach { def ->
+                        row.forEachIndexed { col, def ->
                             val current by rememberUpdatedState(def)
                             var bounds by remember { mutableStateOf(Rect.Zero) }
                             val density = LocalDensity.current
+                            val id = index * 100 + col
+                            DisposableEffect(id) { onDispose { entries.remove(id) } }
+                            val letter = def.text.singleOrNull()?.lowercaseChar()
+                            val chance = if (odds != null && letter != null && letter in 'a'..'z') odds[letter - 'a'] else 0f
+                            val grown by animateFloatAsState(TouchModel.grow(chance), tween(90), label = "key")
                             Box(
                                 Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .onGloballyPositioned { bounds = Rect(it.positionInRoot() - origin, it.size.toSize()) }
+                                    .onGloballyPositioned {
+                                        bounds = Rect(it.positionInRoot() - origin, it.size.toSize())
+                                        entries[id] = Entry(bounds) { current }
+                                    }
                                     .semantics {
                                         contentDescription = current.label
                                         onClick { typed(shown(current.text)); true }
@@ -193,22 +226,24 @@ internal fun LetterPad(
                                             down.consume()
                                             presses.flush()
                                             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                            val key = current
+                                            val hit = resolve(bounds.left + down.position.x, bounds.top + down.position.y)
+                                            val key = hit?.def?.invoke() ?: current
+                                            val target = hit?.rect ?: bounds
                                             val text = showNow(key.text)
                                             var options = emptyList<String>()
                                             var chosen = 0
                                             val press = presses.down { typeNow(options.getOrNull(chosen) ?: text) }
                                             val label = if (text == key.text) key.label else Layouts.labelOf(text)
-                                            if (previewNow) pressed = label to bounds
+                                            if (previewNow) pressed = label to target
                                             val released = withTimeoutOrNull(350) { waitUntilUp() }
                                             if (released == null && key.alts.isNotEmpty()) {
                                                 view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                                                 pressed = null
                                                 // The first choice is picked until the finger slides; keys on the right open to the left.
-                                                val fromRight = bounds.center.x > width / 2
+                                                val fromRight = target.center.x > width / 2
                                                 val alts = if (fromRight) key.alts.reversed() else key.alts
                                                 val cell = minOf(with(density) { 38.dp.toPx() }, width / alts.size)
-                                                val left = (if (fromRight) bounds.right - cell * alts.size else bounds.left)
+                                                val left = (if (fromRight) target.right - cell * alts.size else target.left)
                                                     .coerceIn(0f, (width - cell * alts.size).coerceAtLeast(0f))
                                                 options = alts.map { showNow(Layouts.textOf(it)) }
                                                 val labels = alts.map { if (it.startsWith("U+")) Layouts.labelOf(it) else Layouts.labelOf(showNow(it)) }
@@ -217,8 +252,8 @@ internal fun LetterPad(
                                                 val first = if (fromRight) alts.lastIndex else 0
                                                 fun at(x: Float) = (first + ((x - down.position.x) / cell).roundToInt()).coerceIn(0, alts.lastIndex)
                                                 chosen = first
-                                                val height = bounds.height
-                                                popup = Popup(options, labels, left, bounds.top - height - with(density) { 4.dp.toPx() }, cell, height, chosen)
+                                                val height = target.height
+                                                popup = Popup(options, labels, left, target.top - height - with(density) { 4.dp.toPx() }, cell, height, chosen)
                                                 while (true) {
                                                     val event = awaitPointerEvent()
                                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -240,7 +275,14 @@ internal fun LetterPad(
                             ) {
                                 val c = Tokens.colors
                                 Box(
-                                    Modifier.fillMaxSize().clip(RoundedCornerShape(HamsShape.key)).background(c.surface),
+                                    Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            scaleX = grown
+                                            scaleY = grown
+                                        }
+                                        .clip(RoundedCornerShape(HamsShape.key))
+                                        .background(c.surface),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     val text = shown(def.text)

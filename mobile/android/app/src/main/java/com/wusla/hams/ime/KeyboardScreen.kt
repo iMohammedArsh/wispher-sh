@@ -1,8 +1,10 @@
 package com.wusla.hams.ime
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -12,11 +14,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -27,11 +28,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +52,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -62,7 +68,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
+import com.wusla.hams.R
 import com.wusla.hams.core.BoxAction
 import com.wusla.hams.core.Dictation
 import com.wusla.hams.core.DictationKind
@@ -70,34 +78,40 @@ import com.wusla.hams.core.FieldKind
 import com.wusla.hams.core.Hams
 import com.wusla.hams.core.Lang
 import com.wusla.hams.core.Mic
-import com.wusla.hams.core.Parse
 import com.wusla.hams.core.Pad
+import com.wusla.hams.core.Parse
 import com.wusla.hams.core.Phase
 import com.wusla.hams.core.SettingsDoc
 import com.wusla.hams.core.Snippet
 import com.wusla.hams.core.io
-import com.wusla.hams.R
 import com.wusla.hams.ui.components.HamsIcon
-import com.wusla.hams.ui.components.VoiceEnd
-import com.wusla.hams.ui.components.VoiceHint
-import com.wusla.hams.ui.components.liveTail
-import com.wusla.hams.ui.components.voiceGesture
 import com.wusla.hams.ui.components.LevelBars
 import com.wusla.hams.ui.components.Mark
+import com.wusla.hams.ui.components.VoiceEnd
+import com.wusla.hams.ui.components.VoiceHint
 import com.wusla.hams.ui.components.diffOf
+import com.wusla.hams.ui.components.liveTail
 import com.wusla.hams.ui.components.runs
+import com.wusla.hams.ui.components.voiceGesture
 import com.wusla.hams.ui.theme.HamsShape
 import com.wusla.hams.ui.theme.HamsType
 import com.wusla.hams.ui.theme.Tokens
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.math.abs
+import kotlinx.coroutines.withContext
 
 /** How long the space bar is held before it listens; anything shorter types a space. */
 private const val SPACE_HOLD_MS = 300L
+
+/** The recorder card over the letters: low enough that the top row still shows. */
+private val RECORDER_HEIGHT = 172.dp
+
+/** Where the space bar sits in the typing row, as shares of its width: the card grows from there. */
+private const val SPACE_LEFT = 3.0f / 8.6f
+private const val SPACE_RIGHT = 2.2f / 8.6f
 
 /** One height in every phase, so the app above never jumps. */
 private val KEYBOARD_HEIGHT = 300.dp
@@ -113,8 +127,9 @@ private val KEYBOARD_HEIGHT = 300.dp
  * The switch swaps the pad for the letter keys ([LetterPad]) and the row for
  * `123 lang , [space: hold to talk] . ⏎`; holding the switch lists the other keyboards.
  * Fix and Polite change the words in the box, typed or spoken; Saved puts in a snippet.
- * While recording, a voice panel covers the pad and the key row: live words, the
- * level bars and the controls.
+ * While recording, a voice panel shows the live words, the level bars and the controls.
+ * Over the mic pad it takes the pad's place; over the letters it grows out of the space
+ * bar as a card, and the keys stay where they are, faded.
  */
 @Composable
 fun KeyboardScreen(service: HamsKeyboardService) {
@@ -127,11 +142,16 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     val ready by Hams.ready.collectAsState()
     val clip by service.clip.collectAsState()
     val typed by service.typed.collectAsState()
-    // What the word under way would become, and ways to finish it. Looked up off the main thread.
-    var choices by remember { mutableStateOf<Pair<String?, List<String>>>(null to emptyList()) }
-    LaunchedEffect(typed) {
+    // What the word under way would become, ways to finish it, the words that may come next, and
+    // how likely each letter is. Looked up off the main thread; the word before is read on it.
+    var offer by remember { mutableStateOf(HamsKeyboardService.Offer.NONE) }
+    var before by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(typed, editor.cursor, editor.field) {
         val opens = service.typedOpensSentence
-        choices = if (typed.isEmpty()) null to emptyList() else withContext(Dispatchers.Default) { service.choices(typed, opens) }
+        // The word before changes only when a word ends; reading it costs a call to the app.
+        if (typed.length <= 1) before = service.contextWord()
+        val previous = before
+        offer = withContext(Dispatchers.Default) { service.offer(typed, opens, previous) }
     }
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -293,7 +313,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                 seconds = seconds,
                 kind = status.kind,
                 clip = clip,
-                choices = if (typing && editor.corrects && englishLetters && typed.isNotEmpty()) choicesFor(typed, choices.first, choices.second) else emptyList(),
+                choices = if (typing && editor.corrects && englishLetters) choicesFor(typed, offer) else emptyList(),
                 onChoice = {
                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     service.pick(it)
@@ -328,7 +348,10 @@ fun KeyboardScreen(service: HamsKeyboardService) {
             )
             Spacer(Modifier.height(8.dp))
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                Column(Modifier.fillMaxSize()) {
+                // Over the letters the recorder grows out of the space bar; the keys stay put behind it.
+                val onKeys = recording && typing
+                val grown by animateFloatAsState(if (onKeys) 1f else 0f, tween(180, easing = FastOutSlowInEasing), label = "recorder")
+                Column(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - 0.75f * grown }) {
                     if (typing) {
                         LetterPad(
                             presses = presses,
@@ -337,6 +360,8 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                             symbols = numbers,
                             editor = editor,
                             preview = editor.kind != FieldKind.PASSWORD,
+                            // The guess is English; other letters and the number page are left as they are.
+                            odds = if (englishLetters && editor.corrects && !numbers) offer.odds else null,
                             // Undo is for the last dictation, which is no longer the last thing in the box.
                             onType = { service.key(it, englishLetters); edited() },
                             onBackspace = { presses.flush(); service.backspace(); edited() },
@@ -383,9 +408,10 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                         )
                     }
                 }
-                if (recording) {
+                val recorder: @Composable (Modifier, Boolean) -> Unit = { modifier, compact ->
                     VoicePanel(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = modifier,
+                        compact = compact,
                         kind = status.kind,
                         partial = partial,
                         liveWords = status.preview || status.kind == DictationKind.COMMAND,
@@ -394,6 +420,11 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                         locked = status.locked,
                         onNotice = { notice = it },
                     )
+                }
+                if (typing) {
+                    if (onKeys || grown > 0f) RecorderCard(grown, blocks = onKeys) { recorder(Modifier.fillMaxSize(), true) }
+                } else if (recording) {
+                    recorder(Modifier.fillMaxSize().background(c.ground).pointerInput(Unit) { detectTapGestures { } }, false)
                 }
             }
         }
@@ -519,11 +550,15 @@ private fun Strip(
 /** A word offered above the keys. [fix] marks the one Space would put in by itself. */
 private data class Choice(val word: String, val fix: Boolean)
 
-/** What was typed, then what Space would make of it, then ways to finish it. */
-private fun choicesFor(typed: String, fix: String?, endings: List<String>): List<Choice> =
-    (listOf(Choice(typed, false)) + listOfNotNull(fix?.let { Choice(it, true) }) + endings.map { Choice(it, false) })
-        .distinctBy { it.word }
-        .take(3)
+/** What was typed, then what Space would make of it, then ways to finish it; between words, what may come next. */
+private fun choicesFor(typed: String, offer: HamsKeyboardService.Offer): List<Choice> =
+    if (typed.isEmpty()) {
+        offer.next.map { Choice(it, false) }
+    } else {
+        (listOf(Choice(typed, false)) + listOfNotNull(offer.fix?.let { Choice(it, true) }) + offer.endings.map { Choice(it, false) })
+            .distinctBy { it.word }
+            .take(3)
+    }
 
 /** Three words to tap, the way a typing keyboard offers them. */
 @Composable
@@ -1030,9 +1065,41 @@ private fun ResultCard(result: Dictation, modifier: Modifier) {
  * bars, and the controls. It swallows touches so nothing underneath is pressed; the
  * hold that started the recording is already tracked by the pad below it.
  */
+/**
+ * The space bar, grown into the recorder. The finger that is holding it stays where it was,
+ * so the words are at the top of the card, clear of the thumb.
+ */
+@Composable
+private fun RecorderCard(grown: Float, blocks: Boolean, content: @Composable () -> Unit) {
+    val c = Tokens.colors
+    val shape = RoundedCornerShape(26.dp)
+    BoxWithConstraints(
+        // While recording, the faded keys around the card must not type.
+        Modifier.fillMaxSize().then(if (blocks) Modifier.pointerInput(Unit) { detectTapGestures { } } else Modifier),
+        contentAlignment = Alignment.BottomStart,
+    ) {
+        val width = maxWidth
+        Box(
+            Modifier
+                .padding(start = width * (SPACE_LEFT * (1f - grown)), end = width * (SPACE_RIGHT * (1f - grown)))
+                .fillMaxWidth()
+                .height(lerp(48.dp, RECORDER_HEIGHT, grown))
+                .clip(shape)
+                .background(c.surface)
+                .border(1.dp, c.border, shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            // Laid out at full size from the start, so nothing reflows while it grows.
+            Box(Modifier.requiredWidth(width).requiredHeight(RECORDER_HEIGHT).graphicsLayer { alpha = grown }) { content() }
+        }
+    }
+}
+
+/** [compact] is the card over the letters; otherwise it fills the mic pad. */
 @Composable
 private fun VoicePanel(
     modifier: Modifier,
+    compact: Boolean,
     kind: DictationKind,
     partial: String,
     liveWords: Boolean,
@@ -1044,11 +1111,14 @@ private fun VoicePanel(
     val c = Tokens.colors
     val view = LocalView.current
     val engine = Hams.engineOrNull
+    val wordSize = if (compact) 17.sp else 21.sp
+    val wordLine = if (compact) 23.sp else 28.sp
+    val controls = if (compact) 46.dp else 52.dp
     Column(
-        modifier.background(c.ground).pointerInput(Unit) { detectTapGestures { } }.padding(horizontal = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier.padding(horizontal = if (compact) 14.dp else 6.dp, vertical = if (compact) 8.dp else 0.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 10.dp),
     ) {
-        Box(Modifier.fillMaxWidth().height(68.dp)) {
+        Box(Modifier.fillMaxWidth().height(if (compact) 46.dp else 68.dp)) {
             if (partial.isBlank()) {
                 Text(
                     when {
@@ -1056,23 +1126,23 @@ private fun VoicePanel(
                         liveWords -> "Say something…"
                         else -> "Listening… Each sentence shows once you pause."
                     },
-                    style = HamsType.written.copy(fontSize = if (liveWords) 21.sp else 16.sp, lineHeight = if (liveWords) 28.sp else 22.sp), color = c.faint,
+                    style = HamsType.written.copy(fontSize = if (liveWords) wordSize else 16.sp, lineHeight = if (liveWords) wordLine else 22.sp), color = c.faint,
                 )
             } else {
                 Text(
                     liveTail(partial),
-                    style = HamsType.written.copy(fontSize = 21.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium), color = c.text,
+                    style = HamsType.written.copy(fontSize = wordSize, lineHeight = wordLine, fontWeight = FontWeight.Medium), color = c.text,
                     maxLines = 2, overflow = TextOverflow.Clip,
                 )
             }
         }
-        LevelBars(level, live = !paused, color = c.voice, modifier = Modifier.fillMaxWidth().height(54.dp))
-        Row(Modifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically) {
+        LevelBars(level, live = !paused, color = c.voice, modifier = Modifier.fillMaxWidth().height(if (compact) 30.dp else 54.dp))
+        Row(Modifier.fillMaxWidth().height(if (compact) 16.dp else 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (locked) "Hands-free is on" else "Slide up to lock · slide left to cancel", style = HamsType.small.copy(fontSize = 12.sp), color = c.muted, modifier = Modifier.weight(1f))
             if (locked) Text("Pause keeps what you said", style = HamsType.small.copy(fontSize = 12.sp), color = c.muted)
         }
-        Row(Modifier.fillMaxWidth().height(52.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            RoundButton(R.drawable.ic_close, "Cancel recording", filled = false) {
+        Row(Modifier.fillMaxWidth().height(controls), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundButton(R.drawable.ic_close, "Cancel recording", filled = false, size = controls) {
                 view.performHapticFeedback(HapticFeedbackConstants.REJECT)
                 engine?.cancel()
             }
@@ -1104,7 +1174,7 @@ private fun VoicePanel(
             if (locked) {
                 RoundButton(
                     if (paused) R.drawable.ic_mic else null,
-                    if (paused) "Resume recording" else "Pause recording", filled = false,
+                    if (paused) "Resume recording" else "Pause recording", filled = false, size = controls,
                 ) {
                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     if (paused) {

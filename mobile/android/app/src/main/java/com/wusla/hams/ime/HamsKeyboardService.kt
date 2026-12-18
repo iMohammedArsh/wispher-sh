@@ -156,7 +156,7 @@ class HamsKeyboardService :
         Hams.initAsync(applicationContext)
         scope.launch(Dispatchers.Default) {
             // Until it is read, words are typed as they are.
-            words = Words.load(assetLines("words/en.txt"), assetLines("words/en_extra.txt"))
+            words = Words.load(assetLines("words/en.txt"), assetLines("words/en_extra.txt"), assetLines("words/en_next.txt") + assetLines("words/en_next_extra.txt"))
         }
         scope.launch {
             Hams.ready.first { it }
@@ -390,11 +390,34 @@ class HamsKeyboardService :
         _typed.value = ""
     }
 
-    /** What the word under way would become, and ways to finish it. Safe off the main thread. */
-    fun choices(word: String, sentenceStart: Boolean): Pair<String?, List<String>> {
-        val list = words ?: return null to emptyList()
-        val fix = if (!fixing || auto.leaves(word)) null else list.correct(word, sentenceStart, mine)
-        return fix to list.complete(word, 3)
+    /** What the keys above the letters offer, and how likely each next letter is. */
+    class Offer(
+        /** What Space would make of the word under way. */
+        val fix: String?,
+        /** Ways to finish the word under way. */
+        val endings: List<String>,
+        /** Words that tend to come after the last finished one, when no word is under way. */
+        val next: List<String>,
+        /** The chance of each letter a to z being next, or null when nothing is known. */
+        val odds: FloatArray?,
+    ) {
+        companion object {
+            val NONE = Offer(null, emptyList(), emptyList(), null)
+        }
+    }
+
+    /**
+     * The word before the one being typed, if it is in the same sentence: it tells what comes
+     * next. Reads the text box, so call it on the main thread; the answer is held in memory only.
+     */
+    fun contextWord(): String? = AutoCorrect.wordBefore(box.before(80), auto.word)
+
+    /** What the word under way would become, ways to finish it, and what may follow. Safe off the main thread. */
+    fun offer(word: String, sentenceStart: Boolean, previous: String?): Offer {
+        val list = words ?: return Offer.NONE
+        if (word.isEmpty()) return Offer(null, emptyList(), list.next(previous, 3), list.letterOdds("", previous))
+        val fix = if (!fixing || auto.leaves(word)) null else list.correct(word, sentenceStart, mine, previous)
+        return Offer(fix, list.complete(word, 3, previous), emptyList(), list.letterOdds(word, previous))
     }
 
     val typedOpensSentence: Boolean get() = auto.sentenceStart
@@ -405,9 +428,9 @@ class HamsKeyboardService :
         _typed.value = auto.word
     }
 
-    /** A word tapped above the keys. */
+    /** A word tapped above the keys: it takes the place of the one being typed, or follows the last one. */
     fun pick(word: String) {
-        auto.pick(word, box, learn = !field.private)
+        if (auto.word.isEmpty()) auto.suggest(word, box) else auto.pick(word, box, learn = !field.private)
         _typed.value = auto.word
     }
 

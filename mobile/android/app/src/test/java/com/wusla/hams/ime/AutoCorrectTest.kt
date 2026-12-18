@@ -122,4 +122,34 @@ class AutoCorrectTest {
         auto.finish(box, correcting = true)
         assertEquals("see you tomorrow", box.text.toString())
     }
+
+    @Test
+    fun a_word_offered_after_a_word_is_put_in_with_its_space() {
+        val box = Box()
+        type(box, "thank ")
+        auto.suggest("you", box)
+        assertEquals("thank you ", box.text.toString())
+        // Punctuation after it takes the space's place.
+        auto.key("!", box, true)
+        assertEquals("thank you!", box.text.toString())
+    }
+
+    @Test
+    fun the_word_before_is_found_inside_one_sentence_only() {
+        assertEquals("thank", AutoCorrect.wordBefore("hello thank ", ""))
+        assertEquals("thank", AutoCorrect.wordBefore("hello thank yo", "yo"))
+        assertEquals("i'm", AutoCorrect.wordBefore("I'm  ", ""))
+        assertEquals(null, AutoCorrect.wordBefore("hello. ", ""))
+        assertEquals(null, AutoCorrect.wordBefore("hello,", ""))
+        assertEquals(null, AutoCorrect.wordBefore("hello\n", ""))
+        assertEquals(null, AutoCorrect.wordBefore("", ""))
+        assertEquals(null, AutoCorrect.wordBefore("yo", "yo"))
+    }
+
+    @Test
+    fun a_slip_after_a_word_is_put_right_with_that_word_in_mind() {
+        val box = Box()
+        type(box, "i am sirry ")
+        assertEquals("I am sorry ", box.text.toString())
+    }
 }
