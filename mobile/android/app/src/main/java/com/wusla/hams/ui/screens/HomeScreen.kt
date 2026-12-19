@@ -135,6 +135,8 @@ fun HomeScreen(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, openSet
                 }
             }
             item { Hero(model, requestMic, openSettings) }
+            // Setup is done and there has been a first dictation: what else Hams can do.
+            if (model.setup.complete && model.recent.isNotEmpty()) item { LearnHams(model, openSettings) }
             if (list.isNotEmpty()) item { SectionTitle("Recent") }
         }
 

@@ -7,6 +7,7 @@
   import { clockTime, duration, groupedNumber, lastDays, niceCeiling, shortcutLabel, shortWhen } from "../lib/format";
   import Icon from "../components/Icon.svelte";
   import HeardWritten from "../components/HeardWritten.svelte";
+  import LearnHams from "../components/LearnHams.svelte";
   import RewriteMenu from "../components/RewriteMenu.svelte";
   import TeachWord from "../components/TeachWord.svelte";
 
@@ -216,6 +217,11 @@
       </ol>
     {/if}
   </section>
+
+  <!-- After the first dictation and a finished setup: what else Hams can do, ticked off as it is tried. -->
+  {#if last && accessOk && micOk && modelReady}
+    <LearnHams />
+  {/if}
 
   {#if earlier.length}
     <section aria-labelledby="earlier-title">

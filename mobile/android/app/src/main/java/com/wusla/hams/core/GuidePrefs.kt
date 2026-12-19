@@ -1,0 +1,29 @@
+package com.wusla.hams.core
+
+import android.content.Context
+
+/**
+ * What the "Learn Hams" guide remembers on this phone: whether a hands-free recording was
+ * seen, and whether the person hid the guide. Plain flags in the app's own setup file;
+ * nothing is sent anywhere.
+ */
+object GuidePrefs {
+    private const val FILE = "hams_setup"
+    private const val HANDS_FREE = "guide_hands_free"
+    private const val HIDDEN = "guide_hidden"
+
+    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    fun handsFreeSeen(context: Context): Boolean = prefs(context).getBoolean(HANDS_FREE, false)
+
+    fun markHandsFreeSeen(context: Context) {
+        val p = prefs(context)
+        if (!p.getBoolean(HANDS_FREE, false)) p.edit().putBoolean(HANDS_FREE, true).apply()
+    }
+
+    fun hidden(context: Context): Boolean = prefs(context).getBoolean(HIDDEN, false)
+
+    fun setHidden(context: Context, hidden: Boolean) {
+        prefs(context).edit().putBoolean(HIDDEN, hidden).apply()
+    }
+}

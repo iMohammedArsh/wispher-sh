@@ -1,5 +1,6 @@
 // One app-wide store, fed by Rust events. Components read it directly.
 import { notesToShow, markSeen, type Release } from "./whatsnew";
+import { markHandsFreeSeen } from "./guide";
 import { api, errorText, on, type Account, type Permissions, type Settings, type SettingsView, type Status, type UpdateInfo, type UpdateProgress } from "./ipc";
 
 const idle: Status = {
@@ -57,7 +58,12 @@ class AppStore {
   }
 
   async init() {
-    await on<Status>("status", (s) => (this.status = s));
+    await on<Status>("status", (s) => {
+      // The Learn Hams guide ticks "go hands-free" from this: noted before the status
+      // changes, so the guide sees it the moment it re-reads.
+      if (s.locked && s.phase === "recording") markHandsFreeSeen();
+      this.status = s;
+    });
     await on<Account | null>("account-changed", (a) => (this.account = a));
     try {
       const { account, google } = await api.accountStatus();

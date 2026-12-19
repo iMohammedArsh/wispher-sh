@@ -176,6 +176,9 @@ object Hams {
                 // The recording must outlive the keyboard window, so Android needs to know before it hides.
                 main.post { ListeningService.start(app) }
             }
+            // The Learn Hams guide ticks "go hands-free" from this: a locked recording, from the
+            // app's mic or the keyboard (both run in this process). One small flag, nothing logged.
+            if (status.phase == Phase.RECORDING && status.locked) GuidePrefs.markHandsFreeSeen(app)
             _status.value = status
             if (status.phase != Phase.RECORDING) {
                 _level.value = 0f
