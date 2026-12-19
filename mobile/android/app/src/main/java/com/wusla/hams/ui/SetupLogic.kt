@@ -40,6 +40,15 @@ fun downloadCheck(sizeMb: Int, freeBytes: Long, onMeteredNetwork: Boolean): Down
     else -> DownloadCheck.Ok
 }
 
+/**
+ * First run: should the speech pack start downloading right after the languages are saved,
+ * so it is usually there by the time the keyboard steps are done? Only for speech on the
+ * phone (not Hams cloud or a server), only when no pack is ready yet, and only when the
+ * engine has named one. The download itself still asks first on mobile data.
+ */
+fun shouldPrefetchPack(speechEngine: String, speechReady: Boolean, model: String): Boolean =
+    !speechReady && model.isNotBlank() && speechEngine != "cloud" && speechEngine != "remote"
+
 /** What a tap on "Notifications allowed" does. */
 enum class NotificationAsk {
     /** Android will show its prompt (never asked, or refused once). */

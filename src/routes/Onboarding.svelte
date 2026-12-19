@@ -1,11 +1,11 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { api, errorText, on, type HistoryItem, type ModelStatus } from "../lib/ipc";
   import { app } from "../lib/state.svelte";
   import { shortcutLabel } from "../lib/format";
   import { LANGUAGES, languageName, spokenSettings } from "../lib/languages";
   import HeardWritten from "../components/HeardWritten.svelte";
   import { speechReady } from "../lib/speech";
-  import ShortcutPicker from "../components/ShortcutPicker.svelte";
 
   let step = $state(0);
   let models = $state<ModelStatus[]>([]);
@@ -20,30 +20,22 @@
   const permissions = $derived(app.permissions);
   const steps = $derived(
     permissions?.applicable === false
-      ? ["Welcome", "Languages", "Your key", "Speech", "Try it"]
-      : ["Welcome", "Languages", "Permissions", "Your key", "Speech", "Try it"],
+      ? ["Welcome", "Speech", "Try it"]
+      : ["Welcome", "Permissions", "Speech", "Try it"],
   );
   const cloud = $derived(s?.speech.engine === "cloud");
   const ready = $derived(speechReady(s, models));
   function chooseEngine(engine: "local" | "cloud") {
-    if (s) void app.save({ speech: { ...s.speech, engine } });
+    if (!s) return;
+    // Picking Hams cloud makes the download pointless: stop it quietly.
+    if (engine === "cloud" && downloading) {
+      quiet = true;
+      void api.cancelModelDownload(downloading).catch(() => {});
+    }
+    void app.save({ speech: { ...s.speech, engine } });
   }
   const current = $derived(steps[step]);
   const chosen = $derived(models.find((m) => m.id === s?.model));
-
-  // "Your key": light the key up while it is held, without recording anything.
-  let held = $state(false);
-  const probe = () => void api.shortcutProbeStart().catch(() => {});
-  $effect(() => {
-    if (current !== "Your key") return;
-    const off = on<boolean>("shortcut-probe", (down) => (held = down));
-    probe();
-    return () => {
-      held = false;
-      void off.then((f) => f());
-      void api.shortcutCaptureStop().catch(() => {});
-    };
-  });
 
   // The test dictation: the first one made after reaching the last step.
   let tryFrom = 0;
@@ -69,6 +61,8 @@
     };
   });
 
+  /** Set when Hams itself stops a download (the person chose Hams cloud): no error to show. */
+  let quiet = false;
   async function download() {
     if (!s) return;
     const id = s.model;
@@ -79,11 +73,25 @@
       await api.downloadModel(id);
       models = await api.models();
     } catch (error) {
-      downloadError = errorText(error);
+      if (!quiet) downloadError = errorText(error);
     } finally {
+      quiet = false;
       downloading = null;
     }
   }
+
+  // Start the download the moment Hams opens, so the model is usually there by the time
+  // the permissions are done. Only for "on this computer", only once: if it fails the
+  // person sees the error and a Try again button instead of a silent retry loop.
+  let autoStarted = false;
+  $effect(() => {
+    if (autoStarted || !s || models.length === 0) return;
+    if (s.speech.engine !== "local") return;
+    const model = models.find((m) => m.id === s.model);
+    if (!model || model.installed) return;
+    autoStarted = true;
+    void untrack(download);
+  });
 
   /** Languages ticked on the Languages step, main language first. */
   let spoken = $state<string[] | null>(null);
@@ -119,11 +127,8 @@
       <div class="example">
         <HeardWritten raw="um so can we uh move the review to thursday" text="So, can we move the review to Thursday?" />
       </div>
-      <p class="small muted">Speech can be recognised on this computer, so it works offline and stays private. Optional AI polish adapts the writing to Slack, email, code and more.</p>
-      <div class="actions"><button class="primary" onclick={() => step++}>Get started</button></div>
-    {:else if current === "Languages"}
-      <h1>Which languages do you speak?</h1>
-      <p class="muted">Tick every one you dictate in, not only English. Hams only recognises what you tick: speech in another language comes out in one of these. Ticking also stops Malayalam being mistaken for Hindi or Tamil.</p>
+      <strong class="models">Which languages do you speak?</strong>
+      <p class="small muted">Tick every one you dictate in, not only English. Hams only writes in what you tick, which also stops Malayalam being mistaken for Hindi or Tamil.</p>
       <div class="chips" role="group" aria-label="Languages you speak">
         {#each LANGUAGES as [id, label] (id)}
           {@const on = picked.includes(id)}
@@ -137,10 +142,8 @@
       {:else}
         <p class="small muted">With nothing ticked, Hams guesses from every language, which gets similar-sounding ones wrong.</p>
       {/if}
-      <div class="actions">
-        <button class="ghost" onclick={() => step--}>Back</button>
-        <button class="primary" onclick={saveSpoken}>Continue</button>
-      </div>
+      <p class="small muted">Speech can be recognised on this computer, so it works offline and stays private.{#if downloading} Hams is already getting it ready.{/if}</p>
+      <div class="actions"><button class="primary" onclick={saveSpoken}>Get started</button></div>
     {:else if current === "Permissions"}
       <h1>Two quick permissions</h1>
       <div class="perm">
@@ -185,36 +188,19 @@
         <button class="ghost" onclick={() => step++}>Skip for now</button>
         <button class="primary" disabled={!permissions?.accessibility || !micOk} onclick={() => step++}>Continue</button>
       </div>
-    {:else if current === "Your key" && s}
-      <h1>One key to talk</h1>
-      <p class="muted">Hold it, speak, let go. Hams writes where your cursor is.</p>
-      <div class="perm">
-        <div class="grow">
-          <strong>Your key</strong>
-          <p class="small muted" aria-live="polite">{held ? "That's it. Let go to finish." : "Try holding it now."}</p>
-        </div>
-        <ShortcutPicker label="dictation" lit={held} value={s.dictate_shortcut} onchange={(v) => app.save({ dictate_shortcut: v })} onidle={probe} />
-      </div>
-      {#if s.double_tap_lock}
-        <p class="small muted">Long thought? Press it twice quickly and let go: Hams keeps listening until you press it again.</p>
-      {/if}
-      <div class="actions">
-        <button class="ghost" onclick={() => step--}>Back</button>
-        <button class="primary" onclick={() => step++}>Continue</button>
-      </div>
     {:else if current === "Speech"}
       <h1>Choose how to start</h1>
       <p class="muted">You can change this later in Settings → Speech.</p>
       <div class="stack" role="radiogroup" aria-label="Where speech becomes text">
         <label class="perm pick" class:picked={!cloud}>
-          <input type="radio" name="engine" checked={!cloud} disabled={downloading !== null} onchange={() => chooseEngine("local")} />
+          <input type="radio" name="engine" checked={!cloud} onchange={() => chooseEngine("local")} />
           <span class="grow">
             <strong>On this computer</strong>
             <span class="small muted block">One download. Works offline, and your voice never leaves this computer.</span>
           </span>
         </label>
         <label class="perm pick" class:picked={cloud}>
-          <input type="radio" name="engine" checked={cloud} disabled={downloading !== null} onchange={() => chooseEngine("cloud")} />
+          <input type="radio" name="engine" checked={cloud} onchange={() => chooseEngine("cloud")} />
           <span class="grow">
             <strong>Hams cloud</strong>
             <span class="small muted block">Nothing to download. Each recording is sent to Hams' server to be written and isn't saved there. Needs internet.</span>
@@ -252,10 +238,12 @@
         </div>
       {/if}
       {/if}
+      {#if downloading}
+        <p class="small muted">You can carry on: the download keeps going and the last screen waits for it.</p>
+      {/if}
       <div class="actions">
-        <button class="ghost" disabled={downloading !== null} onclick={() => step--}>Back</button>
-        <button class="ghost" disabled={downloading !== null} onclick={() => step++}>Skip for now</button>
-        <button class="primary" disabled={!cloud && !chosen?.installed} onclick={() => step++}>Continue</button>
+        <button class="ghost" onclick={() => step--}>Back</button>
+        <button class="primary" disabled={!cloud && !chosen?.installed && downloading === null} onclick={() => step++}>Continue</button>
       </div>
     {:else if s}
       <h1>Try it</h1>
@@ -274,9 +262,17 @@
         {/if}
       </div>
       <p class="small muted">In other apps the text is pasted at your cursor. Here it's just shown.</p>
-      {#if !ready}
+      {#if s.double_tap_lock}
+        <p class="small muted">Long thought? Press it twice quickly and let go: Hams keeps listening until you press it again. You can change the key in Settings.</p>
+      {/if}
+      {#if !ready && downloading}
+        <div class="download" aria-live="polite">
+          <progress max="1" value={progress[downloading] ?? 0} aria-label="Getting the speech model ready"></progress>
+          <span class="small muted num">Getting speech ready: {Math.round((progress[downloading] ?? 0) * 100)}%. You can try it as soon as this is done.</span>
+        </div>
+      {:else if !ready}
         <div class="notice">
-          <span class="grow">The speech model isn't downloaded yet, so there's nothing to hear you with.</span>
+          <span class="grow">{downloadError ?? "The speech model isn't downloaded yet, so there's nothing to hear you with."}</span>
           <button onclick={() => (step = steps.indexOf("Speech"))}>Set it up</button>
         </div>
       {/if}

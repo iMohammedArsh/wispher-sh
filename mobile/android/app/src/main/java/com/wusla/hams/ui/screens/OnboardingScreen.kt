@@ -282,7 +282,7 @@ private fun LanguagePage(model: AppModel, onNext: () -> Unit) {
         body = "Pick every language you dictate in. Hams gets the speech pack that suits them, and writes in the one you use.",
     ) {
         PrimaryButton("Continue", {
-            model.saveLanguages(picked)
+            model.saveLanguagesAndGetPack(picked)
             onNext()
         }, Modifier.fillMaxWidth(), enabled = picked.isNotEmpty())
         Spacer(Modifier.height(4.dp))

@@ -159,11 +159,32 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
      * downloaded yet; shown at once, then confirmed by a reload.
      */
     fun saveLanguages(codes: List<String>) {
+        showLanguages(codes)
+        run { this.setLanguages(codes) }
+    }
+
+    /**
+     * First run: save the languages, then start getting the speech pack the engine chose for
+     * them, so it is usually on the phone by the time the keyboard steps are done. Nothing
+     * starts if speech is ready already or runs in the cloud or on a server, and on mobile
+     * data or with too little room [download] asks first, like anywhere else.
+     */
+    fun saveLanguagesAndGetPack(codes: List<String>) {
+        showLanguages(codes)
+        scope.launch {
+            io { setLanguages(codes) }.onFailure { message = it.message }
+            val chosen = io { SettingsDoc.parse(settingsJson()) }.getOrNull()
+            val ready = io { speechReady() }.getOrDefault(false)
+            reload()
+            if (chosen != null && shouldPrefetchPack(chosen.speechEngine, ready, chosen.model)) download(chosen.model)
+        }
+    }
+
+    private fun showLanguages(codes: List<String>) {
         settings = settings?.edit {
             put("languages", JSONArray(codes))
             if (codes.size == 1) put("language", codes[0]) else if (optString("language") !in codes) put("language", "auto")
         }
-        run { this.setLanguages(codes) }
     }
 
     /** Dictate in one language, or "auto" to detect among the user's languages. */

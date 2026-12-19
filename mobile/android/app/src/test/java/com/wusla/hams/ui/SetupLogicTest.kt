@@ -20,6 +20,16 @@ class SetupLogicTest {
     }
 
     @Test
+    fun theSpeechPackStartsEarlyOnlyWhenSpeechRunsOnThePhoneAndNothingIsReady() {
+        assertEquals(true, shouldPrefetchPack("local", speechReady = false, model = "small-q5_1"))
+        assertEquals(true, shouldPrefetchPack("", speechReady = false, model = "base.en-q5_1"))
+        assertEquals(false, shouldPrefetchPack("local", speechReady = true, model = "small-q5_1"))
+        assertEquals(false, shouldPrefetchPack("cloud", speechReady = false, model = "small-q5_1"))
+        assertEquals(false, shouldPrefetchPack("remote", speechReady = false, model = "small-q5_1"))
+        assertEquals(false, shouldPrefetchPack("local", speechReady = false, model = " "))
+    }
+
+    @Test
     fun aDownloadOnWifiWithRoomJustStarts() {
         assertEquals(DownloadCheck.Ok, downloadCheck(sizeMb = 466, freeBytes = 5 * gb, onMeteredNetwork = false))
     }

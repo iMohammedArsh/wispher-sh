@@ -267,6 +267,10 @@
         <div><dt>Last 7 days</dt><dd class="num">{groupedNumber(weekWords)}<small>&nbsp;words</small></dd></div>
         <div><dt>Speaking pace</dt><dd class="num">{#if stats.average_wpm}{stats.average_wpm}<small>&nbsp;wpm</small>{:else}<span class="dash">—</span>{/if}</dd></div>
         <div><dt>Streak</dt><dd class="num">{stats.current_streak}<small>&nbsp;{stats.current_streak === 1 ? "day" : "days"}</small></dd></div>
+        <div>
+          <dt>Time saved, all time</dt>
+          <dd class="num">{#if stats.minutes_saved >= 120}{Math.round(stats.minutes_saved / 6) / 10}<small>&nbsp;hours</small>{:else}{stats.minutes_saved}<small>&nbsp;min</small>{/if}</dd>
+        </div>
       </dl>
     </section>
   {/if}
