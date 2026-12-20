@@ -15,6 +15,7 @@ pub mod error;
 pub mod input;
 pub mod insights;
 pub mod llm;
+pub mod mystyle;
 pub mod notes;
 pub mod paths;
 pub mod rules;

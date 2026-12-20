@@ -16,7 +16,7 @@ export const switches = { emailStatus: 200 };
 
 export async function setUp(): Promise<void> {
   await applyD1Migrations(env.DB, env.MIGRATIONS);
-  for (const table of ["sessions", "email_prefs", "users", "email_codes", "rate_counts"]) {
+  for (const table of ["style_profiles", "sessions", "email_prefs", "users", "email_codes", "rate_counts"]) {
     await env.DB.prepare(`DELETE FROM ${table}`).run();
   }
   outbox.length = 0;

@@ -105,6 +105,17 @@ const MIGRATIONS: &[&str] = &[
     END;
     INSERT INTO notes_fts(notes_fts) VALUES ('rebuild');
     "#,
+    // v4: finished messages kept on this device so Hams can learn how the person writes
+    r#"
+    CREATE TABLE style_samples (
+        id         INTEGER PRIMARY KEY,
+        created_at INTEGER NOT NULL,
+        source     TEXT    NOT NULL DEFAULT 'typed',
+        app        TEXT    NOT NULL DEFAULT '',
+        text       TEXT    NOT NULL
+    );
+    CREATE INDEX style_samples_created ON style_samples(created_at DESC);
+    "#,
 ];
 
 pub fn now_ms() -> i64 {
@@ -812,7 +823,10 @@ impl Store {
     /// things the person made on purpose). Returns how many were removed.
     pub fn prune_history(&self, days: u32) -> AppResult<usize> {
         let cutoff = now_ms().saturating_sub(i64::from(days) * 86_400_000);
-        let removed = self.conn.lock().execute("DELETE FROM history WHERE pinned = 0 AND created_at < ?1", [cutoff])?;
+        let conn = self.conn.lock();
+        let removed = conn.execute("DELETE FROM history WHERE pinned = 0 AND created_at < ?1", [cutoff])?;
+        // Kept messages follow the same retention as dictations.
+        conn.execute("DELETE FROM style_samples WHERE created_at < ?1", [cutoff])?;
         Ok(removed)
     }
 
@@ -1030,11 +1044,106 @@ impl Store {
             "BEGIN;
              DELETE FROM history; DELETE FROM notes; DELETE FROM projects;
              DELETE FROM dictionary; DELETE FROM snippets; DELETE FROM suggestions;
-             DELETE FROM kv WHERE key = 'note_options';
+             DELETE FROM style_samples;
+             DELETE FROM kv WHERE key IN ('note_options', 'style_profile', 'style_since', 'style_synced', 'style_dirty');
              COMMIT;",
         )?;
         conn.execute_batch("INSERT INTO history_fts(history_fts) VALUES('rebuild'); INSERT INTO notes_fts(notes_fts) VALUES('rebuild');")?;
         conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")?;
+        Ok(())
+    }
+}
+
+impl Store {
+    // ---- style samples: finished messages, kept so Hams can learn how the person writes ----
+
+    /// Keep one finished message. Messages too short to say anything, and repeats of one sent
+    /// in the last day, are skipped. Old ones go (see `mystyle::KEEP_DAYS` and `MAX_SAMPLES`).
+    /// Returns whether it was kept.
+    pub fn add_style_sample(&self, source: &str, app: &str, text: &str) -> AppResult<bool> {
+        use crate::mystyle::{KEEP_DAYS, MAX_SAMPLES, MAX_SAMPLE_CHARS, MIN_SAMPLE_WORDS, SINCE_KEY};
+        let text = text.trim();
+        let text = match text.char_indices().nth(MAX_SAMPLE_CHARS) {
+            Some((at, _)) => &text[..at],
+            None => text,
+        };
+        if text.split_whitespace().count() < MIN_SAMPLE_WORDS {
+            return Ok(false);
+        }
+        let source = if source == "spoken" { "spoken" } else { "typed" };
+        let now = now_ms();
+        let conn = self.conn.lock();
+        let repeat: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM style_samples WHERE text = ?1 AND created_at > ?2)",
+            params![text, now - 86_400_000],
+            |r| r.get(0),
+        )?;
+        if repeat {
+            return Ok(false);
+        }
+        conn.execute(
+            "INSERT INTO style_samples(created_at, source, app, text) VALUES (?1, ?2, ?3, ?4)",
+            params![now, source, app, text],
+        )?;
+        // The week of learning counts from the first message, even if old ones are later pruned.
+        conn.execute("INSERT OR IGNORE INTO kv(key, value) VALUES (?1, ?2)", params![SINCE_KEY, now.to_string()])?;
+        conn.execute("DELETE FROM style_samples WHERE created_at < ?1", [now - KEEP_DAYS * 86_400_000])?;
+        conn.execute(
+            "DELETE FROM style_samples WHERE id NOT IN (SELECT id FROM style_samples ORDER BY created_at DESC, id DESC LIMIT ?1)",
+            [MAX_SAMPLES as i64],
+        )?;
+        Ok(true)
+    }
+
+    /// The newest kept messages, newest first.
+    pub fn style_samples(&self, limit: usize) -> AppResult<Vec<crate::mystyle::Sample>> {
+        let conn = self.conn.lock();
+        let mut stmt =
+            conn.prepare("SELECT created_at, source, app, text FROM style_samples ORDER BY created_at DESC, id DESC LIMIT ?1")?;
+        let rows = stmt
+            .query_map([limit as i64], |r| {
+                Ok(crate::mystyle::Sample { created_at: r.get(0)?, source: r.get(1)?, app: r.get(2)?, text: r.get(3)? })
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    /// How many messages (and words) were kept since `since`.
+    pub fn style_count_since(&self, since: i64) -> AppResult<u32> {
+        Ok(self.conn.lock().query_row("SELECT COUNT(*) FROM style_samples WHERE created_at > ?1", [since], |r| r.get(0))?)
+    }
+
+    /// What is kept, for `mystyle::readiness`.
+    pub fn style_summary(&self) -> AppResult<crate::mystyle::Summary> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare("SELECT text FROM style_samples")?;
+        let (mut messages, mut words) = (0u32, 0u32);
+        for text in stmt.query_map([], |r| r.get::<_, String>(0))? {
+            messages += 1;
+            words += text?.split_whitespace().count() as u32;
+        }
+        let since: Option<String> = conn
+            .query_row("SELECT value FROM kv WHERE key = ?1", [crate::mystyle::SINCE_KEY], |r| r.get(0))
+            .optional()?;
+        Ok(crate::mystyle::Summary { messages, words, since: since.and_then(|s| s.parse().ok()) })
+    }
+
+    /// Test helper: say the learning began at `ms`.
+    #[cfg(test)]
+    pub(crate) fn conn_for_tests_set_since(&self, ms: i64) {
+        self.conn
+            .lock()
+            .execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?1, ?2)", params![crate::mystyle::SINCE_KEY, ms.to_string()])
+            .unwrap();
+    }
+
+    /// Forget everything learned about how the person writes: the kept messages and the numbers.
+    /// (The guide is a setting and is cleared by the caller.)
+    pub fn forget_style(&self) -> AppResult<()> {
+        let conn = self.conn.lock();
+        conn.execute_batch(
+            "DELETE FROM style_samples; DELETE FROM kv WHERE key IN ('style_profile', 'style_since', 'style_synced', 'style_dirty');",
+        )?;
         Ok(())
     }
 }
@@ -1235,6 +1344,48 @@ mod tests {
         let notes = store.notes("ship").unwrap();
         assert_eq!(notes.len(), 1);
         assert_eq!((notes[0].title.as_str(), notes[0].kind.as_str()), ("Recovered: we agreed to ship", "meeting"));
+    }
+
+    #[test]
+    fn style_samples_are_kept_pruned_and_forgotten() {
+        let store = Store::open_in_memory().unwrap();
+        assert!(!store.add_style_sample("typed", "chat", "ok").unwrap(), "too short to say anything");
+        assert!(store.add_style_sample("typed", "chat", "  see you at the usual place  ").unwrap());
+        assert!(!store.add_style_sample("typed", "chat", "see you at the usual place").unwrap(), "a repeat");
+        assert!(store.add_style_sample("spoken", "mail", "please send the file when you can").unwrap());
+        let kept = store.style_samples(10).unwrap();
+        assert_eq!(kept.len(), 2);
+        assert_eq!((kept[1].source.as_str(), kept[1].text.as_str()), ("typed", "see you at the usual place"));
+
+        let summary = store.style_summary().unwrap();
+        assert_eq!((summary.messages, summary.words), (2, 13));
+        assert!(summary.since.is_some());
+
+        // Past the cap, the oldest go first.
+        for i in 0..crate::mystyle::MAX_SAMPLES + 5 {
+            store.add_style_sample("typed", "chat", &format!("message number {i} is here")).unwrap();
+        }
+        assert_eq!(store.style_samples(10_000).unwrap().len(), crate::mystyle::MAX_SAMPLES);
+
+        store.forget_style().unwrap();
+        assert!(store.style_samples(10).unwrap().is_empty());
+        assert!(store.style_summary().unwrap().since.is_none());
+    }
+
+    #[test]
+    fn retention_and_erase_cover_style_samples() {
+        let store = Store::open_in_memory().unwrap();
+        store.add_style_sample("typed", "chat", "see you at the usual place").unwrap();
+        // Dictations a day old are removed by a retention of zero days; so are the messages.
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        store.prune_history(0).unwrap();
+        assert!(store.style_samples(10).unwrap().is_empty());
+
+        store.add_style_sample("typed", "chat", "see you at the usual place").unwrap();
+        crate::mystyle::save_profile(&store, &crate::mystyle::StyleProfile::default()).unwrap();
+        store.erase_all().unwrap();
+        assert!(store.style_samples(10).unwrap().is_empty());
+        assert!(crate::mystyle::profile(&store).unwrap().is_none());
     }
 
     #[test]

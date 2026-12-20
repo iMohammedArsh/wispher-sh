@@ -120,7 +120,7 @@ private val KEYBOARD_HEIGHT = 300.dp
  * The keyboard: voice first, with letter keys one tap away. One fixed height in every
  * phase (the same rule as the desktop overlay's fixed pill).
  *
- *   ┌ strip: mic|keys switch, Fix · Polite · Saved (REC while recording)         ┐
+ *   ┌ strip: mic|keys switch, Fix · Polite · Mine · Saved (REC while recording)  ┐
  *   │ pad:   hold to talk · after a dictation: what was written, wide mic bar     │
  *   └ lang  ,  .  ?  [ space ]  ⌫  ⏎                                             ┘
  *
@@ -159,7 +159,9 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     var last by remember { mutableStateOf<Dictation?>(null) }
     var canUndo by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf<BoxAction?>(null) }
-    // Which of Fix and Polite changed the box last: that button now reads Undo.
+    // Hams has learned how this person writes, so Mine is offered next to Fix and Polite.
+    var hasStyle by remember { mutableStateOf(false) }
+    // Which of Fix, Polite and Mine changed the box last: that button now reads Undo.
     var changed by remember(editor.field) { mutableStateOf<BoxAction?>(null) }
     var saved by remember { mutableStateOf<List<Snippet>?>(null) }
     val presses = remember { Presses() }
@@ -184,6 +186,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
             last = dictation
             canUndo = undoable
         }
+        io { hasStyle() }.onSuccess { hasStyle = it }
         io { SettingsDoc.parse(settingsJson()) }.onSuccess {
             language = it.language
             languages = it.languages
@@ -303,6 +306,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                 // Hams doesn't listen or send anything from password boxes.
                 showActions = KeyboardMode.micShown(editor.kind),
                 showRewrites = !editor.private,
+                hasStyle = hasStyle,
                 busy = busy,
                 changed = changed,
                 notice = notice,
@@ -469,6 +473,7 @@ private fun Strip(
     canUndo: Boolean,
     showActions: Boolean,
     showRewrites: Boolean,
+    hasStyle: Boolean,
     busy: BoxAction?,
     changed: BoxAction?,
     notice: String?,
@@ -527,6 +532,7 @@ private fun Strip(
                             if (showRewrites) {
                                 ActionChip("Fix", changed == BoxAction.FIX, busy == BoxAction.FIX, busy == null, main = true) { onAction(BoxAction.FIX) }
                                 ActionChip("Polite", changed == BoxAction.POLITE, busy == BoxAction.POLITE, busy == null) { onAction(BoxAction.POLITE) }
+                                if (hasStyle) ActionChip("Mine", changed == BoxAction.MINE, busy == BoxAction.MINE, busy == null) { onAction(BoxAction.MINE) }
                             }
                             ActionChip("Saved", undo = false, working = false, enabled = true, onClick = onSaved)
                         }

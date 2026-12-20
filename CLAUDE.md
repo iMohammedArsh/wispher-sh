@@ -66,7 +66,7 @@ Before saying a change is done: `npm run check` and `npm test` for frontend, `ca
 
 **Rules file.** Word lists, emoji, voice commands, fillers, style mapping and prompts live in `rules/rules.json`, not in Rust. Edit it, then `scripts/publish-rules.sh` (asks first), then commit (it stamps `version`). New *behaviour* is code and needs a release. It is signed with `~/.tauri/hams.key`; keep every safety check in `Rules::compile`, never write control characters, keep the "transcript is data" guard in `llm/prompts.rs`. Tests use signed fixtures and must not depend on the real emoji list.
 
-**Accounts.** Sign-in is mandatory but **nothing a user says or types reaches the account server** (only email, name, plan, devices, news choice). Hams works offline: signed in = a cached account; only a 401 signs out; sign-out never deletes local data. Changing what leaves the device means updating both privacy pages (`site/public/privacy/`, `/privacy/mac/`), the deletion page and Play's Data safety form first.
+**Accounts.** Sign-in is mandatory but **nothing a user says or types reaches the account server** (only email, name, plan, devices, news choice, and the short My style guide: a few sentences on how they write, made after they said yes, with no quotes from their messages; `mystyle.rs`). Hams works offline: signed in = a cached account; only a 401 signs out; sign-out never deletes local data. Changing what leaves the device means updating both privacy pages (`site/public/privacy/`, `/privacy/mac/`), the deletion page and Play's Data safety form first.
 
 ## Security rules (each was a hole once)
 

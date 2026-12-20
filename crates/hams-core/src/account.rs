@@ -1,7 +1,8 @@
 //! The Hams account: who is signed in on this device.
 //!
 //! Sign-in is required before dictating, and that is all it controls. The server keeps the
-//! account record (email, name, plan, devices, email choice); nothing dictated is ever sent.
+//! account record (email, name, plan, devices, email choice) and, once the person asks for one,
+//! a short writing-style guide (`mystyle`); nothing dictated or typed is ever sent.
 //! Once signed in, Hams works offline: only the server saying 401 signs a device out.
 //!
 //! The session token lives in the keychain, never in settings or diagnostics. The cached
@@ -18,6 +19,7 @@ use serde_json::{json, Value};
 
 use crate::controller::Access;
 use crate::error::{AppError, AppResult};
+use crate::mystyle::{StyleProfile, StyleStats};
 use crate::settings::SecretCache;
 use crate::store::Store;
 
@@ -65,6 +67,17 @@ pub struct SignedInDevice {
     pub last_used_at: u32,
     /// This device.
     pub current: bool,
+}
+
+/// The writing style the account holds: a few sentences and some plain counts, never messages.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct RemoteStyle {
+    pub guide: String,
+    #[serde(default)]
+    pub stats: StyleStats,
+    pub studied_at: i64,
+    /// Unix seconds, on the server's clock.
+    pub updated_at: i64,
 }
 
 /// What this install tells the server about itself.
@@ -351,6 +364,23 @@ impl AccountState {
         self.forget(None);
     }
 
+    /// The writing style saved with the account, if any (see `mystyle`).
+    pub async fn style_get(&self) -> AccountResult<Option<RemoteStyle>> {
+        let value = self.signed(Method::GET, "/v1/me/style", None).await?;
+        Ok(serde_json::from_value(value["style"].clone()).ok())
+    }
+
+    /// Saves the style guide and its numbers with the account. Returns what the server now holds.
+    pub async fn style_put(&self, guide: &str, profile: &StyleProfile) -> AccountResult<RemoteStyle> {
+        let body = json!({ "guide": guide, "stats": profile.stats, "studied_at": profile.studied_at });
+        let value = self.signed(Method::PUT, "/v1/me/style", Some(body)).await?;
+        serde_json::from_value(value["style"].clone()).map_err(|_| AccountError::Unreachable)
+    }
+
+    pub async fn style_delete(&self) -> AccountResult<()> {
+        self.signed(Method::DELETE, "/v1/me/style", None).await.map(drop)
+    }
+
     /// Deletes the account on the server. Signs out only once the server has done it.
     pub async fn delete(&self) -> AccountResult<()> {
         self.signed(Method::DELETE, "/v1/me", None).await?;
@@ -493,6 +523,59 @@ mod tests {
         let again = load(f.store.clone(), f.secrets.clone(), &f.server.url);
         assert!(again.signed_in());
         assert_eq!(again.device_id, f.state.device_id);
+    }
+
+    fn remote_style(guide: &str, updated_at: i64) -> Value {
+        json!({ "style": { "guide": guide, "stats": { "messages": 80 }, "studied_at": 5_000, "updated_at": updated_at } })
+    }
+
+    #[tokio::test]
+    async fn a_writing_style_goes_up_comes_down_and_is_forgotten_everywhere() {
+        use crate::mystyle;
+        use crate::settings::SettingsStore;
+        let f = signed_in().await;
+        let settings = SettingsStore::load(f.store.clone());
+
+        // Written here: sent once, and not again until it changes.
+        mystyle::edit_guide(&f.store, &settings, "Writes short, relaxed messages.").unwrap();
+        f.server.answer(200, json!({ "style": null }));
+        f.server.answer(200, remote_style("Writes short, relaxed messages.", 50));
+        assert!(!mystyle::sync(&f.store, &settings, &f.state).await.unwrap());
+        let put = f.server.requests.lock().last().unwrap().clone();
+        assert!(put.starts_with("PUT /v1/me/style") && put.contains("Writes short, relaxed messages."), "{put}");
+        f.server.answer(200, remote_style("Writes short, relaxed messages.", 50));
+        assert!(!mystyle::sync(&f.store, &settings, &f.state).await.unwrap(), "nothing new on either side");
+        assert!(!f.server.requests.lock().last().unwrap().starts_with("PUT"));
+
+        // Another device wrote a newer one: it comes down.
+        f.server.answer(200, remote_style("Writes in full sentences.", 90));
+        assert!(mystyle::sync(&f.store, &settings, &f.state).await.unwrap());
+        assert_eq!(mystyle::guide(&settings.get()).as_deref(), Some("Writes in full sentences."));
+        assert_eq!(mystyle::profile(&f.store).unwrap().unwrap().stats.messages, 80);
+
+        // Forgotten here: the account's copy is deleted before anything is read back.
+        mystyle::forget(&f.store, &settings).unwrap();
+        f.server.answer(200, json!({ "style": null }));
+        f.server.answer(200, json!({ "style": null }));
+        mystyle::sync(&f.store, &settings, &f.state).await.unwrap();
+        let sent = f.server.requests.lock().clone();
+        assert!(sent[sent.len() - 2].starts_with("DELETE /v1/me/style"), "{sent:?}");
+        assert_eq!(mystyle::guide(&settings.get()), None);
+
+        // Cleared by hand here (the guide edited to nothing): it is removed from the account too.
+        mystyle::edit_guide(&f.store, &settings, "Writes in full sentences.").unwrap();
+        mystyle::edit_guide(&f.store, &settings, "").unwrap();
+        f.server.answer(200, remote_style("Writes in full sentences.", 120));
+        f.server.answer(200, json!({ "style": null }));
+        assert!(!mystyle::sync(&f.store, &settings, &f.state).await.unwrap());
+        assert!(f.server.requests.lock().last().unwrap().starts_with("DELETE /v1/me/style"));
+
+        // Forgotten on another device: this one lets go of its guide too.
+        f.server.answer(200, remote_style("Writes in full sentences.", 120));
+        assert!(mystyle::sync(&f.store, &settings, &f.state).await.unwrap());
+        f.server.answer(200, json!({ "style": null }));
+        assert!(mystyle::sync(&f.store, &settings, &f.state).await.unwrap());
+        assert_eq!(mystyle::guide(&settings.get()), None);
     }
 
     #[tokio::test]

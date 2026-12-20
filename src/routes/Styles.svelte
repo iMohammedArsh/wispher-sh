@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { api, errorText, type AppRule, type StyleId, type StyleInfo, type StyleOverride } from "../lib/ipc";
+  import { api, errorText, type AppRule, type StyleId, type StyleInfo, type StyleOverride, type StyleView } from "../lib/ipc";
   import { app } from "../lib/state.svelte";
   import Icon from "../components/Icon.svelte";
   import HeardWritten from "../components/HeardWritten.svelte";
+  import ConfirmButton from "../components/ConfirmButton.svelte";
 
   const MAX_PROMPT = 1500;
 
@@ -14,6 +15,38 @@
   let selected = $state<StyleId | "rules">("messaging");
   let trial = $state<{ style: StyleId; text: string; polished: boolean } | { style: StyleId; error: string } | null>(null);
   let trying = $state(false);
+  /** How far Hams has got with learning how the person writes. */
+  let mine = $state<StyleView | null>(null);
+  let studying = $state(false);
+  let mineError = $state("");
+
+  async function studyMine(consent: boolean) {
+    studying = true;
+    mineError = "";
+    try {
+      if (consent && s && !s.style_study) await app.save({ style_study: true });
+      await api.studyStyle();
+    } catch (error) {
+      mineError = errorText(error);
+    } finally {
+      studying = false;
+    }
+  }
+
+  async function forgetMine() {
+    mineError = "";
+    try {
+      await api.forgetStyle();
+      drafts = { ...drafts, mine: undefined };
+    } catch (error) {
+      mineError = errorText(error);
+    }
+  }
+
+  $effect(() => {
+    void app.dataVersion;
+    api.myStyle().then((v) => (mine = v)).catch(() => {});
+  });
 
   $effect(() => {
     api.styles().then((s) => (styles = s)).catch(() => {});
@@ -35,6 +68,7 @@
     shift_log: "Your app rules, or Rewrite as",
     inspection: "Your app rules, or Rewrite as",
     incident: "Your app rules, or Rewrite as",
+    mine: "Your app rules, or Rewrite as",
   };
 
   // A typical rambling sentence for each style, to try the style on.
@@ -47,6 +81,7 @@
     shift_log: "night shift uh feeder three tripped at two ten on earth fault we closed it again at two forty permit twelve is still open for the day shift",
     inspection: "inspected transformer two at the north substation oil level is low and um there is a small leak at the drain valve needs repair this week",
     incident: "at six fifteen this morning breaker four opened and the east feeder lost supply we found a damaged cable joint and power was restored at eight",
+    mine: "hey um can we push the call to thursday i'm stuck in traffic and i don't think i'll make it",
   };
 
   const isReport = (id: StyleId) => id === "shift_log" || id === "inspection" || id === "incident";
@@ -153,7 +188,7 @@
       {#each styles as style (style.id)}
         <li>
           <button class:active={selected === style.id} aria-current={selected === style.id} onclick={() => { selected = style.id; trial = null; }}>
-            <span class="name">{style.label}{#if isEdited(style)}<span class="edited">Edited</span>{/if}</span>
+            <span class="name">{style.label}{#if style.id === "mine" && mine?.guide}<span class="edited">Learned</span>{:else if style.id !== "mine" && isEdited(style)}<span class="edited">Edited</span>{/if}</span>
             <span class="apps">{[...rulesFor(style.id).map((r) => r.app), examples[style.id]].join(", ")}</span>
           </button>
         </li>
@@ -171,25 +206,71 @@
       <section class="panel detail" aria-labelledby="style-title">
         <div class="spread">
           <h2 id="style-title">{style.label}</h2>
-          {#if isEdited(style)}
+          {#if style.id === "mine"}
+            <span class="small muted">{mine?.guide ? "Learned from you" : "Not learned yet"}</span>
+          {:else if isEdited(style)}
             <button class="ghost small" onclick={() => reset(style)}>Reset to default</button>
           {:else}
             <span class="small muted">Built-in</span>
           {/if}
         </div>
-        {#if isReport(style.id)}
+        {#if style.id === "mine"}
+          <p class="muted small used">Writes the way you do: your length, your punctuation, your emoji. Pin an app to it under App rules, or pick Rewrite as in History.</p>
+          {#if mine}
+            <div class="learn">
+              <label class="switch-row">
+                <span class="text">
+                  <strong>Learn how I write</strong>
+                  <span>Keeps your dictations on this computer for 30 days to learn from. Dictations into private fields, code and reports are left out.</span>
+                </span>
+                <input class="switch" type="checkbox" role="switch" checked={s?.learn_style ?? true} onchange={(e) => app.save({ learn_style: e.currentTarget.checked })} />
+              </label>
+              {#if mine.guide}
+                <div class="spread">
+                  <span class="small muted">
+                    {#if mine.can_study}Hams can study again now.
+                    {:else if !mine.agreed}Say yes to let Hams study again.
+                    {:else if !mine.ai_ready}Set up AI to study again.
+                    {:else}Studies again after a week, once about 20 new messages come ({mine.new_messages} so far).{/if}
+                  </span>
+                  <button class="small" onclick={() => studyMine(false)} disabled={!mine.can_study || studying}>{#if studying}<span class="spinner"></span>Studying…{:else}Study again{/if}</button>
+                </div>
+              {:else if !mine.readiness.ready}
+                <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={mine.readiness.percent} aria-label="Learning how you write"><i style="width: {Math.max(2, mine.readiness.percent)}%"></i></div>
+                <p class="muted small">
+                  {mine.readiness.samples} messages, {mine.readiness.words} words so far{#if mine.readiness.days_left > 0}. About {mine.readiness.days_left} more {mine.readiness.days_left === 1 ? "day" : "days"}{/if}.
+                  Hams needs about a week, 60 messages and 1,500 words. On the Mac it learns from what you dictate; your phone's keyboard adds what you type there.
+                </p>
+              {:else}
+                <p class="small">Your style is ready. To write it, Hams shows about 40 of your recent messages to your AI provider, once. Email addresses, links and long numbers are hidden first. Only a short description is kept, and it is saved to your account so your other devices can write like you too. Your messages stay on this computer.</p>
+                {#if mine.ai_ready}
+                  <div><button class="primary" onclick={() => studyMine(true)} disabled={studying}>{#if studying}<span class="spinner"></span>Studying…{:else}Make my style{/if}</button></div>
+                {:else}
+                  <div><button onclick={() => app.openSettings("ai")}>Set up AI first</button></div>
+                {/if}
+              {/if}
+              {#if mineError}<p class="danger-text small">{mineError}</p>{/if}
+              {#if mine.readiness.samples > 0 || mine.guide}
+                <div class="spread forget">
+                  <span class="small muted">Hams keeps {mine.readiness.samples} messages on this computer. Forgetting removes them, your style and the copy saved to your account.</span>
+                  <ConfirmButton small ghost onconfirm={forgetMine} confirm="Click again to forget">Forget my style</ConfirmButton>
+                </div>
+              {/if}
+            </div>
+          {/if}
+        {:else if isReport(style.id)}
           <p class="muted small used">Writes a report with headings. Pin an app to it under App rules, or pick Rewrite as in History. It needs AI polish; with a local model (Ollama) it works offline.</p>
         {:else}
           <p class="muted small used">Used in {examples[style.id]}{#if rulesFor(style.id).length}, and by your rules for {rulesFor(style.id).map((r) => r.app).join(", ")}{/if}.</p>
         {/if}
 
         <label class="field">
-          <span>Instructions for the AI</span>
+          <span>{style.id === "mine" ? "What Hams learned about how you write (you can change it)" : "Instructions for the AI"}</span>
           <textarea
             rows={Math.min(7, Math.max(3, Math.ceil(promptOf(style).length / 56)))}
             maxlength={MAX_PROMPT}
             value={promptOf(style)}
-            placeholder={style.prompt}
+            placeholder={style.id === "mine" ? "Nothing learned yet" : style.prompt}
             aria-label="{style.label} style instructions"
             oninput={(e) => (drafts[style.id] = e.currentTarget.value)}
             onblur={() => commitPrompt(style)}
@@ -279,6 +360,10 @@
   .rules-item { border-top: 1px solid var(--rule); margin-top: 4px; padding-top: 4px; }
   .detail { display: flex; flex-direction: column; gap: 16px; }
   .used { margin-top: -10px; }
+  .learn { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--raised); }
+  .progress { height: 8px; border-radius: 999px; background: var(--active); overflow: hidden; }
+  .progress i { display: block; height: 100%; background: var(--text); border-radius: 999px; }
+  .forget { gap: 12px; }
   textarea { font-size: 13px; }
   .try { display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--rule); padding-top: 16px; }
   .rule { display: flex; align-items: center; gap: 8px; }

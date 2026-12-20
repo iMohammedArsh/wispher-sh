@@ -17,7 +17,7 @@ mod updater;
 
 // The engine lives in hams-core (shared with the mobile apps); re-exported so
 // desktop code keeps using `crate::controller`, `crate::settings` and so on.
-pub(crate) use hams_core::{notes, account, controller, error, input, llm, paths, rules, settings, store, stt, text};
+pub(crate) use hams_core::{notes, account, controller, error, input, llm, mystyle, paths, rules, settings, store, stt, text};
 
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
@@ -175,6 +175,29 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
+    // The writing style (My style) follows the person between devices: a minute after start, then
+    // every few hours, send what changed here and take what changed elsewhere.
+    {
+        let (store, settings, account) = {
+            let state = app.state::<AppState>();
+            (Arc::clone(&state.store), Arc::clone(&state.settings), Arc::clone(&state.account))
+        };
+        let app = handle.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            loop {
+                match mystyle::sync(&store, &settings, &account).await {
+                    Ok(true) => {
+                        let _ = app.emit("data-changed", ());
+                    }
+                    Ok(false) => {}
+                    Err(error) => tracing::debug!("My style sync: {error}"),
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(6 * 60 * 60)).await;
+            }
+        });
+    }
+
     // Menu-bar / tray menu.
     let show = MenuItem::with_id(app, "show", "Open Hams", true, None::<&str>)?;
     let paste = MenuItem::with_id(app, "paste_last", "Paste Last Dictation", true, None::<&str>)?;
@@ -306,6 +329,10 @@ pub fn run() {
             commands::open_permission_settings,
             commands::rules_version,
             commands::styles,
+            commands::my_style,
+            commands::study_style,
+            commands::edit_style_guide,
+            commands::forget_style,
             commands::recent_apps,
             commands::default_ai_model,
             commands::test_ai,

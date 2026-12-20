@@ -169,6 +169,12 @@ pub struct Settings {
     /// Apps pinned to a style, checked before automatic detection.
     pub app_rules: Vec<AppRule>,
     pub learn_from_edits: bool,
+    /// Keep finished messages on this device so Hams can learn how the person writes (see
+    /// `mystyle`). On by default; nothing leaves the device because of it.
+    pub learn_style: bool,
+    /// The person agreed that Hams may show a handful of their messages to their AI, once in a
+    /// while, to write their style guide. Off until they say yes.
+    pub style_study: bool,
     /// Opt-in: re-read the field Hams pasted into and learn from corrections made there.
     pub learn_from_fields: bool,
     /// How long dictations stay in History: `None` keeps them, `Some(0)` saves none, `Some(n)`
@@ -206,6 +212,8 @@ impl Default for Settings {
             style_overrides: BTreeMap::new(),
             app_rules: Vec::new(),
             learn_from_edits: true,
+            learn_style: true,
+            style_study: false,
             learn_from_fields: false,
             keep_history_days: None,
             ai: AiSettings::default(),
@@ -361,6 +369,10 @@ impl SettingsStore {
     pub fn save(&self, settings: Settings) -> AppResult<()> {
         settings.validate()?;
         self.store.set_json(SETTINGS_KEY, &settings)?;
+        // A changed My style guide is waiting to be sent to the account (see `mystyle::sync`).
+        if crate::mystyle::guide(&self.current.read()) != crate::mystyle::guide(&settings) {
+            self.store.set_json(crate::mystyle::DIRTY_KEY, &true)?;
+        }
         *self.current.write() = settings;
         self.apply_retention();
         Ok(())

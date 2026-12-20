@@ -143,7 +143,7 @@ fun OnboardingScreen(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, o
                 Step.Keyboard -> Page(
                     visual = { Orb(OrbMood.Idle, 0f, diameter = 200.dp) },
                     title = "Turn on the Hams keyboard",
-                    body = "Android asks you to confirm, because any keyboard can see what you type. Hams only reads a few letters around your cursor, to space words properly.",
+                    body = "Android asks you to confirm, because any keyboard can see what you type. Hams reads a few letters around your cursor, to space words properly. To learn how you write, it also keeps the messages you send, on this phone only. You can turn that off under You, My style.",
                 ) {
                     val context = LocalContext.current
                     HowTo(

@@ -4,7 +4,10 @@ The account server at `api.wusla.co`: sign-in and the account record, nothing el
 
 **Rule: nothing a user says or types ever reaches this Worker.** It holds email, name, plan,
 signed-in devices (platform, device name, app version, times) and the product-news choice.
-No audio, dictations, history, words, snippets or settings.
+No audio, dictations, history, words, snippets or settings. The one thing that comes from what
+a person writes is their **writing-style guide** (`style.ts`): a few sentences such as "writes
+short, relaxed messages", plus plain counts, written on a device after they said yes and kept so
+the style follows them to their other devices. The messages themselves stay on the device.
 
 ## Run it
 
@@ -27,6 +30,7 @@ npm test && npm run check
 | `GET` / `PATCH {name}` / `DELETE /v1/me` | read, rename, delete the account |
 | `GET /v1/session` | → `{user_id, plan, created_at}`; the speech Worker asks this. Reads only, refuses browser sessions |
 | `PUT /v1/me/email-prefs {news}` | product news on or off |
+| `GET` / `PUT {guide, stats, studied_at}` / `DELETE /v1/me/style` | the writing-style guide (≤ 1,000 characters of plain text, ≤ 2,000 of counts); apps only, not browser sessions; 60 calls an hour. Goes with the account when it is deleted |
 | `DELETE /v1/sessions/:id` | signs out another device |
 | `GET /v1/rules?schema=1` | the newest signed writing rules (no sign-in; `ETag`, 304). Publish with `scripts/publish-rules.sh` |
 | `GET` / `POST /unsubscribe?t=` | signed link from news emails |

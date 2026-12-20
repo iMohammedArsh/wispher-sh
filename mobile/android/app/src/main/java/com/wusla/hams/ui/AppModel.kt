@@ -14,6 +14,7 @@ import com.wusla.hams.core.Hams
 import com.wusla.hams.core.HistoryItem
 import com.wusla.hams.core.Lang
 import com.wusla.hams.core.Mic
+import com.wusla.hams.core.MyStyle
 import com.wusla.hams.core.ModelStatus
 import com.wusla.hams.core.Parse
 import com.wusla.hams.core.SettingsDoc
@@ -75,6 +76,9 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
         private set
     var stats by mutableStateOf<Stats?>(null)
         private set
+    /** How far Hams has got with learning how the person writes. */
+    var myStyle by mutableStateOf<MyStyle?>(null)
+        private set
     /** Version of the writing rules in force; the engine fetches newer ones by itself. */
     var rulesVersion by mutableStateOf(0L)
         private set
@@ -109,8 +113,10 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
             io { Parse.snippets(snippetsJson()) }.onSuccess { snippets = it }
             io { Parse.models(modelsJson()) }.onSuccess { models = it }
             io { Parse.stats(statsJson()) }.onSuccess { stats = it }
+            io { MyStyle.parse(myStyleJson()) }.onSuccess { myStyle = it }
             io { rulesVersion().toLong() }.onSuccess { rulesVersion = it }
-            if (styles.isEmpty()) io { Parse.styles(stylesJson()) }.onSuccess { styles = it }
+            // Read each time: "My style" joins the list once Hams has learned one.
+            io { Parse.styles(stylesJson()) }.onSuccess { styles = it }
             if (languages.isEmpty()) io { Parse.languages(languagesJson()) }.onSuccess { languages = it }
             refreshSetup()
         }

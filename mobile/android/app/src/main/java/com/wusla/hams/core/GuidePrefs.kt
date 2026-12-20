@@ -11,6 +11,7 @@ object GuidePrefs {
     private const val FILE = "hams_setup"
     private const val HANDS_FREE = "guide_hands_free"
     private const val HIDDEN = "guide_hidden"
+    private const val STYLE_OFFER_HIDDEN = "style_offer_hidden"
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
@@ -25,5 +26,12 @@ object GuidePrefs {
 
     fun setHidden(context: Context, hidden: Boolean) {
         prefs(context).edit().putBoolean(HIDDEN, hidden).apply()
+    }
+
+    /** The person closed the "Your style is ready" card on Home. */
+    fun styleOfferHidden(context: Context): Boolean = prefs(context).getBoolean(STYLE_OFFER_HIDDEN, false)
+
+    fun hideStyleOffer(context: Context) {
+        prefs(context).edit().putBoolean(STYLE_OFFER_HIDDEN, true).apply()
     }
 }

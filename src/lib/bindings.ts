@@ -248,6 +248,18 @@ export type Project = {
 	notes: number,
 };
 
+/**  How far along the learning is. */
+export type Readiness = {
+	ready: boolean,
+	days_left: number,
+	samples: number,
+	words: number,
+	need_samples: number,
+	need_words: number,
+	/**  0 to 100, for a progress bar. */
+	percent: number,
+};
+
 export type RestyleResult = {
 	text: string,
 	polished: boolean,
@@ -320,6 +332,16 @@ export type Settings_Deserialize = {
 	/**  Apps pinned to a style, checked before automatic detection. */
 	app_rules?: AppRule[],
 	learn_from_edits?: boolean,
+	/**
+	 *  Keep finished messages on this device so Hams can learn how the person writes (see
+	 *  `mystyle`). On by default; nothing leaves the device because of it.
+	 */
+	learn_style?: boolean,
+	/**
+	 *  The person agreed that Hams may show a handful of their messages to their AI, once in a
+	 *  while, to write their style guide. Off until they say yes.
+	 */
+	style_study?: boolean,
 	/**  Opt-in: re-read the field Hams pasted into and learn from corrections made there. */
 	learn_from_fields?: boolean,
 	/**
@@ -380,6 +402,16 @@ export type Settings_Serialize = {
 	/**  Apps pinned to a style, checked before automatic detection. */
 	app_rules: AppRule[],
 	learn_from_edits: boolean,
+	/**
+	 *  Keep finished messages on this device so Hams can learn how the person writes (see
+	 *  `mystyle`). On by default; nothing leaves the device because of it.
+	 */
+	learn_style: boolean,
+	/**
+	 *  The person agreed that Hams may show a handful of their messages to their AI, once in a
+	 *  while, to write their style guide. Off until they say yes.
+	 */
+	style_study: boolean,
 	/**  Opt-in: re-read the field Hams pasted into and learn from corrections made there. */
 	learn_from_fields: boolean,
 	/**
@@ -539,7 +571,9 @@ export type Status_Serialize = {
 	can_retry: boolean,
 };
 
-export type Style = "default" | "messaging" | "email" | "code" | "docs" | "shift_log" | "inspection" | "incident";
+export type Style = "default" | "messaging" | "email" | "code" | "docs" | "shift_log" | "inspection" | "incident" | 
+/**  Written the way this person writes: the prompt is the guide Hams learned (see `mystyle`). */
+"mine";
 
 export type StyleInfo = {
 	id: Style,
@@ -561,6 +595,109 @@ export type StyleOverride_Deserialize = {
 export type StyleOverride_Serialize = {
 	prompt: string | null,
 	polish: boolean | null,
+};
+
+/**  What was learned without an AI: how the person's messages look. */
+export type StyleStats = StyleStats_Serialize | StyleStats_Deserialize;
+
+/**  What was learned without an AI: how the person's messages look. */
+export type StyleStats_Deserialize = {
+	messages?: number,
+	words?: number,
+	/**  Words in a message, and in a sentence, on average. */
+	avg_words?: number,
+	avg_sentence_words?: number,
+	/**
+	 *  Share of messages (0 to 100) that start with a capital letter, end with a full stop,
+	 *  have a "!" or a "?", have an emoji, or use a contraction like "don't".
+	 */
+	capital_start_pct?: number,
+	final_period_pct?: number,
+	exclaim_pct?: number,
+	question_pct?: number,
+	emoji_pct?: number,
+	contraction_pct?: number,
+	/**  Share of the letters that are not Latin: a second language written in its own script. */
+	other_script_pct?: number,
+	/**  Share of the messages that were spoken. */
+	spoken_pct?: number,
+	top_emoji?: string[],
+	/**  Words the person often starts a message with. */
+	top_openers?: string[],
+};
+
+/**  What was learned without an AI: how the person's messages look. */
+export type StyleStats_Serialize = {
+	messages: number,
+	words: number,
+	/**  Words in a message, and in a sentence, on average. */
+	avg_words: number,
+	avg_sentence_words: number,
+	/**
+	 *  Share of messages (0 to 100) that start with a capital letter, end with a full stop,
+	 *  have a "!" or a "?", have an emoji, or use a contraction like "don't".
+	 */
+	capital_start_pct: number,
+	final_period_pct: number,
+	exclaim_pct: number,
+	question_pct: number,
+	emoji_pct: number,
+	contraction_pct: number,
+	/**  Share of the letters that are not Latin: a second language written in its own script. */
+	other_script_pct: number,
+	/**  Share of the messages that were spoken. */
+	spoken_pct: number,
+	top_emoji: string[],
+	/**  Words the person often starts a message with. */
+	top_openers: string[],
+};
+
+/**
+ *  What the My style screens need: how far the learning is, the guide and the numbers, and
+ *  what to offer. The same on the phone and the computer.
+ */
+export type StyleView = StyleView_Serialize | StyleView_Deserialize;
+
+/**
+ *  What the My style screens need: how far the learning is, the guide and the numbers, and
+ *  what to offer. The same on the phone and the computer.
+ */
+export type StyleView_Deserialize = {
+	/**  Messages are being kept on this device. */
+	learning: boolean,
+	/**  The person said Hams may show a handful of them to their AI. */
+	agreed: boolean,
+	ai_ready: boolean,
+	/**  Ask now: there is enough, nothing was learned and they haven't answered. */
+	offer: boolean,
+	/**  Studying can run now (agreed, AI on, and enough, or a week with new messages). */
+	can_study: boolean,
+	guide?: string | null,
+	stats: StyleStats_Deserialize,
+	studied_at?: number | null,
+	new_messages: number,
+	readiness: Readiness,
+};
+
+/**
+ *  What the My style screens need: how far the learning is, the guide and the numbers, and
+ *  what to offer. The same on the phone and the computer.
+ */
+export type StyleView_Serialize = {
+	/**  Messages are being kept on this device. */
+	learning: boolean,
+	/**  The person said Hams may show a handful of them to their AI. */
+	agreed: boolean,
+	ai_ready: boolean,
+	/**  Ask now: there is enough, nothing was learned and they haven't answered. */
+	offer: boolean,
+	/**  Studying can run now (agreed, AI on, and enough, or a week with new messages). */
+	can_study: boolean,
+	guide: string | null,
+	stats: StyleStats_Serialize,
+	studied_at: number | null,
+	new_messages: number,
+	readiness: Readiness,
 };
 
 export type Suggestion = {

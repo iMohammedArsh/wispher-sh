@@ -31,6 +31,15 @@ pub enum Task {
         /// Ask which project this belongs to, naming the ones that exist.
         projects: Option<Vec<String>>,
     },
+    /// My style: describe how one person writes, from a handful of their own messages.
+    Study {
+        /// Masked messages (see `mystyle::pick_for_study`).
+        messages: Vec<String>,
+        /// The guide written last time, to be kept and improved.
+        previous: Option<String>,
+        /// The plain numbers from `StyleStats::describe`.
+        stats: String,
+    },
 }
 
 /// What the transcript handed to a summary is.
@@ -49,7 +58,7 @@ impl Task {
     fn min_timeout(&self) -> Duration {
         match self {
             // A report is minutes of speech, often written by a model on this computer.
-            Task::Summarize { .. } | Task::Report { .. } => Duration::from_secs(60),
+            Task::Summarize { .. } | Task::Report { .. } | Task::Study { .. } => Duration::from_secs(60),
             _ => Duration::ZERO,
         }
     }

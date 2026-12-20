@@ -19,10 +19,12 @@ pub enum Style {
     ShiftLog,
     Inspection,
     Incident,
+    /// Written the way this person writes: the prompt is the guide Hams learned (see `mystyle`).
+    Mine,
 }
 
 impl Style {
-    pub const ALL: [Style; 8] = [
+    pub const ALL: [Style; 9] = [
         Style::Default,
         Style::Messaging,
         Style::Email,
@@ -31,6 +33,7 @@ impl Style {
         Style::ShiftLog,
         Style::Inspection,
         Style::Incident,
+        Style::Mine,
     ];
 
     pub fn id(self) -> &'static str {
@@ -43,6 +46,7 @@ impl Style {
             Style::ShiftLog => "shift_log",
             Style::Inspection => "inspection",
             Style::Incident => "incident",
+            Style::Mine => "mine",
         }
     }
 
@@ -60,6 +64,7 @@ impl Style {
             Style::ShiftLog => "Shift log",
             Style::Inspection => "Inspection report",
             Style::Incident => "Incident report",
+            Style::Mine => "My style",
         }
     }
 
@@ -98,6 +103,8 @@ impl Style {
             Style::ShiftLog => &prompts.shift_log,
             Style::Inspection => &prompts.inspection,
             Style::Incident => &prompts.incident,
+            // The guide the person's own writing produced, set as this style's prompt.
+            Style::Mine => return String::new(),
         }
         .clone()
     }
@@ -251,6 +258,17 @@ mod tests {
             assert_eq!(Style::from_id(style.id()), Some(style));
         }
         assert_eq!(detect("com.microsoft.Word", "Microsoft Word"), Style::Docs);
+    }
+
+    #[test]
+    fn my_style_is_never_detected_and_uses_the_guide_as_its_prompt() {
+        assert_eq!(Style::from_id("mine"), Some(Style::Mine));
+        assert!(!Style::Mine.is_report() && Style::Mine.polish_by_default());
+        assert_eq!(Style::Mine.default_prompt(), "", "nothing until a guide is written");
+        let mut overrides = BTreeMap::new();
+        overrides.insert(Style::Mine, StyleOverride { prompt: Some("Writes short, lowercase notes.".into()), polish: None });
+        assert_eq!(configure(Style::Mine, &overrides).prompt, "Writes short, lowercase notes.");
+        assert_eq!(Style::ALL.len(), 9);
     }
 
     #[test]

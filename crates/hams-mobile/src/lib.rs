@@ -527,6 +527,8 @@ fn phone_defaults(mut settings: Settings) -> Settings {
 pub enum BoxAction {
     Fix,
     Polite,
+    /// In the writer's own style (their guide from "My style"), with the mistakes fixed.
+    Mine,
 }
 
 impl BoxAction {
@@ -534,6 +536,7 @@ impl BoxAction {
         match self {
             BoxAction::Fix => "Correct the spelling, grammar, capitalisation and punctuation, and write text-message shorthand out in full. Keep the wording, the tone, the language and the script. Change nothing else.",
             BoxAction::Polite => "Rewrite this so it is polite and friendly. Keep the meaning, every name, number, date and time, and the language and script. Keep it about as short.",
+            BoxAction::Mine => "Rewrite this the way its writer would write it, following the style given. Correct spelling, grammar and mistakes and make it clear, a little more polished, but keep their words, voice, tone, language and script. Keep the meaning and every name, number, date and time. Do not make it formal unless the style is formal.",
         }
     }
 }
@@ -790,9 +793,14 @@ impl HamsEngine {
             return Err(failed("That's too long to change at once. Select part of it."));
         }
         let dictionary = self.store.dictionary()?;
+        let style_prompt = match action {
+            BoxAction::Mine => hams_core::mystyle::guide(&settings)
+                .ok_or_else(|| failed("Hams hasn't learned your style yet."))?,
+            _ => String::new(),
+        };
         let request = llm::Request {
             task: Task::Edit { instruction: action.instruction().into(), selection: Some(core.to_string()) },
-            style_prompt: String::new(),
+            style_prompt,
             vocabulary: hams_core::text::vocabulary(&dictionary),
         };
         let reply = self.runtime.block_on(polisher.run(request))?;
@@ -1211,8 +1219,11 @@ impl HamsEngine {
     /// downloaded speech packs. Settings and the account stay.
     pub fn erase_everything(&self) -> Result<()> {
         let outcome = hams_core::data::erase_everything(&self.store, &self.secrets, &hams_core::paths::models_dir());
+        // What was learned from those words goes too, here and (at the next sync) with the account.
+        let forgot = hams_core::mystyle::forget(&self.store, &self.settings);
         self.host.on_data_changed();
-        Ok(outcome?)
+        outcome?;
+        Ok(forgot?)
     }
 
     /// The version of the writing rules in force (emoji names, voice commands, prompts).
@@ -1228,6 +1239,76 @@ impl HamsEngine {
     /// JSON array of app names seen in history (for per-app style rules).
     pub fn recent_apps_json(&self) -> Result<String> {
         json(&self.store.recent_apps(20)?)
+    }
+
+    // ---- my style ------------------------------------------------------------------------------
+
+    /// Keep a message the person finished writing (sent, or submitted) so Hams can learn how
+    /// they write. The keyboard decides what counts and skips password, private and
+    /// non-text boxes; this only keeps it if learning is on. Returns whether it was kept.
+    pub fn add_typed_sample(&self, text: String, app: String) -> bool {
+        if !self.settings.get().learn_style {
+            return false;
+        }
+        match self.store.add_style_sample("typed", &app, &text) {
+            Ok(kept) => kept,
+            Err(error) => {
+                tracing::warn!("Could not keep a message for My style: {error}");
+                false
+            }
+        }
+    }
+
+    /// JSON `StyleView`: how far the learning is, the guide and the numbers, and what to offer.
+    pub fn my_style_json(&self) -> Result<String> {
+        json(&hams_core::mystyle::view(&self.store, &self.settings.get(), self.ai_ready())?)
+    }
+
+    /// Whether Hams has a style guide, so the keyboard can show Mine.
+    pub fn has_style(&self) -> bool {
+        hams_core::mystyle::guide(&self.settings.get()).is_some()
+    }
+
+    /// Blocking (calls the AI). Study the kept messages and write the style guide. The person
+    /// must have agreed first (`style_study`). A handful of messages, with addresses, links and
+    /// long numbers hidden, go to their chosen AI; only the guide is kept, and sent to their account.
+    pub fn study_style(&self) -> Result<()> {
+        if self.account.account().is_none() {
+            return Err(failed(controller::SIGN_IN_FIRST));
+        }
+        let polisher = make_polisher(&self.secrets, &self.settings.get());
+        self.runtime.block_on(hams_core::mystyle::study(&self.store, &self.settings, polisher.as_ref()))?;
+        self.host.on_data_changed();
+        // Send it to the account now; the next sync does it if this can't.
+        if let Err(error) = self.runtime.block_on(hams_core::mystyle::sync(&self.store, &self.settings, &self.account)) {
+            tracing::debug!("My style wasn't sent to the account yet: {error}");
+        }
+        Ok(())
+    }
+
+    /// Blocking (network). Bring this phone and the account to the same style. Returns whether
+    /// this phone's guide changed.
+    pub fn sync_style(&self) -> Result<bool> {
+        let changed = self.runtime.block_on(hams_core::mystyle::sync(&self.store, &self.settings, &self.account))?;
+        if changed {
+            self.host.on_data_changed();
+        }
+        Ok(changed)
+    }
+
+    /// Blocking (disk). The person's own edit of the guide; empty removes it.
+    pub fn edit_style_guide(&self, text: String) -> Result<()> {
+        hams_core::mystyle::edit_guide(&self.store, &self.settings, &text)?;
+        self.host.on_data_changed();
+        Ok(())
+    }
+
+    /// Blocking (disk). Forget how the person writes: the kept messages, the numbers and the
+    /// guide, here and (at the next sync) with the account.
+    pub fn forget_style(&self) -> Result<()> {
+        hams_core::mystyle::forget(&self.store, &self.settings)?;
+        self.host.on_data_changed();
+        Ok(())
     }
 
     // ---- dictionary, suggestions, snippets ----------------------------------------------------
@@ -1281,8 +1362,11 @@ impl HamsEngine {
 
     /// JSON array of `{id, label, prompt, polish}` for the built-in styles.
     pub fn styles_json(&self) -> Result<String> {
+        let guide = hams_core::mystyle::guide(&self.settings.get());
         let styles: Vec<_> = Style::ALL
             .iter()
+            // My style is only a choice once Hams has learned one.
+            .filter(|s| **s != Style::Mine || guide.is_some())
             .map(|s| {
                 serde_json::json!({
                     "id": s, "label": s.label(), "prompt": s.default_prompt(), "polish": s.polish_by_default()
@@ -1426,6 +1510,21 @@ impl HamsEngine {
             account.on_change(move || host.on_account_changed());
         }
         runtime.spawn(Arc::clone(&account).keep_fresh());
+        if !cfg!(test) {
+            let (store, settings, account, host) = (Arc::clone(&store), Arc::clone(&settings), Arc::clone(&account), Arc::clone(&host));
+            runtime.spawn(async move {
+                // Not while the app is starting, then every few hours.
+                tokio::time::sleep(std::time::Duration::from_secs(45)).await;
+                loop {
+                    match hams_core::mystyle::sync(&store, &settings, &account).await {
+                        Ok(true) => host.on_data_changed(),
+                        Ok(false) => {}
+                        Err(error) => tracing::debug!("My style sync: {error}"),
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(6 * 3600)).await;
+                }
+            });
+        }
         // On the phone, on Hams cloud, or on the user's own server (Speech engine).
         let mut routed = Routed::new(stt, Arc::clone(&settings), Arc::clone(&secrets));
         if let Some(url) = device.test_cloud.filter(|url| stt::is_test_address(url)) {

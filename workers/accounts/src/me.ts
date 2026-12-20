@@ -73,6 +73,7 @@ export async function deleteMe(env: Env, request: Request, ctx: ExecutionContext
   await env.DB.batch([
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?1").bind(user.id),
     env.DB.prepare("DELETE FROM email_prefs WHERE user_id = ?1").bind(user.id),
+    env.DB.prepare("DELETE FROM style_profiles WHERE user_id = ?1").bind(user.id),
     env.DB.prepare("DELETE FROM email_codes WHERE email = ?1").bind(user.email),
     env.DB.prepare("DELETE FROM users WHERE id = ?1").bind(user.id),
   ]);

@@ -2,6 +2,7 @@ import type { Env } from "./env.ts";
 import { fail, HttpError, json, now, secured, WEB_ORIGIN } from "./http.ts";
 import { deleteMe, deleteSession, getMe, getSession, patchMe, putEmailPrefs, signOut } from "./me.ts";
 import { getRules } from "./rules.ts";
+import { deleteStyle, getStyle, putStyle } from "./style.ts";
 import { emailStart, emailVerify, google } from "./signin.ts";
 import { unsubscribe } from "./unsubscribe.ts";
 import { IDLE_LIMIT, WEB_SESSION } from "./users.ts";
@@ -19,6 +20,9 @@ const ROUTES: Record<string, Handler> = {
   "PATCH /v1/me": patchMe,
   "DELETE /v1/me": deleteMe,
   "PUT /v1/me/email-prefs": putEmailPrefs,
+  "GET /v1/me/style": getStyle,
+  "PUT /v1/me/style": putStyle,
+  "DELETE /v1/me/style": deleteStyle,
   "GET /unsubscribe": unsubscribe,
   "POST /unsubscribe": unsubscribe,
 };

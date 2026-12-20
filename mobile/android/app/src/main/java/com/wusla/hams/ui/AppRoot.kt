@@ -130,6 +130,7 @@ fun AppRoot(section: String?, onSectionHandled: () -> Unit, requestMic: ((Boolea
             "model" -> { tab = Tab.You; settingsArea = "model" }
             "languages" -> { tab = Tab.You; settingsArea = "languages" }
             "ai" -> { tab = Tab.You; settingsArea = "ai" }
+            "mystyle" -> { tab = Tab.You; settingsArea = "mystyle" }
             "words" -> tab = Tab.Words
             "settings" -> tab = Tab.You
         }

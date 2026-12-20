@@ -80,6 +80,7 @@ fun SettingsScreen(model: AppModel, area: String?, requestMic: ((Boolean) -> Uni
                     "colour" -> ColourArea()
                     "privacy" -> PrivacyArea(model)
                     "insights" -> InsightsArea(model)
+                    "mystyle" -> MyStyleArea(model) { setArea(it) }
                     "backup" -> BackupArea(model)
                     "help" -> HelpArea(model)
                     "setup" -> {

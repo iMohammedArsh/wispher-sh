@@ -35,6 +35,8 @@ const settings: Settings = {
   style_overrides: { messaging: { prompt: null, polish: null } },
   app_rules: [{ app: "Linear", style: "docs" }],
   learn_from_edits: true,
+  learn_style: true,
+  style_study: false,
   learn_from_fields: false,
   keep_history_days: null,
   ai: { provider: "gemini", model: "", base_url: "", smart_skip_words: 4, timeout_ms: 6000 },
@@ -245,7 +247,28 @@ const styles: StyleInfo[] = [
   { id: "shift_log", label: "Shift log", polish: true, prompt: "Power-sector shift log and handover, with set headings." },
   { id: "inspection", label: "Inspection report", polish: true, prompt: "Power-sector inspection report, with set headings." },
   { id: "incident", label: "Incident report", polish: true, prompt: "Power-sector incident and outage report, with set headings." },
+  { id: "mine", label: "My style", polish: true, prompt: "" },
 ];
+
+// My style: main.html?styleready shows it ready to study, ?styled shows a learned style; otherwise it is still learning.
+let mineGuide: string | null = location.search.includes("styled") ? "Writes short, relaxed messages in small letters, with few full stops. Uses contractions and the odd emoji." : null;
+const mineReady = location.search.includes("styleready") || mineGuide !== null;
+function myStyleView() {
+  return {
+    learning: true,
+    agreed: mineGuide !== null,
+    ai_ready: true,
+    offer: mineReady && mineGuide === null,
+    can_study: false,
+    guide: mineGuide,
+    stats: { messages: mineReady ? 84 : 23, words: mineReady ? 1900 : 410, avg_words: 11, avg_sentence_words: 9, capital_start_pct: 12, final_period_pct: 8, exclaim_pct: 18, question_pct: 22, emoji_pct: 14, contraction_pct: 61, other_script_pct: 0, spoken_pct: 100, top_emoji: [], top_openers: ["hey"] },
+    studied_at: mineGuide ? Date.now() - 2 * DAY : null,
+    new_messages: 6,
+    readiness: mineReady
+      ? { ready: true, days_left: 0, samples: 84, words: 1900, need_samples: 0, need_words: 0, percent: 100 }
+      : { ready: false, days_left: 4, samples: 23, words: 410, need_samples: 37, need_words: 1090, percent: 41 },
+  };
+}
 
 let view: SettingsView = { settings, has_api_key: true, platform: "macos", hotkey_error: null, hotkey_mode: "active" };
 
@@ -339,6 +362,10 @@ export function mockCall(command: string, args: Record<string, unknown> = {}): u
     case "diagnostic_report": return "Hams 0.2.0 on macos (aarch64)\nSpeech model: small (downloaded: yes)\nShortcut listener: Active";
     case "retry_hotkeys": return access ? "active" : "listen_only";
     case "styles": return styles;
+    case "my_style": return myStyleView();
+    case "study_style": return new Promise<void>((done) => setTimeout(() => { mineGuide = "Writes short, relaxed messages in small letters, with few full stops. Uses contractions and the odd emoji."; done(); }, 900));
+    case "edit_style_guide": mineGuide = String(args.text).trim() || null; return;
+    case "forget_style": mineGuide = null; return;
     case "recent_apps": return ["Slack", "Mail", "Cursor", "Notion", "Linear", "Messages", "Safari"];
     case "default_ai_model": return "gemini-3.1-flash-lite";
     case "speech_status": return { has_token: false, fallback_note: null };

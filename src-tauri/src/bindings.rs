@@ -13,6 +13,7 @@ use crate::account::Account;
 use crate::accounts::AccountStatus;
 use crate::commands::{ModelProgress, RestyleResult, SettingsView, SpeechProbe, SpeechStatus, StyleInfo};
 use crate::controller::Status;
+use crate::mystyle::StyleView;
 use crate::notes::NoteOptions;
 use crate::platform::Permissions;
 use crate::store::{DictionaryEntry, HistoryItem, Note, Project, Snippet, Stats, Suggestion};
@@ -38,6 +39,7 @@ fn generate() -> String {
         .register::<ModelStatus>()
         .register::<ModelProgress>()
         .register::<StyleInfo>()
+        .register::<StyleView>()
         .register::<Permissions>()
         .register::<RestyleResult>()
         .register::<UpdateInfo>()

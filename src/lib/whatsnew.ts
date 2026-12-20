@@ -10,6 +10,7 @@ export const releases: Release[] = [
     items: [
       "Meeting notes: record a long conversation and keep it as a note with its transcript, grouped in projects. On macOS 14.2 or later it can also capture the other side of a call.",
       "Your words show up in the overlay while you speak, and finished sentences are tidied in place if AI polish is on.",
+      "My style: Hams learns how you write from your dictations, and from what you type on the Android keyboard, then writes the way you do instead of in generic English. It is on by default, kept on your device, and you can turn it off or forget it in Styles. Hams only shows a few of your messages to your AI, with your say-so, to write a short description of your style.",
       "Say “fire emoji” and get 🔥. Over a hundred emoji can be dictated by name.",
       "New installs start with the Right ⌥ key: hold it, talk, let go. Your current shortcut stays as it is, and you can change it in Settings.",
       "If speech can’t be turned into text, Hams stops and says so instead of pasting half of it. Malayalam is never written in the wrong script.",

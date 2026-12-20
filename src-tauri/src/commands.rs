@@ -10,6 +10,7 @@ use crate::controller::{Input, Status};
 use crate::error::{AppError, AppResult};
 use crate::llm::styles::Style;
 use crate::llm::{self, LlmClient, Polisher, Task};
+use crate::mystyle;
 use crate::notes::{self, NoteOptions};
 use crate::settings::{AiProvider, Settings};
 use crate::state::AppState;
@@ -539,8 +540,60 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> AppResult<()> {
 #[tauri::command]
 pub fn erase_everything(app: AppHandle, state: State<AppState>) -> AppResult<()> {
     let outcome = hams_core::data::erase_everything(&state.store, &state.secrets, &hams_core::paths::models_dir());
+    // What was learned from those words goes too, here and (at the next sync) with the account.
+    let forgot = mystyle::forget(&state.store, &state.settings);
     let _ = app.emit("data-changed", ());
-    outcome
+    outcome?;
+    forgot
+}
+
+// ---- my style --------------------------------------------------------------------------------
+
+/// Whether an AI is set up, so Hams can study how the person writes.
+fn ai_ready(state: &AppState) -> bool {
+    let provider = state.settings.get().ai.provider;
+    provider != AiProvider::Off && (!provider.needs_key() || state.secrets.has(provider))
+}
+
+/// How far Hams has got with learning how the person writes.
+#[tauri::command]
+pub fn my_style(state: State<'_, AppState>) -> AppResult<mystyle::StyleView> {
+    mystyle::view(&state.store, &state.settings.get(), ai_ready(&state))
+}
+
+/// Study the kept messages and write the style guide. The person must have said yes first
+/// (`style_study`). A handful of messages, with addresses, links and long numbers hidden, go to
+/// their chosen AI; only the guide is kept, and sent to their account.
+#[tauri::command]
+pub async fn study_style(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+    if state.account.account().is_none() {
+        return Err(AppError::Other(crate::controller::SIGN_IN_FIRST.into()));
+    }
+    let polisher = state.polisher_for(&state.settings.get());
+    mystyle::study(&state.store, &state.settings, polisher.as_ref()).await?;
+    let _ = app.emit("data-changed", ());
+    // Send it to the account now; the next sync does it if this can't.
+    if let Err(error) = mystyle::sync(&state.store, &state.settings, &state.account).await {
+        tracing::debug!("My style wasn't sent to the account yet: {error}");
+    }
+    Ok(())
+}
+
+/// The person's own edit of the guide; empty removes it.
+#[tauri::command]
+pub fn edit_style_guide(app: AppHandle, state: State<'_, AppState>, text: String) -> AppResult<()> {
+    mystyle::edit_guide(&state.store, &state.settings, &text)?;
+    let _ = app.emit("data-changed", ());
+    Ok(())
+}
+
+/// Forget how the person writes: the kept messages, the numbers and the guide, here and (at the
+/// next sync) with the account.
+#[tauri::command]
+pub fn forget_style(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+    mystyle::forget(&state.store, &state.settings)?;
+    let _ = app.emit("data-changed", ());
+    Ok(())
 }
 
 #[tauri::command]

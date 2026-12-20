@@ -1782,15 +1782,30 @@ async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>, retry: Option
     let app = job.target.map(|t| t.name).unwrap_or_default();
     let duration_ms = captured.duration_ms as i64;
     let style_id = style.id();
+    // Dictations Hams wrote in the person's own voice, code, reports and commands say nothing new
+    // about how they write; a copy for a password box or a failed paste isn't theirs to learn from.
+    let learn = settings.learn_style
+        && !into_self
+        && !secure
+        && delivery != "failed"
+        && job.kind == Kind::Dictate
+        && !matches!(style, Style::Mine | Style::Code)
+        && !style.is_report();
     let _ = blocking(move || {
-        store.add_history(&NewHistory {
+        let saved = store.add_history(&NewHistory {
             text: &final_text,
             raw: &raw,
             app: &app,
             style: style_id,
             delivery,
             duration_ms,
-        })
+        });
+        if learn && saved.is_ok() {
+            if let Err(e) = store.add_style_sample("spoken", &app, &final_text) {
+                tracing::warn!("Could not keep a message for My style: {e}");
+            }
+        }
+        saved
     })
     .await
     .map_err(|e| tracing::error!("Could not save history: {e}"));
@@ -2246,6 +2261,27 @@ mod tests {
         settle().await;
         assert_eq!(h.delivered(), vec!["Hello world.".to_string()]);
         assert!(h.store.history("", 10).unwrap().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_dictation_is_kept_for_my_style_only_when_learning_is_on() {
+        for (settings, kept) in [
+            (Settings::default(), 1),
+            (Settings { learn_style: false, ..Settings::default() }, 0),
+            (Settings { keep_history_days: Some(0), ..Settings::default() }, 0),
+        ] {
+            let h = harness("um this is a longer sentence", None);
+            h.settings.save(settings).unwrap();
+            h.press();
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            h.release();
+            settle().await;
+            let samples = h.store.style_samples(10).unwrap();
+            assert_eq!(samples.len(), kept);
+            if let Some(sample) = samples.first() {
+                assert_eq!((sample.source.as_str(), sample.text.as_str()), ("spoken", "This is a longer sentence"));
+            }
+        }
     }
 
     #[tokio::test(start_paused = true)]

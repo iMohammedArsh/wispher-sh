@@ -857,6 +857,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_account_sign_out_device(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_add_typed_sample(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_ai_ready(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_backup_json(
@@ -877,11 +879,17 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_download_model(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_edit_style_guide(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_erase_everything(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_export_data(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_forget_style(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_google_client_id(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_has_style(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_history_clear(
     ): Int
@@ -912,6 +920,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hams_mobile_checksum_method_hamsengine_model_ready(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_models_json(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_my_style_json(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_press(
     ): Int
@@ -969,6 +979,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_stop(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_study_style(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_style_try(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_styles_json(
@@ -976,6 +988,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hams_mobile_checksum_method_hamsengine_suggestion_resolve(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_suggestions_json(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_sync_style(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_test_ai(
     ): Int
@@ -1084,6 +1098,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_account_sign_out_device(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_add_typed_sample(`ptr`: Long,`text`: RustBuffer.ByValue,`app`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_ai_ready(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_backup_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1104,12 +1120,18 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_download_model(`ptr`: Long,`id`: RustBuffer.ByValue,`listener`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_edit_style_guide(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_erase_everything(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_export_data(`ptr`: Long,`json`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_hams_mobile_fn_method_hamsengine_forget_style(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_google_client_id(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_hams_mobile_fn_method_hamsengine_has_style(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_history_clear(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_history_clear_all(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1139,6 +1161,8 @@ internal object UniffiLib {
     external fun uniffi_hams_mobile_fn_method_hamsengine_model_ready(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_models_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hams_mobile_fn_method_hamsengine_my_style_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_press(`ptr`: Long,`pad`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1196,6 +1220,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_stop(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_study_style(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_style_try(`ptr`: Long,`style`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_styles_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1204,6 +1230,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_suggestions_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_hams_mobile_fn_method_hamsengine_sync_style(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_test_ai(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_test_speech_server(`ptr`: Long,`url`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1426,6 +1454,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_account_sign_out_device() and 0xFFFF) != 38479) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_add_typed_sample() and 0xFFFF) != 48055) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_ai_ready() and 0xFFFF) != 6867) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1456,13 +1487,22 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_download_model() and 0xFFFF) != 48724) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_edit_style_guide() and 0xFFFF) != 54001) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_erase_everything() and 0xFFFF) != 32608) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_export_data() and 0xFFFF) != 38243) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_forget_style() and 0xFFFF) != 24190) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_google_client_id() and 0xFFFF) != 18790) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_has_style() and 0xFFFF) != 25510) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_history_clear() and 0xFFFF) != 4673) {
@@ -1508,6 +1548,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_models_json() and 0xFFFF) != 59521) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_my_style_json() and 0xFFFF) != 14010) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_press() and 0xFFFF) != 13682) {
@@ -1594,6 +1637,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_stop() and 0xFFFF) != 15908) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_study_style() and 0xFFFF) != 6961) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_style_try() and 0xFFFF) != 65012) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1604,6 +1650,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_suggestions_json() and 0xFFFF) != 196) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_sync_style() and 0xFFFF) != 23349) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_test_ai() and 0xFFFF) != 47434) {
@@ -2582,6 +2631,13 @@ public interface HamsEngineInterface {
     fun `accountSignOutDevice`(`id`: kotlin.String)
     
     /**
+     * Keep a message the person finished writing (sent, or submitted) so Hams can learn how
+     * they write. The keyboard decides what counts and skips password, private and
+     * non-text boxes; this only keeps it if learning is on. Returns whether it was kept.
+     */
+    fun `addTypedSample`(`text`: kotlin.String, `app`: kotlin.String): kotlin.Boolean
+    
+    /**
      * Whether an AI is set up, so Fix and Polite can work.
      */
     fun `aiReady`(): kotlin.Boolean
@@ -2623,6 +2679,11 @@ public interface HamsEngineInterface {
     fun `downloadModel`(`id`: kotlin.String, `listener`: DownloadListener)
     
     /**
+     * Blocking (disk). The person's own edit of the guide; empty removes it.
+     */
+    fun `editStyleGuide`(`text`: kotlin.String)
+    
+    /**
      * "Delete everything on this phone": history, notes, words, snippets, saved keys and
      * downloaded speech packs. Settings and the account stay.
      */
@@ -2634,9 +2695,20 @@ public interface HamsEngineInterface {
     fun `exportData`(`json`: kotlin.Boolean): kotlin.String
     
     /**
+     * Blocking (disk). Forget how the person writes: the kept messages, the numbers and the
+     * guide, here and (at the next sync) with the account.
+     */
+    fun `forgetStyle`()
+    
+    /**
      * The OAuth client id Android's Google sign-in asks a token for; empty when not set up.
      */
     fun `googleClientId`(): kotlin.String
+    
+    /**
+     * Whether Hams has a style guide, so the keyboard can show Mine.
+     */
+    fun `hasStyle`(): kotlin.Boolean
     
     /**
      * Delete all history except pinned items.
@@ -2706,6 +2778,11 @@ public interface HamsEngineInterface {
      * suits the user's languages.
      */
     fun `modelsJson`(): kotlin.String
+    
+    /**
+     * JSON `StyleView`: how far the learning is, the guide and the numbers, and what to offer.
+     */
+    fun `myStyleJson`(): kotlin.String
     
     /**
      * The mic pad went down. Hold to talk; tap twice quickly for hands-free.
@@ -2865,6 +2942,13 @@ public interface HamsEngineInterface {
     fun `stop`()
     
     /**
+     * Blocking (calls the AI). Study the kept messages and write the style guide. The person
+     * must have agreed first (`style_study`). A handful of messages, with addresses, links and
+     * long numbers hidden, go to their chosen AI; only the guide is kept, and sent to their account.
+     */
+    fun `studyStyle`()
+    
+    /**
      * Blocking (may call the AI). Run spoken text through a style without
      * saving anything. Returns `{"text": …, "polished": bool}`.
      */
@@ -2878,6 +2962,12 @@ public interface HamsEngineInterface {
     fun `suggestionResolve`(`id`: kotlin.Long, `approve`: kotlin.Boolean)
     
     fun `suggestionsJson`(): kotlin.String
+    
+    /**
+     * Blocking (network). Bring this phone and the account to the same style. Returns whether
+     * this phone's guide changed.
+     */
+    fun `syncStyle`(): kotlin.Boolean
     
     /**
      * Blocking (network). Send a sample sentence through the configured provider.
@@ -3205,6 +3295,26 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 
     
     /**
+     * Keep a message the person finished writing (sent, or submitted) so Hams can learn how
+     * they write. The keyboard decides what counts and skips password, private and
+     * non-text boxes; this only keeps it if learning is on. Returns whether it was kept.
+     */override fun `addTypedSample`(`text`: kotlin.String, `app`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_add_typed_sample(
+        it,
+        
+        FfiConverterString.lower(`text`),
+        FfiConverterString.lower(`app`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Whether an AI is set up, so Fix and Polite can work.
      */override fun `aiReady`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
@@ -3365,6 +3475,23 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 
     
     /**
+     * Blocking (disk). The person's own edit of the guide; empty removes it.
+     */
+    @Throws(HamsException::class)override fun `editStyleGuide`(`text`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_edit_style_guide(
+        it,
+        
+        FfiConverterString.lower(`text`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * "Delete everything on this phone": history, notes, words, snippets, saved keys and
      * downloaded speech packs. Settings and the account stay.
      */
@@ -3400,12 +3527,45 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 
     
     /**
+     * Blocking (disk). Forget how the person writes: the kept messages, the numbers and the
+     * guide, here and (at the next sync) with the account.
+     */
+    @Throws(HamsException::class)override fun `forgetStyle`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_forget_style(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
      * The OAuth client id Android's Google sign-in asks a token for; empty when not set up.
      */override fun `googleClientId`(): kotlin.String {
             return FfiConverterString.lift(
     callWithHandle {
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_google_client_id(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Whether Hams has a style guide, so the keyboard can show Mine.
+     */override fun `hasStyle`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_has_style(
         it,
         _status)
 }
@@ -3656,6 +3816,23 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
     callWithHandle {
     uniffiRustCallWithError(HamsException) { _status ->
     UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_models_json(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * JSON `StyleView`: how far the learning is, the guide and the numbers, and what to offer.
+     */
+    @Throws(HamsException::class)override fun `myStyleJson`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_my_style_json(
         it,
         _status)
 }
@@ -4154,6 +4331,24 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 
     
     /**
+     * Blocking (calls the AI). Study the kept messages and write the style guide. The person
+     * must have agreed first (`style_study`). A handful of messages, with addresses, links and
+     * long numbers hidden, go to their chosen AI; only the guide is kept, and sent to their account.
+     */
+    @Throws(HamsException::class)override fun `studyStyle`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_study_style(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
      * Blocking (may call the AI). Run spoken text through a style without
      * saving anything. Returns `{"text": …, "polished": bool}`.
      */
@@ -4210,6 +4405,24 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
     callWithHandle {
     uniffiRustCallWithError(HamsException) { _status ->
     UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_suggestions_json(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Blocking (network). Bring this phone and the account to the same style. Returns whether
+     * this phone's guide changed.
+     */
+    @Throws(HamsException::class)override fun `syncStyle`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_sync_style(
         it,
         _status)
 }
@@ -5808,7 +6021,11 @@ public object FfiConverterTypeFieldInfo: FfiConverterRustBuffer<FieldInfo> {
 enum class BoxAction {
     
     FIX,
-    POLITE;
+    POLITE,
+    /**
+     * In the writer's own style (their guide from "My style"), with the mistakes fixed.
+     */
+    MINE;
 
     
 

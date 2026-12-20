@@ -31,6 +31,7 @@ export type Suggestion = Rust.Suggestion;
 export type ModelStatus = Rust.ModelStatus;
 export type ModelProgress = Rust.ModelProgress;
 export type StyleInfo = Rust.StyleInfo;
+export type StyleView = Rust.StyleView_Serialize;
 export type Permissions = Rust.Permissions;
 export type HotkeyMode = Rust.HotkeyMode;
 export type MicPermission = Rust.MicPermission;
@@ -129,6 +130,13 @@ export const api = {
   reportProblem: () => call<void>("report_problem"),
   openPermissionSettings: (kind: string) => call<void>("open_permission_settings", { kind }),
   styles: () => call<StyleInfo[]>("styles"),
+  /** How far Hams has got with learning how the person writes (My style). */
+  myStyle: () => call<StyleView>("my_style"),
+  /** Studies the kept messages and writes the style guide. They must have agreed first. */
+  studyStyle: () => call<void>("study_style"),
+  editStyleGuide: (text: string) => call<void>("edit_style_guide", { text }),
+  /** Forgets the kept messages, the numbers and the guide, here and with the account. */
+  forgetStyle: () => call<void>("forget_style"),
   recentApps: () => call<string[]>("recent_apps"),
   defaultAiModel: (provider: AiProvider) => call<string>("default_ai_model", { provider }),
   testAi: () => call<string>("test_ai"),

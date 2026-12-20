@@ -34,6 +34,7 @@ import com.wusla.hams.core.Mic
 import com.wusla.hams.core.Pad
 import com.wusla.hams.core.Parse
 import com.wusla.hams.core.Phase
+import com.wusla.hams.core.SettingsDoc
 import com.wusla.hams.core.io
 import com.wusla.hams.ui.MainActivity
 import com.wusla.hams.ui.theme.HamsTheme
@@ -221,6 +222,9 @@ class HamsKeyboardService :
             fieldKey = key
             field = FieldInfo(nextToken++.toULong(), pkg, appLabel(pkg), FieldKinds.kindOf(info.inputType), private)
             forgetWord()
+            main.removeCallbacks(lookAtBox)
+            catcher.forget()
+            refreshLearning()
         }
         Hams.field = this
         _editor.value = _editor.value.copy(
@@ -290,6 +294,14 @@ class HamsKeyboardService :
         )
         if (newSelStart != newSelEnd) auto.reset() else auto.moved(box)
         _typed.value = auto.word
+        if (learnsHere()) {
+            catcher.moved(oldSelStart, newSelStart, newSelEnd)
+            // Look at the box once typing pauses, not on every key.
+            if (newSelStart == newSelEnd && newSelStart > oldSelStart) {
+                main.removeCallbacks(lookAtBox)
+                main.postDelayed(lookAtBox, 1_200L)
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -332,6 +344,8 @@ class HamsKeyboardService :
         val ic = currentInputConnection
         if (token.toULong() != field.token || ic == null) return@onMain false
         forgetWord()
+        // Hams is changing the words itself (Fix, Undo, a correction): the box emptying is not a send.
+        catcher.quiet()
         ic.deleteSurroundingText(count, 0)
     }
 
@@ -367,6 +381,28 @@ class HamsKeyboardService :
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
     /** The "Fix spelling as I type" switch in the app. */
     private val fixing: Boolean get() = prefs.getBoolean(FIX_SPELLING, true)
+    // My style: a finished message is noticed (Send, or the app's own Send emptying the box) and
+    // kept on this phone so Hams can learn how the person writes. Held in memory until then.
+    @Volatile private var learning = false
+    private val catcher = SampleCatcher({ System.currentTimeMillis() }) { text ->
+        val app = field.appName
+        scope.launch(Dispatchers.IO) { Hams.engineOrNull?.addTypedSample(text, app) }
+    }
+    private val lookAtBox = Runnable { if (learnsHere() && !_editor.value.hasSelection) catcher.look(box.before(SampleCatcher.MAX_CHARS + 1)) }
+
+    /** Plain text boxes only: never passwords, private boxes, addresses, numbers, searches or address bars. */
+    private fun learnsHere(): Boolean {
+        val e = _editor.value
+        return learning && !field.private && (field.kind == FieldKind.TEXT || field.kind == FieldKind.SHORT_TEXT) &&
+            e.enter != FieldKinds.Enter.SEARCH && e.enter != FieldKinds.Enter.GO
+    }
+
+    private fun refreshLearning() {
+        scope.launch(Dispatchers.IO) {
+            learning = Hams.engineOrNull?.let { runCatching { SettingsDoc.parse(it.settingsJson()).learnStyle }.getOrDefault(false) } ?: false
+        }
+    }
+
     private val _typed = MutableStateFlow("")
     /** The word under way, for the choices above the keys. Held in memory only. */
     val typed: StateFlow<String> = _typed.asStateFlow()
@@ -479,6 +515,7 @@ class HamsKeyboardService :
         } else {
             auto.finish(box, english && _editor.value.corrects)
             _typed.value = ""
+            if (enter == FieldKinds.Enter.SEND && learnsHere()) catcher.sent(box.before(SampleCatcher.MAX_CHARS + 1))
             ic.performEditorAction(FieldKinds.actionOf(enter))
         }
     }

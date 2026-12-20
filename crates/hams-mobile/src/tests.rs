@@ -518,6 +518,58 @@ fn fix_says_when_no_ai_is_set_up_or_there_is_nothing_to_fix() {
 }
 
 #[test]
+fn mine_needs_a_learned_style_and_forgetting_removes_it() {
+    let host = FakeHost::new(FieldKind::Text);
+    let engine = engine_with_ai(&host, "can you send me the address");
+    *host.text.lock() = "can u send me the adress".into();
+    let styles = |engine: &HamsEngine| engine.styles_json().unwrap();
+
+    assert!(!engine.has_style());
+    assert!(!styles(&engine).contains("\"mine\""), "not offered until there is a guide");
+    let refused = engine.rewrite_box(BoxAction::Mine).unwrap_err().to_string();
+    assert!(refused.contains("learned your style"), "{refused}");
+    assert_eq!(*host.text.lock(), "can u send me the adress");
+
+    engine.edit_style_guide("Writes short, relaxed messages with no capitals.".into()).unwrap();
+    assert!(engine.has_style() && styles(&engine).contains("\"mine\""));
+    assert!(engine.rewrite_box(BoxAction::Mine).unwrap());
+    assert_eq!(*host.text.lock(), "can you send me the address");
+    assert!(engine.undo_rewrite());
+    assert_eq!(*host.text.lock(), "can u send me the adress");
+
+    assert!(engine.edit_style_guide("x".repeat(2_000)).is_err(), "a guide has a length limit");
+    engine.forget_style().unwrap();
+    assert!(!engine.has_style() && !styles(&engine).contains("\"mine\""));
+}
+
+#[test]
+fn typed_messages_are_kept_only_while_learning_is_on_and_shown_as_progress() {
+    let host = FakeHost::new(FieldKind::Text);
+    let engine = engine(&host, "unused");
+    let view = |engine: &HamsEngine| -> serde_json::Value { serde_json::from_str(&engine.my_style_json().unwrap()).unwrap() };
+
+    assert!(!engine.add_typed_sample("ok".into(), "chat".into()), "too short to say anything");
+    assert!(engine.add_typed_sample("see you at the usual place".into(), "chat".into()));
+    let now = view(&engine);
+    assert_eq!(now["learning"], true);
+    assert_eq!(now["agreed"], false, "nothing is shown to an AI until they say yes");
+    assert_eq!(now["offer"], false);
+    assert_eq!(now["readiness"]["samples"], 1);
+    assert_eq!(now["readiness"]["ready"], false);
+    assert!(now["guide"].is_null());
+
+    let mut settings: serde_json::Value = serde_json::from_str(&engine.settings_json().unwrap()).unwrap();
+    settings["settings"]["learn_style"] = false.into();
+    engine.save_settings_json(settings["settings"].to_string()).unwrap();
+    assert!(!engine.add_typed_sample("another message that is long enough".into(), "chat".into()));
+    assert_eq!(view(&engine)["readiness"]["samples"], 1);
+
+    // Erasing everything also removes what was learned.
+    engine.erase_everything().unwrap();
+    assert_eq!(view(&engine)["readiness"]["samples"], 0);
+}
+
+#[test]
 fn the_speech_engine_can_be_a_hosted_server_and_back() {
     let host = FakeHost::new(FieldKind::Text);
     let engine = engine(&host, "from the phone");
