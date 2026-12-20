@@ -294,6 +294,147 @@ impl StyleStats {
     }
 }
 
+impl StyleStats {
+    /// The numbers as sentences for the person, to show beside the guide. Quiet until there are
+    /// enough messages to say anything true.
+    pub fn facts(&self) -> Vec<String> {
+        if self.messages < 5 {
+            return Vec::new();
+        }
+        let mut list = vec![format!("Your messages are about {} words long.", self.avg_words)];
+        if self.capital_start_pct <= 30 {
+            list.push("You mostly start with a small letter.".into());
+        } else if self.capital_start_pct >= 80 {
+            list.push("You start with a capital letter.".into());
+        }
+        if self.final_period_pct <= 20 {
+            list.push("You rarely end with a full stop.".into());
+        }
+        if self.exclaim_pct >= 25 {
+            list.push(format!("You use \"!\" in {}% of messages.", self.exclaim_pct));
+        }
+        if self.emoji_pct >= 10 {
+            let top: Vec<&str> = self.top_emoji.iter().take(3).map(String::as_str).collect();
+            let top = if top.is_empty() { ".".to_string() } else { format!(" ({}).", top.join(" ")) };
+            list.push(format!("You add an emoji to {}% of messages{top}", self.emoji_pct));
+        }
+        if self.contraction_pct >= 50 {
+            list.push("You write \"don't\" and \"I'm\", not the long forms.".into());
+        }
+        if self.other_script_pct >= 5 {
+            list.push("You mix in another language.".into());
+        }
+        if let Some(first) = self.top_openers.first() {
+            list.push(format!("You often start with \"{first}\"."));
+        }
+        list
+    }
+}
+
+// ---- the words they use most -----------------------------------------------------------
+
+/// A word and how many times it was written.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct WordCount {
+    pub word: String,
+    pub count: u32,
+}
+
+/// The words a person uses most, this week and this month, worked out on the device from the
+/// kept messages. It is never sent anywhere: not to the AI, not to the account.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct WordInsights {
+    /// The last 7 days.
+    pub week: Vec<WordCount>,
+    /// Everything kept (at most 30 days).
+    pub month: Vec<WordCount>,
+    /// Words used more than once this week that were not there before: what's on their mind now.
+    pub fresh: Vec<String>,
+}
+
+/// Small words every sentence has. They say nothing about a person, so they are left out.
+const COMMON: &[&str] = &[
+    "the", "and", "for", "are", "but", "not", "you", "all", "any", "can", "had", "her", "was", "one", "our", "out", "has",
+    "him", "his", "how", "its", "may", "new", "now", "old", "see", "two", "way", "who", "did", "get", "got", "let", "put",
+    "say", "she", "too", "use", "that", "with", "have", "this", "will", "your", "from", "they", "know", "want", "been",
+    "good", "much", "some", "time", "very", "when", "come", "here", "just", "like", "over", "also", "back", "only", "than",
+    "them", "then", "were", "what", "would", "there", "their", "about", "which", "could", "other", "these", "those",
+    "where", "being", "should", "because", "into", "more", "most", "such", "even", "again", "still", "does", "doing",
+    "done", "going", "really", "thing", "things", "well", "yes", "okay", "i'm", "i've", "i'll", "i'd", "it's", "that's",
+    "don't", "didn't", "doesn't", "can't", "won't", "isn't", "wasn't", "there's", "what's", "let's", "you're", "you'll",
+    "you've", "we're", "we'll", "we've", "they're", "he's", "she's", "ive", "dont", "didnt", "cant", "its", "thats",
+];
+
+/// Where one word ends. Marks that belong to a letter (Malayalam vowel signs, accents) don't
+/// end it, so only spaces, punctuation and emoji do.
+fn breaks_word(c: char) -> bool {
+    if c == '\'' || c == '\u{2019}' {
+        return false;
+    }
+    c.is_whitespace()
+        || is_emoji(c)
+        || (c.is_ascii() && !c.is_ascii_alphanumeric())
+        || matches!(c, '\u{2000}'..='\u{206F}' | '\u{3000}'..='\u{303F}' | '\u{060C}' | '\u{061B}' | '\u{061F}' | '\u{0964}' | '\u{0965}' | '\u{00A1}' | '\u{00BF}' | '\u{00AB}' | '\u{00BB}')
+}
+
+fn words_in(text: &str) -> Vec<String> {
+    let masked = mask(text).replace("[email]", " ").replace("[link]", " ").replace("[number]", " ");
+    masked
+        .split(breaks_word)
+        .map(|w| w.trim_matches(|c| c == '\'' || c == '\u{2019}').replace('\u{2019}', "'").to_lowercase())
+        .filter(|w| {
+            let latin = w.chars().all(|c| (c as u32) <= 0x24F);
+            let long_enough = w.chars().count() >= if latin { 3 } else { 2 };
+            long_enough && !w.chars().any(|c| c.is_ascii_digit()) && !COMMON.contains(&w.as_str())
+        })
+        .collect()
+}
+
+fn ranked(counts: BTreeMap<String, u32>, max: usize) -> Vec<WordCount> {
+    let mut list: Vec<WordCount> =
+        counts.into_iter().filter(|(_, count)| *count >= 2).map(|(word, count)| WordCount { word, count }).collect();
+    list.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.word.cmp(&b.word)));
+    list.truncate(max);
+    list
+}
+
+pub fn word_insights(samples: &[Sample], now: i64) -> WordInsights {
+    const SHOWN: usize = 8;
+    const FRESH_SHOWN: usize = 5;
+    let week_start = now - 7 * DAY_MS;
+    let (mut week, mut month, mut before): (BTreeMap<String, u32>, BTreeMap<String, u32>, BTreeMap<String, u32>) =
+        Default::default();
+    let mut earlier_messages = 0;
+    for sample in samples {
+        let recent = sample.created_at > week_start;
+        if !recent {
+            earlier_messages += 1;
+        }
+        for word in words_in(&sample.text) {
+            *month.entry(word.clone()).or_default() += 1;
+            if recent {
+                *week.entry(word).or_default() += 1;
+            } else {
+                *before.entry(word).or_default() += 1;
+            }
+        }
+    }
+    // "New this week" only means something once there is a before to compare with.
+    let fresh = if earlier_messages >= 10 {
+        ranked(week.clone(), usize::MAX)
+            .into_iter()
+            .filter(|w| !before.contains_key(&w.word))
+            .take(FRESH_SHOWN)
+            .map(|w| w.word)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    WordInsights { week: ranked(week, SHOWN), month: ranked(month, SHOWN), fresh }
+}
+
 // ---- what the AI is shown --------------------------------------------------------------
 
 /// Hide what identifies a person or somebody they wrote to: email addresses, links and long
@@ -465,7 +606,13 @@ pub struct StyleView {
     /// Studying can run now (agreed, AI on, and enough, or a week with new messages).
     pub can_study: bool,
     pub guide: Option<String>,
+    /// How the kept messages look, counted now (the copy sent to the account is the one from
+    /// the last study).
     pub stats: StyleStats,
+    /// `stats` as sentences.
+    pub facts: Vec<String>,
+    /// The words they use most. Stays on this device.
+    pub words: WordInsights,
     pub studied_at: Option<i64>,
     pub new_messages: u32,
     pub readiness: Readiness,
@@ -477,6 +624,8 @@ pub fn view(store: &Store, settings: &Settings, ai_ready: bool) -> AppResult<Sty
     let profile = profile(store)?;
     let new_messages = store.style_count_since(profile.as_ref().map_or(0, |p| p.studied_at))?;
     let guide = guide(settings);
+    let kept = store.style_samples(MAX_SAMPLES)?;
+    let live = stats(&kept);
     let ready = match &profile {
         None => readiness.ready,
         Some(p) => study_due(Some(p), new_messages, now),
@@ -489,7 +638,9 @@ pub fn view(store: &Store, settings: &Settings, ai_ready: bool) -> AppResult<Sty
         offer: guide.is_none() && !settings.style_study && readiness.ready && ai_ready,
         can_study: settings.style_study && ai_ready && ready,
         guide,
-        stats: profile.as_ref().map(|p| p.stats.clone()).unwrap_or_default(),
+        facts: live.facts(),
+        words: word_insights(&kept, now),
+        stats: live,
         studied_at: profile.as_ref().map(|p| p.studied_at),
         new_messages,
         readiness,
@@ -637,6 +788,61 @@ mod tests {
 
     fn samples(texts: &[&str]) -> Vec<Sample> {
         texts.iter().map(|t| sample(t)).collect()
+    }
+
+    fn at(days_ago: i64, text: &str) -> Sample {
+        Sample { created_at: 100 * DAY_MS - days_ago * DAY_MS, source: "typed".into(), app: "chat".into(), text: text.into() }
+    }
+
+    #[test]
+    fn top_words_skip_small_words_links_and_numbers() {
+        let now = 100 * DAY_MS;
+        let kept = vec![
+            at(1, "the meeting is tomorrow, meeting at 9876543210 http://x.com/meeting"),
+            at(2, "Meeting notes are ready, sending notes now"),
+            at(3, "don't forget the notes"),
+        ];
+        let words = word_insights(&kept, now);
+        let list: Vec<(&str, u32)> = words.week.iter().map(|w| (w.word.as_str(), w.count)).collect();
+        // "meeting" x3 (the link's copy is masked), "notes" x3; "the", "don't" and the number are not words.
+        assert_eq!(list, vec![("meeting", 3), ("notes", 3)]);
+        assert_eq!(words.month, words.week);
+        assert!(words.fresh.is_empty(), "nothing earlier to compare with");
+    }
+
+    #[test]
+    fn week_and_month_are_counted_apart_and_new_words_are_found() {
+        let now = 100 * DAY_MS;
+        let mut kept = Vec::new();
+        for i in 0..12 {
+            kept.push(at(10 + i, "pushing the deploy again, deploy failed"));
+        }
+        kept.push(at(1, "wedding shopping saturday, wedding venue booked"));
+        kept.push(at(2, "deploy done, wedding cake sorted"));
+        let words = word_insights(&kept, now);
+        assert_eq!(words.week[0], WordCount { word: "wedding".into(), count: 3 });
+        assert!(words.week.iter().all(|w| w.word != "failed"), "older words stay out of the week");
+        assert_eq!(words.month[0].word, "deploy");
+        assert_eq!(words.fresh, vec!["wedding"], "deploy was there before, wedding was not");
+    }
+
+    #[test]
+    fn words_in_other_scripts_count_and_one_off_words_do_not() {
+        let now = 100 * DAY_MS;
+        let kept = vec![at(1, "ഇന്ന് ശരി ഇന്ന്"), at(1, "ഇന്ന് ok hello")];
+        let words = word_insights(&kept, now);
+        assert_eq!(words.week.len(), 1);
+        assert_eq!(words.week[0], WordCount { word: "ഇന്ന്".into(), count: 3 });
+    }
+
+    #[test]
+    fn facts_are_quiet_until_there_is_something_to_say() {
+        assert!(StyleStats::default().facts().is_empty());
+        let s = stats(&samples(&["hey are you free today?", "hey ok see you soon", "hey can't talk", "ok cool", "hey lol"]));
+        let facts = s.facts();
+        assert!(facts[0].starts_with("Your messages are about"));
+        assert!(facts.iter().any(|f| f.contains("small letter")));
+        assert!(facts.iter().any(|f| f.contains("\"hey\"")));
     }
 
     #[test]

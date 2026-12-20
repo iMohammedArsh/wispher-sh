@@ -673,7 +673,15 @@ export type StyleView_Deserialize = {
 	/**  Studying can run now (agreed, AI on, and enough, or a week with new messages). */
 	can_study: boolean,
 	guide?: string | null,
+	/**
+	 *  How the kept messages look, counted now (the copy sent to the account is the one from
+	 *  the last study).
+	 */
 	stats: StyleStats_Deserialize,
+	/**  `stats` as sentences. */
+	facts: string[],
+	/**  The words they use most. Stays on this device. */
+	words: WordInsights,
 	studied_at?: number | null,
 	new_messages: number,
 	readiness: Readiness,
@@ -694,7 +702,15 @@ export type StyleView_Serialize = {
 	/**  Studying can run now (agreed, AI on, and enough, or a week with new messages). */
 	can_study: boolean,
 	guide: string | null,
+	/**
+	 *  How the kept messages look, counted now (the copy sent to the account is the one from
+	 *  the last study).
+	 */
 	stats: StyleStats_Serialize,
+	/**  `stats` as sentences. */
+	facts: string[],
+	/**  The words they use most. Stays on this device. */
+	words: WordInsights,
 	studied_at: number | null,
 	new_messages: number,
 	readiness: Readiness,
@@ -723,4 +739,23 @@ export type UpdateProgress_Deserialize = {
 export type UpdateProgress_Serialize = {
 	downloaded: number,
 	total: number | null,
+};
+
+/**  A word and how many times it was written. */
+export type WordCount = {
+	word: string,
+	count: number,
+};
+
+/**
+ *  The words a person uses most, this week and this month, worked out on the device from the
+ *  kept messages. It is never sent anywhere: not to the AI, not to the account.
+ */
+export type WordInsights = {
+	/**  The last 7 days. */
+	week: WordCount[],
+	/**  Everything kept (at most 30 days). */
+	month: WordCount[],
+	/**  Words used more than once this week that were not there before: what's on their mind now. */
+	fresh: string[],
 };

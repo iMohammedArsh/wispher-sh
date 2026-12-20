@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.wusla.hams.core.AI_PROVIDERS
 import com.wusla.hams.core.GuidePrefs
@@ -105,10 +107,6 @@ fun MyStyleArea(model: AppModel, openArea: (String) -> Unit) {
                     }
                 }
                 if (editing == null) {
-                    style.facts.forEach { fact ->
-                        Spacer(Modifier.height(6.dp))
-                        Text(fact, style = HamsType.small, color = c.muted)
-                    }
                     Spacer(Modifier.height(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         QuietButton("Edit", { editing = guide })
@@ -166,6 +164,45 @@ fun MyStyleArea(model: AppModel, openArea: (String) -> Unit) {
     note?.let {
         Spacer(Modifier.height(10.dp))
         Text(it, style = HamsType.small, color = c.negative)
+    }
+
+    if (style.monthWords.isNotEmpty() || style.facts.isNotEmpty()) {
+        SectionTitle("What Hams noticed")
+        Panel(padding = PaddingValues(20.dp)) {
+            if (style.monthWords.isNotEmpty()) {
+                var month by remember { mutableStateOf(false) }
+                // The month, when the week has nothing repeated yet.
+                val words = if (month || style.weekWords.isEmpty()) style.monthWords else style.weekWords
+                val top = words.maxOf { it.count }.coerceAtLeast(1)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Your words", style = HamsType.section, color = c.text)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        QuietButton("Week", { month = false }, enabled = month && style.weekWords.isNotEmpty())
+                        QuietButton("Month", { month = true }, enabled = !month)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                words.forEach { w ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(w.word, style = HamsType.body, color = c.text, maxLines = 1, modifier = Modifier.width(112.dp))
+                        Box(Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(50)).background(c.active)) {
+                            Box(Modifier.fillMaxWidth(w.count / top.toFloat()).height(6.dp).clip(RoundedCornerShape(50)).background(c.data))
+                        }
+                        Text("${w.count}", style = HamsType.small, color = c.muted, modifier = Modifier.width(36.dp), textAlign = TextAlign.End)
+                    }
+                }
+                if (style.freshWords.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("New this week: ${style.freshWords.joinToString(", ")}", style = HamsType.small, color = c.muted)
+                }
+            }
+            style.facts.forEach { fact ->
+                Spacer(Modifier.height(6.dp))
+                Text(fact, style = HamsType.small, color = c.muted)
+            }
+            Spacer(Modifier.height(10.dp))
+            Text("Worked out on this phone from your messages. It never leaves it.", style = HamsType.small, color = c.muted)
+        }
     }
 
     if (style.messages > 0 || guide != null) {

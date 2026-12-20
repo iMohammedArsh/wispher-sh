@@ -262,6 +262,14 @@ function myStyleView() {
     can_study: false,
     guide: mineGuide,
     stats: { messages: mineReady ? 84 : 23, words: mineReady ? 1900 : 410, avg_words: 11, avg_sentence_words: 9, capital_start_pct: 12, final_period_pct: 8, exclaim_pct: 18, question_pct: 22, emoji_pct: 14, contraction_pct: 61, other_script_pct: 0, spoken_pct: 100, top_emoji: [], top_openers: ["hey"] },
+    facts: ["Your messages are about 11 words long.", "You mostly start with a small letter.", "You rarely end with a full stop.", "You often start with \"hey\"."],
+    words: mineReady
+      ? {
+          week: [["tomorrow", 9], ["meeting", 7], ["sending", 5], ["deploy", 4], ["lunch", 3], ["tonight", 2]].map(([word, count]) => ({ word, count })),
+          month: [["meeting", 21], ["tomorrow", 17], ["deploy", 15], ["sending", 11], ["invoice", 8], ["lunch", 6], ["weekend", 5], ["tonight", 4]].map(([word, count]) => ({ word, count })),
+          fresh: ["lunch", "tonight"],
+        }
+      : { week: [], month: [], fresh: [] },
     studied_at: mineGuide ? Date.now() - 2 * DAY : null,
     new_messages: 6,
     readiness: mineReady
