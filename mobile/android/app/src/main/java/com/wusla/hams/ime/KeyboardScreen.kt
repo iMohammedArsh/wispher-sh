@@ -1377,8 +1377,8 @@ private fun RowScope.EnterKey(
         FieldKinds.Enter.NEWLINE -> "⏎"
     }
     Key(
-        if (editor.enter == FieldKinds.Enter.NEWLINE) "" else enterLabel, modifier,
-        primary = true, icon = if (editor.enter == FieldKinds.Enter.NEWLINE) R.drawable.ic_enter else null,
+        if (icon != null) "" else enterLabel, modifier,
+        primary = true, icon = icon,
         presses = presses,
         description = if (editor.enter == FieldKinds.Enter.NEWLINE) "Enter" else enterLabel,
     ) { service.enter(english) }
@@ -1404,6 +1404,12 @@ private fun RowScope.Key(
     val currentLongPress by rememberUpdatedState(onLongPress)
     Box(
         modifier
+    // Enter and Search show a picture; the other actions say their word.
+    val icon = when (editor.enter) {
+        FieldKinds.Enter.NEWLINE -> R.drawable.ic_enter
+        FieldKinds.Enter.SEARCH -> R.drawable.ic_search
+        else -> null
+    }
             .fillMaxHeight()
             .clip(if (primary) RoundedCornerShape(26.dp) else RoundedCornerShape(HamsShape.key + 2.dp))
             .background(

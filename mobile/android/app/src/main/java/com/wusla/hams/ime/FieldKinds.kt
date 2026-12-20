@@ -56,8 +56,9 @@ object FieldKinds {
 
     /** What the Enter key does in this field. */
     fun enterOf(inputType: Int, imeOptions: Int): Enter {
-        val multiLine = inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
-        if (imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0 || multiLine) return Enter.NEWLINE
+        // Only the field's own "no action" flag means a new line. A multi-line box that asks for
+        // Search (long queries wrap) still gets a Search key, as it does on other keyboards.
+        if (imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) return Enter.NEWLINE
         return when (imeOptions and EditorInfo.IME_MASK_ACTION) {
             EditorInfo.IME_ACTION_GO -> Enter.GO
             EditorInfo.IME_ACTION_SEARCH -> Enter.SEARCH
@@ -68,6 +69,9 @@ object FieldKinds {
             else -> Enter.NEWLINE
         }
     }
+
+    /** The box holds several lines, so a new line is typed as text; otherwise Enter is a key press. */
+    fun typesNewline(inputType: Int): Boolean = inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
 
     fun actionOf(enter: Enter): Int = when (enter) {
         Enter.GO -> EditorInfo.IME_ACTION_GO

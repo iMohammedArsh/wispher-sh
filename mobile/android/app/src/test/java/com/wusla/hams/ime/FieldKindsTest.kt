@@ -64,8 +64,24 @@ class FieldKindsTest {
     fun enterSendsInChatsAndBreaksLinesInNotes() {
         assertEquals(FieldKinds.Enter.SEND, FieldKinds.enterOf(text, EditorInfo.IME_ACTION_SEND))
         assertEquals(FieldKinds.Enter.SEARCH, FieldKinds.enterOf(text, EditorInfo.IME_ACTION_SEARCH))
-        assertEquals(FieldKinds.Enter.NEWLINE, FieldKinds.enterOf(text or InputType.TYPE_TEXT_FLAG_MULTI_LINE, EditorInfo.IME_ACTION_SEND))
         assertEquals(FieldKinds.Enter.NEWLINE, FieldKinds.enterOf(text, EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_ENTER_ACTION))
         assertEquals(FieldKinds.Enter.NEWLINE, FieldKinds.enterOf(text, EditorInfo.IME_ACTION_UNSPECIFIED))
+    }
+
+    @Test
+    fun aMultiLineSearchBoxStillSearches() {
+        val wrapping = text or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        assertEquals(FieldKinds.Enter.SEARCH, FieldKinds.enterOf(wrapping, EditorInfo.IME_ACTION_SEARCH))
+        assertEquals(FieldKinds.Enter.GO, FieldKinds.enterOf(wrapping, EditorInfo.IME_ACTION_GO))
+        assertEquals(FieldKinds.Enter.SEND, FieldKinds.enterOf(wrapping, EditorInfo.IME_ACTION_SEND))
+        // A note or message box that wants lines says so, or asks for nothing.
+        assertEquals(FieldKinds.Enter.NEWLINE, FieldKinds.enterOf(wrapping, EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_ENTER_ACTION))
+        assertEquals(FieldKinds.Enter.NEWLINE, FieldKinds.enterOf(wrapping, EditorInfo.IME_ACTION_UNSPECIFIED))
+    }
+
+    @Test
+    fun onlyAMultiLineBoxTakesTypedNewlines() {
+        assertTrue(FieldKinds.typesNewline(text or InputType.TYPE_TEXT_FLAG_MULTI_LINE))
+        assertFalse(FieldKinds.typesNewline(text))
     }
 }

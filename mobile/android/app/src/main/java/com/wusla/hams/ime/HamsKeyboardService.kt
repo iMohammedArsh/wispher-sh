@@ -467,7 +467,15 @@ class HamsKeyboardService :
         val ic = currentInputConnection ?: return
         val enter = _editor.value.enter
         if (enter == FieldKinds.Enter.NEWLINE) {
-            key("\n", english)
+            if (FieldKinds.typesNewline(currentInputEditorInfo?.inputType ?: 0)) {
+                key("\n", english)
+            } else {
+                // A one-line box has no line to break: send the Enter key itself, which apps and
+                // web forms react to (typed text "\n" they ignore).
+                auto.finish(box, english && _editor.value.corrects)
+                _typed.value = ""
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+            }
         } else {
             auto.finish(box, english && _editor.value.corrects)
             _typed.value = ""
