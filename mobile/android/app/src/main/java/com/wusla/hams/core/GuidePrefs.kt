@@ -12,6 +12,8 @@ object GuidePrefs {
     private const val HANDS_FREE = "guide_hands_free"
     private const val HIDDEN = "guide_hidden"
     private const val STYLE_OFFER_HIDDEN = "style_offer_hidden"
+    private const val STYLE_INTRO_SEEN = "style_intro_seen"
+    private const val STYLE_READY_SEEN = "style_ready_seen"
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
@@ -33,5 +35,19 @@ object GuidePrefs {
 
     fun hideStyleOffer(context: Context) {
         prefs(context).edit().putBoolean(STYLE_OFFER_HIDDEN, true).apply()
+    }
+
+    /** The "Hams can learn how you write" pop-up was shown once. */
+    fun styleIntroSeen(context: Context): Boolean = prefs(context).getBoolean(STYLE_INTRO_SEEN, false)
+
+    fun markStyleIntroSeen(context: Context) {
+        prefs(context).edit().putBoolean(STYLE_INTRO_SEEN, true).apply()
+    }
+
+    /** The "Your style is ready" pop-up was shown once (the card on Home stays). */
+    fun styleReadySeen(context: Context): Boolean = prefs(context).getBoolean(STYLE_READY_SEEN, false)
+
+    fun markStyleReadySeen(context: Context) {
+        prefs(context).edit().putBoolean(STYLE_READY_SEEN, true).apply()
     }
 }

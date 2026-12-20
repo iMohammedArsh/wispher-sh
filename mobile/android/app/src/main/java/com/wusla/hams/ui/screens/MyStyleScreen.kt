@@ -45,12 +45,12 @@ import com.wusla.hams.ui.theme.Tokens
 import kotlinx.coroutines.launch
 
 /** What the AI is told before it studies, in the words the person sees. */
-private fun consent(provider: String) =
+internal fun styleConsent(provider: String) =
     "To write your style, Hams shows about 40 of your recent messages to $provider, once. " +
         "Email addresses, links and long numbers are hidden first. Only a short description is kept, " +
         "and it is saved to your account so your other devices can write like you too. Your messages stay on this phone."
 
-private fun providerName(id: String): String =
+internal fun providerName(id: String): String =
     if (id == "hams") "Hams cloud" else AI_PROVIDERS.firstOrNull { it.first == id }?.second?.substringBefore(" (") ?: "your AI"
 
 /** How Hams writes like you: how far it has got, what it learned, and the switches that control it. */
@@ -151,7 +151,7 @@ fun MyStyleArea(model: AppModel, openArea: (String) -> Unit) {
             Panel(padding = PaddingValues(20.dp)) {
                 Text("Your style is ready", style = HamsType.section, color = c.text)
                 Spacer(Modifier.height(8.dp))
-                Muted(consent(providerName(s.aiProvider)))
+                Muted(styleConsent(providerName(s.aiProvider)))
                 Spacer(Modifier.height(14.dp))
                 if (style.aiReady) {
                     PrimaryButton(if (working) "Studying…" else "Make my style", { study(true) }, enabled = !working)
