@@ -3,8 +3,10 @@
   // installs Hams without the "can't be checked" warning.
   import { ANDROID_REQUIRES, DMG, INSTALL_COMMAND, MAC_REQUIRES, PLAY_LIVE, PLAY_TEXT, PLAY_URL, SITE } from "../lib/content";
   import { stagger } from "../lib/motion";
+  import { scrollLinked } from "../lib/scroll";
   import ProductHunt from "./ProductHunt.svelte";
   import Share from "./Share.svelte";
+  import Wave from "./Wave.svelte";
 
   let copied = $state<"" | "Copied" | "Press ⌘C">("");
   let code: HTMLElement;
@@ -26,8 +28,9 @@
   }
 </script>
 
-<section class="get" id="get" aria-labelledby="get-title">
-  <div class="container">
+<section class="get" id="get" aria-labelledby="get-title" use:scrollLinked={{ mode: "enter", end: 0.1 }}>
+  <div class="get-panel">
+    <Wave />
     <h2 id="get-title">Ready to talk?</h2>
     <div class="get-grid" use:stagger={{ gap: 90 }}>
       <div class="get-card">

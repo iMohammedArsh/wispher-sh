@@ -4,6 +4,7 @@
   import { PHONE_SAMPLES } from "../lib/content";
   import { Dictation } from "../lib/dictation.svelte";
   import { reduced } from "../lib/motion";
+  import Burst from "./Burst.svelte";
 
   let { live = false }: { live?: boolean } = $props();
 
@@ -21,8 +22,11 @@
     tapped = false;
     demo.press();
   }
+  let bursts = $state(0);
   function release() {
+    const talking = demo.phase === "recording";
     if (demo.release()) tapped = true;
+    else if (talking && demo.phase === "working") bursts++;
   }
 
   $effect(() => {
@@ -55,6 +59,7 @@
         <p class="ph-who">Sam</p>
         <p class="ph-bubble">Where are you? We’re about to start.</p>
         <p class="ph-box" class:empty={demo.phase !== "done"} aria-live="polite">{demo.phase === "done" ? demo.written : "Message"}</p>
+        <Burst n={bursts} />
       </div>
     {/if}
     <div class="kb">

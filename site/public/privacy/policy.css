@@ -1,24 +1,24 @@
 /* The legal and help pages, in the home page's colours. Here --ink is the page and --paper the words on it. */
-@import url("https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400..800&display=swap");
-:root{color-scheme:light dark;--ink:#fff;--surface:#f3f6f4;--line:#e2e8e5;--muted:#4a534f;--paper:#0a0f0d;--body:#1f2925;--accent:#047857;--on-accent:#fff;--accent-hover:#065f46;--error:#b4232a}
-@media(prefers-color-scheme:dark){:root{--ink:#0b0e0d;--surface:#161b19;--line:#2a322e;--muted:#b2bdb8;--paper:#f1f5f3;--body:#d9e0dd;--accent:#34d399;--on-accent:#03140d;--accent-hover:#6ee7b7;--error:#ff8a85}}
+@import url("https://fonts.googleapis.com/css2?family=Geist:wght@400..700&display=swap");
+:root{color-scheme:light dark;--ink:#fbfdfc;--surface:#eef3f1;--line:#e2e8e5;--muted:#4a534f;--paper:#0a0f0d;--body:#1f2925;--accent:#047857;--on-accent:#fff;--accent-hover:#065f46;--error:#b4232a}
+@media(prefers-color-scheme:dark){:root{--ink:#070a09;--surface:#1a211e;--line:#2a322e;--muted:#b2bdb8;--paper:#f1f5f3;--body:#d9e0dd;--accent:#34d399;--on-accent:#03140d;--accent-hover:#6ee7b7;--error:#ff8a85}}
 *{box-sizing:border-box}
 html{background:var(--ink)}
-body{min-height:100vh;margin:0;background:var(--ink);color:var(--paper);font-family:"Hanken Grotesk",ui-sans-serif,system-ui,sans-serif;font-size:17px;line-height:1.55}
+body{min-height:100vh;margin:0;background:var(--ink);color:var(--paper);font-family:"Geist",ui-sans-serif,system-ui,sans-serif;font-size:17px;line-height:1.55}
 :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 .nav,main,footer{width:min(760px,calc(100% - 32px));margin-inline:auto}
 .nav{height:76px;display:flex;align-items:center;justify-content:space-between}
-.brand{display:inline-flex;gap:8px;align-items:center;color:var(--paper);font-weight:800;font-size:22px;text-decoration:none;letter-spacing:-.03em}
+.brand{display:inline-flex;gap:8px;align-items:center;color:var(--paper);font-weight:600;font-size:20px;text-decoration:none;letter-spacing:-.03em}
 .brand-mark{width:32px;height:32px;background:url("/img/icon.png") center/contain no-repeat}
 .nav-link{padding:9px 16px;border-radius:999px;color:var(--muted);font-size:15px;text-decoration:none}
 .nav-link:hover,.nav-link.active{background:var(--surface);color:var(--paper)}
 .policy{padding:56px 0 96px}
-.policy h1{margin:0;font-size:clamp(40px,7vw,64px);line-height:1.02;letter-spacing:-.04em;font-weight:800;text-wrap:balance}
+.policy h1{margin:0;font-size:clamp(40px,7vw,64px);line-height:1.02;letter-spacing:-.055em;font-weight:600;text-wrap:balance}
 .eyebrow{margin:0 0 12px;color:var(--accent);font-size:13px;font-weight:700;letter-spacing:.06em}
 .effective{margin:16px 0 40px;color:var(--muted);font-size:14px}
 .lede{margin:24px 0 48px;font-size:20px;line-height:1.5}
 .policy section{padding:20px 0}
-.policy h2{margin:0 0 12px;font-size:23px;line-height:1.25;letter-spacing:-.02em}
+.policy h2{margin:0 0 12px;font-size:23px;line-height:1.25;letter-spacing:-.03em;font-weight:600}
 .policy p{margin:0 0 14px;color:var(--body)}
 .policy p:last-child{margin-bottom:0}
 .policy a{color:var(--accent)}
@@ -30,3 +30,6 @@ body{min-height:100vh;margin:0;background:var(--ink);color:var(--paper);font-fam
 footer{display:flex;flex-wrap:wrap;gap:12px 18px;padding:24px 0 40px;color:var(--muted);font-size:14px}
 footer a{color:var(--muted)}
 footer a:hover{color:var(--paper)}
+/* `.policy p` outweighs a single class: these two need the extra weight. */
+.policy p.eyebrow{margin-bottom:14px;color:var(--accent)}
+.policy p.lede{margin:24px 0 36px}

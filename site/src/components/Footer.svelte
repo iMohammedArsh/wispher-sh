@@ -1,15 +1,14 @@
 <script lang="ts">
-  // The close: the icon's five bars built large, then the links.
+  // The close: the name, large, then the links.
   import { DMG, PLAY_LIVE, PLAY_URL, PRIVACY, PRIVACY_ANDROID, REPO, SITE } from "../lib/content";
   import { stagger } from "../lib/motion";
 </script>
 
 <footer class="foot">
   <div class="container">
-    <div class="mast" aria-hidden="true">
-      <span class="mark" use:stagger={{ gap: 70 }}><i></i><i></i><i></i><i></i><i></i></span>
-      <span>Hams</span>
-      <span lang="ar">همس</span>
+    <div class="mast" aria-hidden="true" use:stagger={{ gap: 60, margin: "0px" }}>
+      {#each ["H", "a", "m", "s"] as letter (letter)}<span data-part>{letter}</span>{/each}
+      <span data-part lang="ar">همس</span>
     </div>
     <nav aria-label="More">
       <a href={DMG}>Download for Mac</a>

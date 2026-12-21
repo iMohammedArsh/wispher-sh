@@ -1,69 +1,83 @@
-/* Colours are the Android app's (ui/theme/Theme.kt): emerald is the company colour. */
+/* Emerald is the company colour (the Android app's ui/theme/Theme.kt). Everything else is light and quiet,
+   with a few soft tints for the parts that should feel playful. */
 :root {
   color-scheme: light dark;
-  --ground: #ffffff;
-  --surface: #f3f6f4;
-  --surface-2: #e6ece9;
-  --line: #e2e8e5;
-  --ink: #0a0f0d;
-  --muted: #4a534f;
+  --ground: #fbfdfc;
+  --surface: #ffffff;
+  --surface-2: #eef3f1;
+  --line: rgb(12 40 30 / 0.09);
+  --ink: #0b1210;
+  --muted: #57635e;
   --emerald: #047857;
   --emerald-ink: #ffffff;
-  --emerald-hover: #065f46;
-  --soft: #d5f3e5;
-  --live: #d63a3f;
-  /* The deep field: the hero capsule, the download band. The same in both modes apart from depth. */
-  --deep: #064e3b;
-  --deep-2: #0a6049;
-  --deep-ink: #ecfdf5;
-  --deep-muted: #b7e4d0;
-  --mint: #6ee7b7;
-  --mint-ink: #03140d;
+  --emerald-hover: #05684b;
+  --bright: #10b981;
+  --soft: #d9f7ea;
+  --live: #e5484d;
+  --grad: linear-gradient(100deg, #047857 0%, #0d9488 55%, #059669 100%);
+  --glow: rgb(16 185 129 / 0.3);
+  --shadow: 0 1px 2px rgb(8 40 28 / 0.05), 0 24px 60px -28px rgb(8 60 42 / 0.28);
+  --shadow-s: 0 1px 2px rgb(8 40 28 / 0.06), 0 6px 18px -8px rgb(8 60 42 / 0.18);
 
-  --font: "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
-  --hand: "Caveat", "Bradley Hand", cursive;
+  --mint: #ddf8ea;
+  --sky: #e3f0fe;
+  --butter: #fdf1cf;
+  --peach: #fde7dd;
+  --lilac: #eee9fd;
+  --aqua: #dcf5f5;
 
-  /* Six sizes on the whole page. */
-  --t-display: clamp(3.25rem, 6.6vw, 7rem);
-  --t-head: clamp(2.125rem, 3.6vw, 3.5rem);
+  --font: "Geist", ui-sans-serif, system-ui, sans-serif;
+
+  --t-display: clamp(3.25rem, min(9vw, 12.5vh), 7.25rem);
+  --t-head: clamp(2.25rem, 4.8vw, 4rem);
   --t-title: clamp(1.375rem, 1.1vw + 1rem, 1.75rem);
-  --t-lead: 1.25rem;
-  --t-body: 1.0625rem;
+  --t-lead: 1.1875rem;
+  --t-body: 1rem;
   --t-small: 0.875rem;
 
-  --radius: 32px;
-  --radius-s: 16px;
+  --radius: 28px;
+  --radius-s: 18px;
   --pill: 999px;
-  --gutter: 64px;
-  --gap: 24px;
-  --section: 144px;
-  --container: 1440px;
-  --ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --quick: 140ms;
-  --move: 420ms;
+  --gutter: 32px;
+  --gap: 20px;
+  --section: 168px;
+  --container: 1180px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --quick: 160ms;
+  --move: 520ms;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --ground: #0b0e0d;
-    --surface: #161b19;
-    --surface-2: #242b28;
-    --line: #2a322e;
-    --ink: #f1f5f3;
-    --muted: #b2bdb8;
+    --ground: #070a09;
+    --surface: #101513;
+    --surface-2: #1a211e;
+    --line: rgb(220 255 240 / 0.1);
+    --ink: #eef5f2;
+    --muted: #9dada6;
     --emerald: #34d399;
     --emerald-ink: #03140d;
     --emerald-hover: #6ee7b7;
+    --bright: #34d399;
     --soft: #103b2c;
     --live: #ff6b6f;
-    --deep: #073a2c;
-    --deep-2: #0d4d3b;
+    --grad: linear-gradient(100deg, #34d399 0%, #2dd4bf 55%, #a3e635 100%);
+    --glow: rgb(52 211 153 / 0.22);
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 24px 60px -28px rgb(0 0 0 / 0.7);
+    --shadow-s: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 18px -8px rgb(0 0 0 / 0.5);
+    --mint: #0e2a1f;
+    --sky: #0e2133;
+    --butter: #2b2410;
+    --peach: #2e1b15;
+    --lilac: #1e1931;
+    --aqua: #0c2727;
   }
 }
 
 @media (max-width: 60rem) {
-  :root { --gutter: 24px; --section: 104px; }
+  :root { --gutter: 24px; --section: 120px; }
 }
 @media (max-width: 40rem) {
-  :root { --gutter: 16px; --gap: 16px; --section: 80px; }
+  :root { --gutter: 16px; --gap: 14px; --section: 96px; }
 }

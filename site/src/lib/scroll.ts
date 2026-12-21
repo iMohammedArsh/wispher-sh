@@ -1,88 +1,79 @@
-// The page's scroll motion, built on GSAP and ScrollTrigger (both free). Called once from App.svelte,
-// in the browser only, and only when boot.js set `.anim` (so never under reduced motion).
-// Everything is undone by the returned function. The pinned "One dictation" story lives in
-// components/HowItWorks.svelte, because its state is part of what that component draws.
-import { animated, useGsap } from "./gsap";
+// The page's scroll motion. A block asks how far through the screen it is and gets that as `--p` (0 to 1),
+// which site.css turns into movement. One listener and one frame for the whole page. Nothing runs under
+// reduced motion (boot.js sets `.anim` otherwise), and every rule falls back to the finished look.
 
-const REVEAL = "[data-reveal]";
+export const clamp = (n: number) => Math.min(1, Math.max(0, n));
+/** 0 while the block's top is below the screen, 1 once it is `end` of the way down from the top. */
+export const entering = (top: number, screen: number, end = 0.2) => clamp((screen - top) / (screen * (1 - end)));
+/** How far through a tall block whose child is stuck to the screen. */
+export const pinned = (top: number, height: number, screen: number) => clamp(-top / Math.max(1, height - screen));
+/** 0 as the block appears from below, 1 once it has left at the top. */
+export const passing = (top: number, height: number, screen: number) => clamp((screen - top) / (screen + height));
+/** 0 at rest at the top of the page, 1 once the block has scrolled away. */
+export const leaving = (top: number, height: number) => clamp(-top / Math.max(1, height));
 
-export function initScroll(): () => void {
-  if (!animated()) return () => {};
-  const { gsap, ScrollTrigger } = useGsap();
+export const animated = () => typeof document !== "undefined" && document.documentElement.classList.contains("anim");
 
-  const ctx = gsap.context(() => {
-    // Headings: each word rises out of a mask.
-    document.querySelectorAll<HTMLElement>("h2").forEach((heading) => {
-      const words = heading.querySelectorAll(".sw > span");
-      if (!words.length) return;
-      gsap.set(words, { yPercent: 115 });
-      ScrollTrigger.create({
-        trigger: heading,
-        start: "top 88%",
-        once: true,
-        onEnter: () => gsap.to(words, { yPercent: 0, duration: 1, ease: "power4.out", stagger: 0.06 }),
-      });
-    });
-
-    // The statement: its words go from faint to full ink as you scroll through it.
-    const statement = gsap.utils.toArray<HTMLElement>("#statement .sw2");
-    if (statement.length) {
-      gsap.set(statement, { opacity: 0.16 });
-      gsap.to(statement, {
-        opacity: 1,
-        ease: "none",
-        stagger: 0.12,
-        scrollTrigger: { trigger: "#statement", start: "top 82%", end: "bottom 48%", scrub: 0.6 },
-      });
-    }
-
-    // Hero: the headline and the words drift up faster than the Mac beside them.
-    [
-      [".hero h1", -64],
-      [".hero-copy", -36],
-    ].forEach(([target, y]) =>
-      gsap.to(target as string, { y: y as number, ease: "none", scrollTrigger: { trigger: ".hero", start: "top top", end: "bottom top", scrub: true } }),
-    );
-
-    // Everything else rises into place, a few at a time.
-    gsap.set(REVEAL, { opacity: 0, y: 34 });
-    ScrollTrigger.batch(REVEAL, {
-      start: "top 90%",
-      once: true,
-      onEnter: (batch) => gsap.to(batch, { opacity: 1, y: 0, duration: 0.9, ease: "power3.out", stagger: 0.09, overwrite: true, clearProps: "opacity,transform" }),
-    });
-
-    // The Mac app tips up and settles as it arrives.
-    gsap.fromTo(
-      ".app",
-      { opacity: 0.2, y: 60, rotateX: 10, scale: 0.94, transformPerspective: 1400, transformOrigin: "50% 100%" },
-      { opacity: 1, y: 0, rotateX: 0, scale: 1, ease: "none", scrollTrigger: { trigger: ".app", start: "top 98%", end: "top 40%", scrub: 0.6 } },
-    );
-
-    ScrollTrigger.sort();
+const frames = new Set<() => void>();
+let queued = false;
+function onScroll() {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(() => {
+    queued = false;
+    frames.forEach((f) => f());
   });
+}
 
-  // Fonts and images change heights: measure again once they are in.
-  const refresh = () => ScrollTrigger.refresh();
-  document.fonts?.ready.then(refresh);
-  addEventListener("load", refresh);
-
-  // In-page links glide (and land below the nav, via scroll-padding-top). ScrollTrigger measures the page
-  // itself, so smooth scrolling is done here rather than with CSS `scroll-behavior`, which fights its pins.
-  const onClick = (e: MouseEvent) => {
-    const link = (e.target as Element).closest<HTMLAnchorElement>('a[href^="#"]');
-    if (!link || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-    const target = link.hash.length > 1 ? document.getElementById(link.hash.slice(1)) : null;
-    if (!target) return;
-    e.preventDefault();
-    target.scrollIntoView({ behavior: "smooth" });
-    history.pushState(null, "", link.hash);
-  };
-  document.addEventListener("click", onClick);
-
+/** Runs `frame` now, on every scroll or resize, and when `node` changes size. */
+function watch(node: Element, frame: () => void) {
+  if (!frames.size) {
+    addEventListener("scroll", onScroll, { passive: true });
+    addEventListener("resize", onScroll);
+  }
+  frames.add(frame);
+  const size = new ResizeObserver(onScroll);
+  size.observe(node);
+  frame();
   return () => {
-    document.removeEventListener("click", onClick);
-    removeEventListener("load", refresh);
-    ctx.revert();
+    size.disconnect();
+    frames.delete(frame);
+    if (!frames.size) {
+      removeEventListener("scroll", onScroll);
+      removeEventListener("resize", onScroll);
+    }
   };
+}
+
+export type Linked = { mode?: "enter" | "pin" | "pass" | "leave"; end?: number; on?: (p: number) => void };
+
+/** `use:scrollLinked={{ mode: "enter" }}`. Put it on a wrapper and move a child, so the measure stays true. */
+export function scrollLinked(node: HTMLElement, { mode = "enter", end, on }: Linked = {}) {
+  if (!animated()) return {};
+  let last = -1;
+  const stop = watch(node, () => {
+    const { top, height } = node.getBoundingClientRect();
+    const p =
+      mode === "enter" ? entering(top, innerHeight, end) : mode === "pin" ? pinned(top, height, innerHeight) : mode === "pass" ? passing(top, height, innerHeight) : leaving(top, height);
+    if (Math.abs(p - last) < 0.001) return;
+    last = p;
+    node.style.setProperty("--p", p.toFixed(3));
+    on?.(p);
+  });
+  return { destroy: stop };
+}
+
+/** Sticky cards in a list: each one learns how far the next has slid over it, as `--cover`. */
+export function stacked(node: HTMLElement) {
+  if (!animated()) return {};
+  const cards = Array.from(node.children) as HTMLElement[];
+  const stop = watch(node, () => {
+    const boxes = cards.map((c) => ({ top: c.getBoundingClientRect().top, height: c.offsetHeight }));
+    cards.forEach((card, i) => {
+      const next = boxes[i + 1];
+      const cover = next ? clamp((boxes[i].top + boxes[i].height - next.top) / boxes[i].height) : 0;
+      card.style.setProperty("--cover", cover.toFixed(3));
+    });
+  });
+  return { destroy: stop };
 }

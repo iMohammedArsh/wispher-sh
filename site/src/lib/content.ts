@@ -48,14 +48,6 @@ export const LAUNCH_BANNER_HOURS = 30;
 /** What the share links say. */
 export const SHARE_TEXT = "Hams: hold, talk, and clean text appears where you type. Free on Mac and Android.";
 
-/** Four plain facts, drawn as the four bars. */
-export const PROOF: { big: string; says: string; text: string }[] = [
-  { big: "1 sec", says: "or so, on a Mac", text: "Let go of the key and the words are at your cursor." },
-  { big: "0 bytes", says: "of your voice sent", text: "Speech is written on your Mac or phone. Hams cloud is a choice you make." },
-  { big: "Any app", says: "with a text box", text: "On the Mac Hams pastes at your cursor. On your phone it is the keyboard." },
-  { big: "Free", says: "nothing to renew", text: "No subscription, on either app. AI polish is optional." },
-];
-
 /** The speed demo: the same message typed at an average pace and said at a speaking pace. */
 export const RACE = {
   typingWpm: 40,
@@ -197,31 +189,26 @@ export const LEDGER: { what: string; where: string; tag: string; local?: boolean
   { what: "Account", where: "Your email, name and devices, plus a short note on how you write if you ask Hams to learn it. Never your recordings or dictations.", tag: "No dictations" },
 ];
 
-/** One dictation in three moves, with what each app does at that point. */
-export const STEPS: { name: string; mac: string; phone: string; window: "talk" | "heard" | "written" }[] = [
-  {
-    name: "Hold and talk",
-    mac: "Hold Right ⌥ in any app. A small pill shows Hams is listening, and your app keeps the focus.",
-    phone: "Hold the space bar on the Hams keyboard. Slide up to lock it, or left to cancel.",
-    window: "talk",
-  },
-  {
-    name: "Written on your device",
-    mac: "Whisper, the speech model, runs on your Mac’s own chip. Unless you choose Hams cloud, nothing is uploaded.",
-    phone: "The same kind of model runs on your phone, so it keeps working offline.",
-    window: "heard",
-  },
-  {
-    name: "Lands clean",
-    mac: "The ums go, Hams pastes at your cursor, then puts your clipboard back as it was.",
-    phone: "The ums go and the words appear in the box. One tap undoes them.",
-    window: "written",
-  },
+/** A few places people type, for the sliding band. */
+export const ANYWHERE = [
+  ["Mail", "Slack", "WhatsApp", "Notion", "Cursor", "Messages", "Google Docs", "Telegram"],
+  ["Gmail", "VS Code", "Teams", "Notes", "Linear", "Obsidian", "Terminal", "Discord"],
 ];
-export const STEP_TEXT = {
-  raw: "so um the launch moves to friday uh scratch that the launch moves to thursday",
-  text: "The launch moves to Thursday.",
-};
+
+/** The scrolling scene: one sentence as it is said, and which words go before it is typed. */
+export const CLEANUP: { text: string; cut?: "filler" | "scratch" }[] = [
+  { text: "So, um,", cut: "filler" },
+  { text: "the launch moves to Friday.", cut: "scratch" },
+  { text: "Uh,", cut: "filler" },
+  { text: "scratch that.", cut: "scratch" },
+  { text: "The launch moves to Thursday." },
+];
+export const CLEANUP_STEPS = [
+  { name: "Talk like a person.", text: "Hold the key, or the space bar on your phone, and say it, detours and all." },
+  { name: "The ums fall out.", text: "Fillers are gone before anything is typed." },
+  { name: "Changed your mind?", text: "Say “scratch that” and the last sentence goes with it." },
+  { name: "It lands clean.", text: "At your cursor on a Mac, in the box on your phone. Written on your own device unless you choose Hams cloud." },
+];
 
 /** Keys are written as lists so each one is drawn as a key cap. */
 export const COMMANDS: { kind: string; keys?: string[]; prefix?: string; say?: string; does: string }[] = [

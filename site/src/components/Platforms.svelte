@@ -1,14 +1,16 @@
 <script lang="ts">
   // The two apps as equals: what each does, how to get it, and what it looks like.
   import { ANDROID_POINTS, ANDROID_REQUIRES, DMG, MAC_POINTS, MAC_REQUIRES, PLAY_LIVE, PLAY_TEXT, PLAY_URL } from "../lib/content";
-  import { stagger } from "../lib/motion";
+  import { scrollLinked } from "../lib/scroll";
   import Phone from "./Phone.svelte";
 </script>
 
 <section class="sec" aria-labelledby="two-title">
-  <div class="container">
-    <h2 id="two-title">Two apps, one account.</h2>
-    <div class="two" use:stagger={{ gap: 90 }}>
+  <div class="container" use:scrollLinked={{ mode: "enter", end: 0.1 }}>
+    <div class="head center">
+      <h2 id="two-title">Two apps, one account.</h2>
+    </div>
+    <div class="two">
       <article class="plat" id="mac">
         <h3>Hams on your Mac</h3>
         <ul class="points">

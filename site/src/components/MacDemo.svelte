@@ -4,6 +4,7 @@
   import { MAC_SAMPLES, type PillState } from "../lib/content";
   import { Dictation } from "../lib/dictation.svelte";
   import { reduced } from "../lib/motion";
+  import Burst from "./Burst.svelte";
   import Pair from "./Pair.svelte";
   import Pill from "./Pill.svelte";
 
@@ -20,6 +21,13 @@
   );
   const hint = $derived(demo.phase !== "recording" ? "Press and hold the key" : demo.handsFree ? "Tap to stop" : "Let go to paste");
 
+  let bursts = $state(0);
+  function release() {
+    const talking = demo.phase === "recording";
+    demo.release();
+    if (talking && demo.phase === "working") bursts++;
+  }
+
   const isKey = (e: KeyboardEvent) => e.key === " " || e.key === "Enter";
 
   // Right Option works too, while the demo is on screen: the same key the app uses.
@@ -33,7 +41,7 @@
       else if (e.key === "Escape" && demo.phase === "recording") demo.cancel();
     };
     const up = (e: KeyboardEvent) => {
-      if (e.code === "AltRight") demo.release();
+      if (e.code === "AltRight") release();
     };
     const blur = () => demo.release();
     addEventListener("keydown", down);
@@ -73,11 +81,10 @@
         <p class="empty">Nothing to paste. Every word was a filler.</p>
       {/if}
     </div>
-    <div class="win-pill"><Pill state={pill} /></div>
+    <div class="win-pill"><Pill state={pill} /><Burst n={bursts} /></div>
   </div>
 
   <div class="deck">
-    <span class="hand" aria-hidden="true">hold me</span>
     <button
       type="button"
       class="key"
@@ -88,8 +95,8 @@
         e.currentTarget.setPointerCapture(e.pointerId);
         demo.press();
       }}
-      onpointerup={() => demo.release()}
-      onpointercancel={() => demo.release()}
+      onpointerup={release}
+      onpointercancel={release}
       oncontextmenu={(e) => e.preventDefault()}
       onkeydown={(e) => {
         if (!isKey(e)) return;
@@ -99,7 +106,7 @@
       onkeyup={(e) => {
         if (!isKey(e)) return;
         e.preventDefault();
-        demo.release();
+        release();
       }}
       onclick={(e) => {
         // A screen reader activates a button with a click and no press: play the whole message.
