@@ -14,6 +14,7 @@
   import Settings from "./routes/Settings.svelte";
   import Onboarding from "./routes/Onboarding.svelte";
   import SignIn from "./routes/SignIn.svelte";
+  import StylePopups from "./components/StylePopups.svelte";
 
   type Item = { id: Route; label: string; icon: IconName };
   const groups: { label: string | null; items: Item[] }[] = [
@@ -150,6 +151,8 @@
       <Settings />
     {/if}
   </main>
+
+  <StylePopups inApp={!showOnboarding && app.account !== null} />
 
   {#if app.toast}
     <div class="toast-lane"><div class="toast {app.toast.kind}" role="status">{app.toast.text}</div></div>
