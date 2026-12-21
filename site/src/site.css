@@ -324,9 +324,10 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .get-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); max-width: 1040px; margin-inline: auto; text-align: left; }
 .get-card { display: flex; flex-direction: column; align-items: flex-start; gap: 18px; padding: 36px; border-radius: var(--radius); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
 .get-card p { max-width: 44ch; color: var(--muted); }
-.line { display: flex; align-items: center; gap: 12px; align-self: stretch; padding: 6px 6px 6px 20px; border-radius: var(--radius-s); background: rgb(0 0 0 / 0.3); }
+.line { display: flex; align-items: center; gap: 12px; align-self: stretch; padding: 6px 6px 6px 20px; border-radius: var(--radius-s); background: var(--surface-2); }
+.get-panel .line { background: rgb(0 0 0 / 0.3); }
 .line code { flex: 1; min-width: 0; font: 500 var(--t-small)/1.5 ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere; }
-.line .btn { min-height: 40px; }
+.line .btn { min-height: 40px; min-width: 96px; }
 .get-card .req { margin-top: auto; font-size: var(--t-small); }
 .get-foot { margin-top: 32px; color: var(--muted); }
 .share { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 16px; margin-top: 48px; }
@@ -335,6 +336,19 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .btn-ghost:hover { background: rgb(255 255 255 / 0.2); box-shadow: none; }
 .ph { display: inline-block; margin-top: 32px; }
 .ph img { width: 250px; height: 54px; }
+
+/* The Mac install box. */
+html:has(dialog.install[open]) { overflow: hidden; }
+.install { width: min(580px, calc(100% - 24px)); max-height: calc(100dvh - 24px); padding: 0; border: 0; border-radius: var(--radius); background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line), var(--shadow); overscroll-behavior: contain; }
+.install::backdrop { background: rgb(3 18 12 / 0.45); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.install-in { display: grid; gap: 16px; padding: 32px; }
+.install h2 { padding-right: 44px; font-size: var(--t-title); }
+.install-x { position: absolute; top: 16px; right: 16px; display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: var(--pill); background: var(--surface-2); color: var(--ink); cursor: pointer; transition: transform var(--move) var(--bounce); }
+.install-x:hover { transform: rotate(90deg); }
+.install-x svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.install-steps { display: grid; gap: 10px; padding-left: 20px; list-style: decimal; }
+.install-steps li::marker { color: var(--emerald); font-weight: 600; }
+.install-other { display: grid; gap: 14px; margin-top: 4px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); }
 
 /* Footer. */
 .foot { padding-block: 72px 40px; }
@@ -358,6 +372,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   .f2 s, .f5 s { animation-delay: 1200ms, -2.4s; }
   .key:not(.down)::after { animation: ring 2.2s var(--ease) 3; }
   .win-body .written .txt, .ph-box:not(.empty), .priv-copy .big { animation: rise 420ms var(--ease); }
+  .install[open] { animation: popin 420ms var(--ease); }
 }
 @keyframes popin { from { opacity: 0; transform: translateY(0.5em) scale(0.6) rotate(-6deg); } }
 @keyframes rise { from { opacity: 0; transform: translateY(22px); } }
@@ -420,6 +435,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   .wave { height: 90px; }
   .wave i:nth-child(n + 33) { display: none; }
   .line { flex-direction: column; align-items: stretch; padding: 14px; }
+  .install-in { padding: 24px 18px; }
 }
 
 /* Short screens: the pinned scene still has to fit on one. */

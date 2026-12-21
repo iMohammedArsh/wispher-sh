@@ -6,6 +6,7 @@
   import Footer from "./components/Footer.svelte";
   import GetHams from "./components/GetHams.svelte";
   import Hero from "./components/Hero.svelte";
+  import InstallDialog from "./components/InstallDialog.svelte";
   import LaunchBar from "./components/LaunchBar.svelte";
   import Nav from "./components/Nav.svelte";
   import Platforms from "./components/Platforms.svelte";
@@ -29,3 +30,4 @@
   <GetHams />
 </main>
 <Footer />
+<InstallDialog />

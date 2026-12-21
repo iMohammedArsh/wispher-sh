@@ -1,31 +1,13 @@
 <script lang="ts">
-  // The closing choice, one card for each device. The Mac also has one line for Terminal, which
-  // installs Hams without the "can't be checked" warning.
-  import { ANDROID_REQUIRES, DMG, INSTALL_COMMAND, MAC_REQUIRES, PLAY_LIVE, PLAY_TEXT, PLAY_URL, SITE } from "../lib/content";
+  // The closing choice, one card for each device. On the Mac the Terminal line comes first: it installs
+  // Hams without the "can't be checked" step a DMG from a browser needs.
+  import { ANDROID_REQUIRES, DMG, MAC_REQUIRES, PLAY_LIVE, PLAY_TEXT, PLAY_URL, SITE } from "../lib/content";
   import { stagger } from "../lib/motion";
   import { scrollLinked } from "../lib/scroll";
+  import InstallLine from "./InstallLine.svelte";
   import ProductHunt from "./ProductHunt.svelte";
   import Share from "./Share.svelte";
   import Wave from "./Wave.svelte";
-
-  let copied = $state<"" | "Copied" | "Press ⌘C">("");
-  let code: HTMLElement;
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(INSTALL_COMMAND);
-      copied = "Copied";
-    } catch {
-      // No clipboard access: select the line so ⌘C works.
-      const range = document.createRange();
-      range.selectNodeContents(code);
-      const selection = getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-      copied = "Press ⌘C";
-    }
-    setTimeout(() => (copied = ""), 2000);
-  }
 </script>
 
 <section class="get" id="get" aria-labelledby="get-title" use:scrollLinked={{ mode: "enter", end: 0.1 }}>
@@ -35,18 +17,12 @@
     <div class="get-grid" use:stagger={{ gap: 90 }}>
       <div class="get-card">
         <h3>For your Mac</h3>
-        <p>Download it, hold the key and say something.</p>
+        <p>Paste one line into Terminal. Hams installs and opens, with nothing to approve.</p>
+        <InstallLine />
+        <p>Press ⌘ Space, type Terminal, paste the line, press Return.</p>
         <div class="actions">
-          <a class="btn" href={DMG}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11" /><path d="m7 11 5 5 5-5" /><path d="M5 20h14" /></svg>
-            Download for Mac
-          </a>
+          <a class="btn btn-quiet" href={DMG}>Download the DMG instead</a>
           <a class="btn btn-quiet" href="{SITE}/install-guide/">Install guide</a>
-        </div>
-        <p>Or paste this into Terminal. It skips the macOS warning.</p>
-        <div class="line">
-          <code bind:this={code}>{INSTALL_COMMAND}</code>
-          <button class="btn btn-quiet" type="button" onclick={copy}>{copied || "Copy"}</button>
         </div>
         <p class="req">{MAC_REQUIRES}.</p>
       </div>

@@ -1,7 +1,7 @@
 <script lang="ts">
   // The first screen: what Hams is, both ways to get it, and the thing to try. The crossed-out words are
   // what Hams leaves out; they drift away as you scroll.
-  import { DMG, PLAY_LIVE, PLAY_TEXT, PLAY_URL } from "../lib/content";
+  import { PLAY_LIVE, PLAY_TEXT, PLAY_URL, SITE } from "../lib/content";
   import { scrollLinked } from "../lib/scroll";
   import MacDemo from "./MacDemo.svelte";
   import Phone from "./Phone.svelte";
@@ -22,9 +22,9 @@
     </h1>
     <p class="lead">Hold a key on your Mac, or the space bar on your Android phone, and say it. Clean text appears where you were typing, without the ums.</p>
     <div class="actions">
-      <a class="btn" href={DMG}>
+      <a class="btn" href="{SITE}/install-guide/" data-install>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11" /><path d="m7 11 5 5 5-5" /><path d="M5 20h14" /></svg>
-        Download for Mac
+        Get it for Mac
       </a>
       <a class="btn btn-quiet" href={PLAY_LIVE ? PLAY_URL : "#android"}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" /></svg>

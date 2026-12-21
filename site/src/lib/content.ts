@@ -244,7 +244,7 @@ export const FAQ: { q: string; a: string[] }[] = [
   {
     q: "How do I install it on a Mac?",
     a: [
-      "The quickest way is the one line for Terminal under “Ready to talk?” below. It downloads Hams, puts it in Applications and opens it, with no warnings.",
+      "The quickest way is the one line for Terminal behind “Get it for Mac”. It downloads Hams, puts it in Applications and opens it, with nothing to approve.",
       "Or download the DMG and drag Hams into Applications. Because Hams isn’t registered with Apple, macOS says it can’t check the app the first time you open it. Open System Settings → Privacy & Security, scroll down and click Open Anyway. You do this once; updates install from inside Hams. A step-by-step guide is at hams.wusla.co/install-guide.",
     ],
   },

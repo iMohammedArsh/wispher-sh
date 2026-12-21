@@ -1,6 +1,6 @@
 <script lang="ts">
   // The two apps as equals: what each does, how to get it, and what it looks like.
-  import { ANDROID_POINTS, ANDROID_REQUIRES, DMG, MAC_POINTS, MAC_REQUIRES, PLAY_LIVE, PLAY_TEXT, PLAY_URL } from "../lib/content";
+  import { ANDROID_POINTS, ANDROID_REQUIRES, MAC_POINTS, MAC_REQUIRES, PLAY_LIVE, PLAY_TEXT, PLAY_URL, SITE } from "../lib/content";
   import { scrollLinked } from "../lib/scroll";
   import Phone from "./Phone.svelte";
 </script>
@@ -17,7 +17,7 @@
           {#each MAC_POINTS as point (point)}<li>{point}</li>{/each}
         </ul>
         <div class="plat-get">
-          <a class="btn" href={DMG}>Download for Mac</a>
+          <a class="btn" href="{SITE}/install-guide/" data-install>Get it for Mac</a>
           <p>{MAC_REQUIRES}. Free.</p>
         </div>
         <div class="plat-pic mac-pic">
