@@ -39,7 +39,8 @@ const settings: Settings = {
   style_study: false,
   learn_from_fields: false,
   keep_history_days: null,
-  ai: { provider: "gemini", model: "", base_url: "", smart_skip_words: 4, timeout_ms: 6000 },
+  // main.html?hams shows Hams cloud polish; ?aioff shows polish off.
+  ai: { provider: location.search.includes("hams") ? "hams" : location.search.includes("aioff") ? "off" : "gemini", model: "", base_url: "", smart_skip_words: 4, timeout_ms: 6000 },
   check_updates: true,
   // main.html?onboarding shows the setup flow; ?empty shows a first run with no history.
   onboarding_done: !location.search.includes("onboarding"),
@@ -250,6 +251,18 @@ const styles: StyleInfo[] = [
   { id: "mine", label: "My style", polish: true, prompt: "" },
 ];
 
+// Hams cloud meters: main.html?cloudlow shows nearly used up, ?cloudfull a full session; otherwise about a third.
+function cloudUsageView() {
+  const now = Math.floor(Date.now() / 1000);
+  const used = location.search.includes("cloudfull") ? 3000 : location.search.includes("cloudlow") ? 2760 : 1240;
+  return {
+    plan: "free",
+    session: { used, limit: 3000, resets_at: now + 2 * 3600 + 600 },
+    week: { used: 5000 + used, limit: 25000, resets_at: now + 4 * 24 * 3600 },
+    fetched_at: now,
+  };
+}
+
 // My style: main.html?styleready shows it ready to study, ?styled shows a learned style; otherwise it is still learning.
 let mineGuide: string | null = location.search.includes("styled") ? "Writes short, relaxed messages in small letters, with few full stops. Uses contractions and the odd emoji." : null;
 const mineReady = location.search.includes("styleready") || mineGuide !== null;
@@ -371,6 +384,7 @@ export function mockCall(command: string, args: Record<string, unknown> = {}): u
     case "retry_hotkeys": return access ? "active" : "listen_only";
     case "styles": return styles;
     case "my_style": return myStyleView();
+    case "cloud_usage": return cloudUsageView();
     case "study_style": return new Promise<void>((done) => setTimeout(() => { mineGuide = "Writes short, relaxed messages in small letters, with few full stops. Uses contractions and the odd emoji."; done(); }, 900));
     case "edit_style_guide": mineGuide = String(args.text).trim() || null; return;
     case "forget_style": mineGuide = null; return;

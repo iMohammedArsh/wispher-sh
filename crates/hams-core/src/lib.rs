@@ -8,6 +8,7 @@
 
 pub mod account;
 pub mod audio;
+pub mod cloud_usage;
 pub mod controller;
 pub mod data;
 pub mod desktop;

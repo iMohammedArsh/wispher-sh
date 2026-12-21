@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -31,6 +32,7 @@ import com.wusla.hams.ui.AppModel
 import com.wusla.hams.ui.components.Panel
 import com.wusla.hams.ui.components.SectionTitle
 import com.wusla.hams.ui.components.SwitchRow
+import com.wusla.hams.ui.components.UsageMeters
 import com.wusla.hams.ui.components.ValueRow
 import com.wusla.hams.ui.openKeyboardSettings
 import com.wusla.hams.ui.theme.AppearanceStore
@@ -62,6 +64,14 @@ fun YouIndex(model: AppModel, setArea: (String) -> Unit) {
         Panel(padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
             ValueRow("Account", "", { setArea("account") }, it.email, icon = R.drawable.ic_person)
         }
+        Spacer(Modifier.height(12.dp))
+    }
+
+    // Hams cloud has limits, so the person can see where they are. Only while cloud is in use.
+    LaunchedEffect(Unit) { model.refreshCloudUsage() }
+    val usage = model.cloudUsage
+    if (model.usesCloud && usage != null) {
+        CloudCard(usage)
         Spacer(Modifier.height(12.dp))
     }
 
@@ -125,6 +135,19 @@ fun YouIndex(model: AppModel, setArea: (String) -> Unit) {
         "Hams by Wusla", style = HamsType.small, color = c.faint,
         modifier = Modifier.fillMaxWidth().padding(top = 28.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
     )
+}
+
+/** Words used on Hams cloud in this session and this week: the same for every device on the account. */
+@Composable
+fun CloudCard(usage: com.wusla.hams.core.CloudUsage) {
+    val c = Tokens.colors
+    Panel(padding = PaddingValues(20.dp)) {
+        Text("Hams cloud", style = HamsType.bodyStrong, color = c.text)
+        Spacer(Modifier.height(14.dp))
+        UsageMeters(usage)
+        Spacer(Modifier.height(14.dp))
+        Text("Speech on this phone and your own AI key are unlimited.", style = HamsType.small, color = c.faint)
+    }
 }
 
 /** Three numbers and the last sixteen weeks, one square a day. */

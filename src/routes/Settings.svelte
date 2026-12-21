@@ -9,6 +9,7 @@
   import AccountSettings from "./AccountSettings.svelte";
   import ConfirmButton from "../components/ConfirmButton.svelte";
   import HeardWritten from "../components/HeardWritten.svelte";
+  import UsageMeter from "../components/UsageMeter.svelte";
   import ShortcutPicker from "../components/ShortcutPicker.svelte";
   import Icon from "../components/Icon.svelte";
 
@@ -163,6 +164,22 @@
   const SAMPLE = "um so i think we should uh move the review to thursday if that works for everyone";
 
   const providerInfo = $derived(providers.find((p) => p.id === s?.ai.provider));
+
+  // Three ways to run polish: not at all, on Hams' server, or with a provider the person picks.
+  // The provider they last used comes back when they switch from Hams cloud to their own.
+  type AiChoice = "off" | "hams" | "own";
+  let ownProvider = $state<AiProvider>("gemini");
+  $effect(() => {
+    const p = s?.ai.provider;
+    if (p && p !== "off" && p !== "hams") ownProvider = p;
+  });
+  const aiChoice = $derived<AiChoice>(!s || s.ai.provider === "off" ? "off" : s.ai.provider === "hams" ? "hams" : "own");
+  function chooseAi(choice: AiChoice) {
+    if (!s) return;
+    trial = null;
+    const provider: AiProvider = choice === "off" ? "off" : choice === "hams" ? "hams" : ownProvider;
+    app.save({ ai: { ...s.ai, provider, model: "" } });
+  }
 
   async function toggleAutostart(enabled: boolean) {
     await app.run(() => api.setAutostart(enabled), enabled ? "Hams will open at login" : "Hams won’t open at login");
@@ -376,6 +393,7 @@
               {#if speechStatus.fallback_note}
                 <p class="small error">The last dictation ran on this computer instead: {speechStatus.fallback_note}</p>
               {/if}
+              {#if app.account}<UsageMeter />{/if}
             </div>
           {:else if !remote}
             <p class="small muted">Audio never leaves this computer. Works offline.</p>
@@ -536,20 +554,49 @@
         </div>
 
       {:else if area.id === "ai"}
+        <section aria-labelledby="polish-title">
+          <div class="section-head"><h2 id="polish-title">Polish</h2><span class="aside">Tidies what you said before it is pasted</span></div>
+          <div class="choices" role="radiogroup" aria-label="AI polish">
+            <label class="choice" class:selected={aiChoice === "off"}>
+              <input type="radio" name="polish" checked={aiChoice === "off"} onchange={() => chooseAi("off")} />
+              <strong>Off</strong>
+            </label>
+            <label class="choice" class:selected={aiChoice === "hams"}>
+              <input type="radio" name="polish" checked={aiChoice === "hams"} onchange={() => chooseAi("hams")} />
+              <strong>Hams cloud</strong>
+            </label>
+            <label class="choice" class:selected={aiChoice === "own"}>
+              <input type="radio" name="polish" checked={aiChoice === "own"} onchange={() => chooseAi("own")} />
+              <strong>Your own provider</strong>
+            </label>
+          </div>
+          {#if aiChoice === "off"}
+            <p class="small muted">Everything stays on this computer. Hams still tidies fillers and punctuation by itself.</p>
+          {/if}
+        </section>
+
+        {#if aiChoice !== "off"}
         <div class="panel stack">
+          {#if aiChoice === "hams"}
+            <p class="small"><strong>The words you dictated are sent to Hams' server</strong>, over HTTPS, as text and never audio. They are tidied there and not saved. Nothing to set up. Needs internet, and has a daily limit.</p>
+            <p class="small muted">Writes dictations and rewrites. Note and meeting summaries need your own provider, because they are long and can hold what other people said on a call. If the cloud can't be reached, Hams pastes your own words.</p>
+            {#if !app.account}
+              <p class="small error" role="alert">Sign in to use Hams cloud.</p>
+            {:else}
+              <UsageMeter />
+            {/if}
+          {:else}
           <div class="fields">
             <label class="field">
               <span>Provider</span>
               <select value={s.ai.provider} onchange={(e) => { trial = null; app.save({ ai: { ...s.ai, provider: e.currentTarget.value as AiProvider, model: "" } }); }}>
-                {#each providers as p (p.id)}<option value={p.id}>{p.label}</option>{/each}
+                {#each providers.filter((p) => p.id !== "off") as p (p.id)}<option value={p.id}>{p.label}</option>{/each}
               </select>
             </label>
-            {#if s.ai.provider !== "off"}
-              <label class="field">
-                <span>Model</span>
-                <input type="text" value={s.ai.model} placeholder={defaultModel || "model name"} onchange={(e) => app.save({ ai: { ...s.ai, model: e.currentTarget.value } })} />
-              </label>
-            {/if}
+            <label class="field">
+              <span>Model</span>
+              <input type="text" value={s.ai.model} placeholder={defaultModel || "model name"} onchange={(e) => app.save({ ai: { ...s.ai, model: e.currentTarget.value } })} />
+            </label>
           </div>
           {#if s.ai.provider === "custom" || s.ai.provider === "ollama"}
             <label class="field">
@@ -597,24 +644,24 @@
               </div>
             </div>
           {/if}
-          {#if s.ai.provider !== "off"}
-            <div class="fields">
-              <label class="field">
-                <span>Skip AI for dictations shorter than</span>
-                <select value={s.ai.smart_skip_words} onchange={(e) => app.save({ ai: { ...s.ai, smart_skip_words: Number(e.currentTarget.value) } })}>
-                  {#each [0, 2, 4, 6, 10] as n (n)}<option value={n}>{n === 0 ? "Never skip" : `${n} words`}</option>{/each}
-                </select>
-              </label>
-              <label class="field">
-                <span>Paste the plain text after</span>
-                <select value={s.ai.timeout_ms} onchange={(e) => app.save({ ai: { ...s.ai, timeout_ms: Number(e.currentTarget.value) } })}>
-                  {#each [3000, 6000, 10000, 20000] as n (n)}<option value={n}>{n / 1000} seconds</option>{/each}
-                </select>
-              </label>
-            </div>
-            <p class="muted small">If the AI changes a number or a “not”, Hams pastes your own words and tells you. This checks numbers and English words like “not” and “never”.</p>
           {/if}
+          <div class="fields">
+            <label class="field">
+              <span>Skip AI for dictations shorter than</span>
+              <select value={s.ai.smart_skip_words} onchange={(e) => app.save({ ai: { ...s.ai, smart_skip_words: Number(e.currentTarget.value) } })}>
+                {#each [0, 2, 4, 6, 10] as n (n)}<option value={n}>{n === 0 ? "Never skip" : `${n} words`}</option>{/each}
+              </select>
+            </label>
+            <label class="field">
+              <span>Paste the plain text after</span>
+              <select value={s.ai.timeout_ms} onchange={(e) => app.save({ ai: { ...s.ai, timeout_ms: Number(e.currentTarget.value) } })}>
+                {#each [3000, 6000, 10000, 20000] as n (n)}<option value={n}>{n / 1000} seconds</option>{/each}
+              </select>
+            </label>
+          </div>
+          <p class="muted small">If the AI changes a number or a “not”, Hams pastes your own words and tells you. This checks numbers and English words like “not” and “never”.</p>
         </div>
+        {/if}
 
         <section class="panel stack" aria-labelledby="try-title">
           <div class="spread">
@@ -755,7 +802,7 @@
           <li class="spread">
             <span>
               <strong class="label">AI polish</strong>
-              <span class="small muted block">{s.ai.provider === "off" ? "Off. Everything stays on this computer." : app.view?.has_api_key || !providers.find((p) => p.id === s.ai.provider)?.key ? "Ready to test" : "No API key saved yet"}</span>
+              <span class="small muted block">{s.ai.provider === "off" ? "Off. Everything stays on this computer." : s.ai.provider === "hams" ? (app.account ? "Hams cloud. Ready to test" : "Sign in to use Hams cloud") : app.view?.has_api_key || !providers.find((p) => p.id === s.ai.provider)?.key ? "Ready to test" : "No API key saved yet"}</span>
             </span>
             {#if s.ai.provider === "off"}<button class="small" onclick={() => (app.settingsArea = "ai")}>Set up</button>
             {:else}<button class="small" disabled={testingAi} onclick={testAi}>{testingAi ? "Testing…" : "Test"}</button>{/if}

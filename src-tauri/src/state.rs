@@ -8,7 +8,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::controller::Controller;
 use crate::input::{Binding, HotkeyAction, Matcher, Shortcut};
 use crate::llm::{LlmClient, Polisher};
-use crate::settings::{SecretCache, Settings, SettingsStore};
+use crate::settings::{AiProvider, SecretCache, Settings, SettingsStore};
 use crate::store::Store;
 use crate::stt::Transcriber;
 use crate::ui::TauriUi;
@@ -50,7 +50,12 @@ impl AppState {
 }
 
 pub fn make_polisher(secrets: &SecretCache, settings: &Settings) -> Arc<dyn Polisher> {
-    let key = if settings.ai.provider.needs_key() { secrets.get(settings.ai.provider) } else { None };
+    // Hams cloud takes the account's sign-in as its key; it is sent to Hams' own address only.
+    let key = match settings.ai.provider {
+        AiProvider::Hams => secrets.get_account(crate::account::SESSION_ACCOUNT),
+        provider if provider.needs_key() => secrets.get(provider),
+        _ => None,
+    };
     Arc::new(Arc::new(LlmClient::new(settings.ai.clone(), key)))
 }
 

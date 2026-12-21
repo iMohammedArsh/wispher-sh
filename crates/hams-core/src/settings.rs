@@ -42,6 +42,9 @@ pub enum AiProvider {
     Ollama,
     /// Any other OpenAI-compatible endpoint.
     Custom,
+    /// Hams' own server, with the account's sign-in as the key (`stt::routed::cloud_url`).
+    /// Opt-in: the text is sent to it. Nothing to type; the address is never configurable.
+    Hams,
 }
 
 impl AiProvider {
@@ -55,11 +58,13 @@ impl AiProvider {
             AiProvider::Anthropic => "anthropic",
             AiProvider::Ollama => "ollama",
             AiProvider::Custom => "custom",
+            AiProvider::Hams => "hams",
         }
     }
 
+    /// Whether an API key must be saved for this provider. Hams cloud uses the sign-in instead.
     pub fn needs_key(self) -> bool {
-        !matches!(self, AiProvider::Off | AiProvider::Ollama)
+        !matches!(self, AiProvider::Off | AiProvider::Ollama | AiProvider::Hams)
     }
 }
 

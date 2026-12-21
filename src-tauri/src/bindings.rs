@@ -11,6 +11,7 @@ use specta_typescript::Typescript;
 
 use crate::account::Account;
 use crate::accounts::AccountStatus;
+use crate::cloud_usage::CloudUsage;
 use crate::commands::{ModelProgress, RestyleResult, SettingsView, SpeechProbe, SpeechStatus, StyleInfo};
 use crate::controller::Status;
 use crate::mystyle::StyleView;
@@ -40,6 +41,7 @@ fn generate() -> String {
         .register::<ModelProgress>()
         .register::<StyleInfo>()
         .register::<StyleView>()
+        .register::<CloudUsage>()
         .register::<Permissions>()
         .register::<RestyleResult>()
         .register::<UpdateInfo>()

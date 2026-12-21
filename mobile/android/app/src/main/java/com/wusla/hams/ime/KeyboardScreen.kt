@@ -1,6 +1,8 @@
 package com.wusla.hams.ime
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -8,6 +10,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -72,6 +75,8 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import com.wusla.hams.R
 import com.wusla.hams.core.BoxAction
+import com.wusla.hams.core.CloudUsage
+import com.wusla.hams.core.Delivery
 import com.wusla.hams.core.Dictation
 import com.wusla.hams.core.DictationKind
 import com.wusla.hams.core.FieldKind
@@ -83,6 +88,7 @@ import com.wusla.hams.core.Parse
 import com.wusla.hams.core.Phase
 import com.wusla.hams.core.SettingsDoc
 import com.wusla.hams.core.Snippet
+import com.wusla.hams.core.UsageWords
 import com.wusla.hams.core.io
 import com.wusla.hams.ui.components.HamsIcon
 import com.wusla.hams.ui.components.LevelBars
@@ -91,6 +97,7 @@ import com.wusla.hams.ui.components.VoiceEnd
 import com.wusla.hams.ui.components.VoiceHint
 import com.wusla.hams.ui.components.diffOf
 import com.wusla.hams.ui.components.liveTail
+import com.wusla.hams.ui.components.rememberReducedMotion
 import com.wusla.hams.ui.components.runs
 import com.wusla.hams.ui.components.voiceGesture
 import com.wusla.hams.ui.theme.HamsShape
@@ -113,7 +120,7 @@ private val RECORDER_HEIGHT = 172.dp
 private const val SPACE_LEFT = 3.0f / 8.6f
 private const val SPACE_RIGHT = 2.2f / 8.6f
 
-/** One height in every phase, so the app above never jumps. */
+/** One height in every phase, so the app above never jumps (the floating voice bar is the one exception). */
 private val KEYBOARD_HEIGHT = 300.dp
 
 /**
@@ -280,7 +287,13 @@ fun KeyboardScreen(service: HamsKeyboardService) {
         typing = on
         if (KeyboardMode.remembers(editor.kind)) tipPrefs.edit().putBoolean("typing", on).apply()
     }
-    val typingLanguage = KeyboardMode.typingLanguage(language, languages)
+    // Keys picked under "Type in" without touching the speech languages; kept until a dictation language is picked.
+    var typeIn by remember { mutableStateOf(tipPrefs.getString("type_language", "").orEmpty()) }
+    fun setTypeIn(code: String) {
+        typeIn = code
+        tipPrefs.edit().putString("type_language", code).apply()
+    }
+    val typingLanguage = KeyboardMode.typingLanguage(language, languages, typeIn)
     val ownLayout = remember(typingLanguage) { service.layout(Layouts.idFor(typingLanguage)) }
     val ownIsLatin = ownLayout.scripts == listOf("LATIN")
     // A second language script keeps English letters one tap away, and password boxes start there.
@@ -292,9 +305,46 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     val letters = if (english) englishLayout else ownLayout
     // Spelling is fixed for English letters only: the word list is English.
     val englishLetters = english || typingLanguage == "en"
+    // The chances reach the keys through a state, so a new guess redraws them and nothing is composed again.
+    val guess by rememberUpdatedState(if (englishLetters && editor.corrects && !numbers) offer.odds else null)
+    val oddsOf = remember { { guess } }
 
-    Box(Modifier.fillMaxWidth().background(c.ground).navigationBarsPadding().height(KEYBOARD_HEIGHT)) {
-        Column(Modifier.fillMaxSize().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 8.dp)) {
+    // While Hams listens and writes, the keyboard folds into the floating voice bar, so the app
+    // behind keeps the screen. `floating` remembers that this dictation began in the bar.
+    var floating by remember { mutableStateOf(false) }
+    var lingering by remember { mutableStateOf(false) }
+    val reduced = rememberReducedMotion()
+    val panelOpen = picker || saved != null
+    LaunchedEffect(status.phase, editor.kind, panelOpen) {
+        when (status.phase) {
+            Phase.RECORDING ->
+                if (KeyboardMode.floats(Phase.RECORDING, false, false, editor.kind, panelOpen)) { floating = true; lingering = false }
+                else floating = false
+            Phase.TRANSCRIBING, Phase.POLISHING, Phase.DELIVERING -> Unit
+            Phase.DONE -> if (floating) {
+                // "Written" stays a moment, then the keys come back.
+                lingering = true
+                delay(800)
+                lingering = false
+                floating = false
+            }
+            Phase.IDLE, Phase.ERROR -> { floating = false; lingering = false }
+        }
+    }
+    val floats = KeyboardMode.floats(status.phase, floating, lingering, editor.kind, panelOpen)
+    // Hams cloud is nearly used up (the numbers kept on this phone; the app looks again after each dictation).
+    var cloudNote by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(dataVersion, status.phase == Phase.RECORDING) {
+        cloudNote = io {
+            if (!usesCloud()) null else CloudUsage.parse(cloudUsageJson(false))?.let { UsageWords.keyboard(it, System.currentTimeMillis() / 1000) }
+        }.getOrNull()
+    }
+    val fold by animateFloatAsState(if (floats) 1f else 0f, tween(if (reduced) 0 else 180, easing = FastOutSlowInEasing), label = "fold")
+
+    // The one deliberate exception to the fixed height: the window keeps its size, but while the bar
+    // floats it only claims the bar's own space (see `onComputeInsets`), and its background clears.
+    Box(Modifier.fillMaxWidth().background(c.ground.copy(alpha = 1f - fold)).navigationBarsPadding().height(KEYBOARD_HEIGHT)) {
+        Column(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - fold }.padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 8.dp)) {
             Strip(
                 modifier = Modifier.fillMaxWidth().height(46.dp),
                 typing = typing,
@@ -353,7 +403,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
             Spacer(Modifier.height(8.dp))
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 // Over the letters the recorder grows out of the space bar; the keys stay put behind it.
-                val onKeys = recording && typing
+                val onKeys = recording && typing && !floats
                 val grown by animateFloatAsState(if (onKeys) 1f else 0f, tween(180, easing = FastOutSlowInEasing), label = "recorder")
                 Column(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - 0.75f * grown }) {
                     if (typing) {
@@ -365,7 +415,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                             editor = editor,
                             preview = editor.kind != FieldKind.PASSWORD,
                             // The guess is English; other letters and the number page are left as they are.
-                            odds = if (englishLetters && editor.corrects && !numbers) offer.odds else null,
+                            odds = oddsOf,
                             // Undo is for the last dictation, which is no longer the last thing in the box.
                             onType = { service.key(it, englishLetters); edited() },
                             onBackspace = { presses.flush(); service.backspace(); edited() },
@@ -386,7 +436,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                             onNumbers = { numbers = !numbers },
                             onOtherScript = { english = !english; numbers = false },
                             language = languageLabel(language),
-                            onLanguage = { if (languages.size >= 2) picker = true else service.openApp("languages") },
+                            onLanguage = { picker = true },
                             onLongLanguage = { picker = true },
                             onTyped = ::edited,
                             onNotice = ::say,
@@ -406,7 +456,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                             service = service,
                             editor = editor,
                             language = languageLabel(language),
-                            onLanguage = { if (languages.size >= 2) picker = true else service.openApp("languages") },
+                            onLanguage = { picker = true },
                             onLongLanguage = { picker = true },
                             onTyped = ::edited,
                         )
@@ -427,20 +477,50 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                 }
                 if (typing) {
                     if (onKeys || grown > 0f) RecorderCard(grown, blocks = onKeys) { recorder(Modifier.fillMaxSize(), true) }
-                } else if (recording) {
+                } else if (recording && !floats) {
                     recorder(Modifier.fillMaxSize().background(c.ground).pointerInput(Unit) { detectTapGestures { } }, false)
                 }
             }
+        }
+        AnimatedVisibility(
+            visible = floats,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = fadeIn(tween(if (reduced) 0 else 160)),
+            exit = ExitTransition.None,
+        ) {
+            VoiceBar(
+                service = service,
+                phase = status.phase,
+                kind = status.kind,
+                locked = status.locked,
+                paused = paused,
+                partial = partial,
+                liveWords = status.preview || status.kind == DictationKind.COMMAND,
+                // A private box types words in but keeps them off the screen.
+                showWords = !editor.private,
+                level = level,
+                seconds = seconds,
+                copied = Hams.lastDelivery == Delivery.COPIED,
+                note = cloudNote,
+                onNotice = { notice = it },
+            )
         }
         if (picker) {
             LanguagePanel(
                 current = language,
                 codes = languages,
                 catalog = catalog,
+                typeIn = typeIn,
                 onPick = { code ->
                     picker = false
                     language = code
+                    // Picking what to dictate in puts the keys back with it.
+                    setTypeIn("")
                     scope.launch { io { setLanguage(code) }.onFailure { notice = it.message } }
+                },
+                onType = { code ->
+                    picker = false
+                    setTypeIn(code)
                 },
                 onAdd = { picker = false; service.openApp("languages") },
                 onClose = { picker = false },
@@ -811,7 +891,9 @@ private fun LanguagePanel(
     current: String,
     codes: List<String>,
     catalog: Map<String, Lang>,
+    typeIn: String,
     onPick: (String) -> Unit,
+    onType: (String) -> Unit,
     onAdd: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -833,6 +915,16 @@ private fun LanguagePanel(
                 LanguageRow(lang?.title ?: code.uppercase(), lang?.subtitle, current == code) { onPick(code) }
             }
             LanguageRow("Add a language", "Choose from every language Whisper knows", false, onClick = onAdd)
+            // Keys for any language, whatever is dictated: this changes the letters and nothing else.
+            Text("Type in", style = HamsType.section, color = c.text, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp, start = 8.dp))
+            Text("Changes the keys only. Dictation stays as it is.", style = HamsType.small, color = c.muted, modifier = Modifier.padding(start = 8.dp, bottom = 4.dp))
+            LanguageRow("Same as dictation", "The keys follow the language above", typeIn.isEmpty()) { onType("") }
+            // Your languages first, then the rest by name. Chinese, Japanese and Korean need a conversion engine, so they have no keys.
+            val typable = catalog.values.filter { it.code !in Layouts.NO_KEYS }
+            val mine = codes.mapNotNull { code -> typable.firstOrNull { it.code == code } }
+            (mine + typable.filter { it !in mine }.sortedBy { it.name }).forEach { lang ->
+                LanguageRow(lang.title, lang.subtitle, typeIn == lang.code) { onType(lang.code) }
+            }
         }
     }
 }
@@ -1196,7 +1288,7 @@ private fun VoicePanel(
 
 /** A round action on the recorder. A null `icon` draws the pause glyph (two bars). */
 @Composable
-private fun RoundButton(icon: Int?, description: String, filled: Boolean, size: Dp = 52.dp, onClick: () -> Unit) {
+internal fun RoundButton(icon: Int?, description: String, filled: Boolean, size: Dp = 52.dp, onClick: () -> Unit) {
     val c = Tokens.colors
     Box(
         Modifier

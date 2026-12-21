@@ -40,7 +40,12 @@ export type AiProvider = "off" | "gemini" | "open_ai" | "groq" | "open_router" |
 /**  Local models through Ollama's OpenAI-compatible endpoint. No key needed. */
 "ollama" | 
 /**  Any other OpenAI-compatible endpoint. */
-"custom";
+"custom" | 
+/**
+ *  Hams' own server, with the account's sign-in as the key (`stt::routed::cloud_url`).
+ *  Opt-in: the text is sent to it. Nothing to type; the address is never configurable.
+ */
+"hams";
 
 export type AiSettings = AiSettings_Serialize | AiSettings_Deserialize;
 
@@ -73,6 +78,43 @@ export type AiSettings_Serialize = {
 export type AppRule = {
 	app: string,
 	style: Style,
+};
+
+/**  One window: words used out of the limit, and when it ends (unix seconds; none until it starts). */
+export type CloudMeter = CloudMeter_Serialize | CloudMeter_Deserialize;
+
+/**  One window: words used out of the limit, and when it ends (unix seconds; none until it starts). */
+export type CloudMeter_Deserialize = {
+	used: number,
+	limit: number,
+	resets_at?: number | null,
+};
+
+/**  One window: words used out of the limit, and when it ends (unix seconds; none until it starts). */
+export type CloudMeter_Serialize = {
+	used: number,
+	limit: number,
+	resets_at: number | null,
+};
+
+export type CloudUsage = CloudUsage_Serialize | CloudUsage_Deserialize;
+
+export type CloudUsage_Deserialize = {
+	plan: string,
+	/**  The 5-hour window. */
+	session: CloudMeter_Deserialize,
+	week: CloudMeter_Deserialize,
+	/**  Unix seconds when the server said this, so an offline copy can say how old it is. */
+	fetched_at?: number,
+};
+
+export type CloudUsage_Serialize = {
+	plan: string,
+	/**  The 5-hour window. */
+	session: CloudMeter_Serialize,
+	week: CloudMeter_Serialize,
+	/**  Unix seconds when the server said this, so an offline copy can say how old it is. */
+	fetched_at: number,
 };
 
 export type DeliveryMode = 

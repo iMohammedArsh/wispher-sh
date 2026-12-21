@@ -4,7 +4,7 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,6 +96,14 @@ internal class Presses {
     }
 }
 
+/** The chance of each letter before and after the latest change, which the keys draw between. */
+private class Grow {
+    val from = FloatArray(26)
+    var to: FloatArray = NO_ODDS
+}
+
+private val NO_ODDS = FloatArray(26)
+
 /** Where a letter key is, and which key that is. Found again by touch, so the likely keys can be the ones hit. */
 private class Entry(val rect: Rect, val def: () -> KeyDef)
 
@@ -114,8 +123,11 @@ internal fun LetterPad(
     symbols: Boolean,
     editor: HamsKeyboardService.Editor,
     preview: Boolean,
-    /** How likely each letter a to z is next, or null: the likely keys are drawn a little bigger and easier to hit. */
-    odds: FloatArray?,
+    /**
+     * How likely each letter a to z is next, or null: the likely keys are drawn a little bigger and
+     * easier to hit. A function, so a change redraws the keys without composing the pad again.
+     */
+    odds: () -> FloatArray?,
     onType: (String) -> Unit,
     onBackspace: () -> Unit,
     onDeleteWord: () -> Unit,
@@ -146,10 +158,23 @@ internal fun LetterPad(
     val typeNow by rememberUpdatedState<(String) -> Unit> { typed(it) }
     val previewNow by rememberUpdatedState(preview)
     val oddsNow by rememberUpdatedState(odds)
+    // How big each key is drawn is worked out as it is drawn, from where the chances were and where
+    // they are going, so nothing here is composed again while a key grows.
+    val grow = remember { Grow() }
+    val blend = remember { Animatable(1f) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { oddsNow() }.collect { next ->
+            val at = blend.value
+            for (i in 0 until 26) grow.from[i] += (grow.to[i] - grow.from[i]) * at
+            grow.to = next ?: NO_ODDS
+            blend.snapTo(0f)
+            blend.animateTo(1f, tween(90))
+        }
+    }
     val entries = remember { HashMap<Int, Entry>() }
     // A thumb lands off-centre: near the edge of two keys, the one the next letter is likelier to be wins.
     fun resolve(x: Float, y: Float): Entry? {
-        val guess = oddsNow ?: return null
+        val guess = oddsNow() ?: return null
         val all = entries.values.toList()
         val spots = ArrayList<TouchModel.Spot>(all.size)
         val kept = ArrayList<Entry>(all.size)
@@ -205,9 +230,7 @@ internal fun LetterPad(
                             val density = LocalDensity.current
                             val id = index * 100 + col
                             DisposableEffect(id) { onDispose { entries.remove(id) } }
-                            val letter = def.text.singleOrNull()?.lowercaseChar()
-                            val chance = if (odds != null && letter != null && letter in 'a'..'z') odds[letter - 'a'] else 0f
-                            val grown by animateFloatAsState(TouchModel.grow(chance), tween(90), label = "key")
+                            val letter = def.text.singleOrNull()?.lowercaseChar()?.takeIf { it in 'a'..'z' }
                             Box(
                                 Modifier
                                     .weight(1f)
@@ -278,8 +301,10 @@ internal fun LetterPad(
                                     Modifier
                                         .fillMaxSize()
                                         .graphicsLayer {
-                                            scaleX = grown
-                                            scaleY = grown
+                                            val chance = if (letter == null) 0f else grow.from[letter - 'a'] + (grow.to[letter - 'a'] - grow.from[letter - 'a']) * blend.value
+                                            val size = TouchModel.grow(chance)
+                                            scaleX = size
+                                            scaleY = size
                                         }
                                         .clip(RoundedCornerShape(HamsShape.key))
                                         .background(c.surface),

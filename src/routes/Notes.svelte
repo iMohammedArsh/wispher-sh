@@ -91,6 +91,9 @@
   const totalMs = $derived(notes.reduce((a, n) => a + n.duration_ms, 0));
   const unfiled = $derived(notes.filter((n) => n.project_id === null).length);
   const aiOff = $derived(app.settings?.ai.provider === "off");
+  // Hams cloud polish writes dictations and rewrites, not summaries of recordings.
+  const cloudOnly = $derived(app.settings?.ai.provider === "hams");
+  const noSummary = $derived(aiOff || cloudOnly);
   const projectName = (id: number | null) => projects.find((p) => p.id === id)?.name ?? "";
 
   // Looking at a project, a new note goes into it.
@@ -300,7 +303,7 @@
           <div class="notice bad"><span class="grow">{status.message}</span><button class="small" onclick={() => api.openPermissionSettings("system_audio")}>Open System Settings</button></div>
         {/if}
         <p class="muted small">
-          Saved as you go: if Hams closes, what's here is kept.{aiOff ? "" : " When you finish, only the text is sent for the summary."}
+          Saved as you go: if Hams closes, what's here is kept.{noSummary ? "" : " When you finish, only the text is sent for the summary."}
         </p>
         <div class="transcript live-text">
           {#if live}
@@ -358,7 +361,7 @@
             <button class="small" onclick={() => app.run(() => api.copy(note.summary), "Summary copied")}><Icon name="copy" size={14} />Copy summary</button>
           {/if}
           <button class="small" onclick={() => app.run(() => api.copy(noteMarkdown(note, meta(note))), "Copied as Markdown")}><Icon name="copy" size={14} />Copy as Markdown</button>
-          {#if !aiOff}
+          {#if !noSummary}
             <button class="small" disabled={summarizing !== null} onclick={() => summarize(note)}>
               <Icon name="rewrite" size={14} />{summarizing === note.id ? "Writing…" : note.summary ? "Rewrite summary" : "Write summary"}
             </button>
@@ -378,6 +381,8 @@
           </section>
         {:else if aiOff}
           <p class="small muted">Turn on an AI provider to get a title, key points, decisions and action items. <button class="ghost small" onclick={() => app.openSettings("ai")}>Open AI settings</button></p>
+        {:else if cloudOnly}
+          <p class="small muted">Hams cloud polishes dictations but doesn't write summaries. Use your own AI provider to get a title, key points, decisions and action items. <button class="ghost small" onclick={() => app.openSettings("ai")}>Open AI settings</button></p>
         {/if}
 
         <section aria-label="Transcript">

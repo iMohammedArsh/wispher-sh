@@ -1,6 +1,7 @@
 package com.wusla.hams.ime
 
 import com.wusla.hams.core.FieldKind
+import com.wusla.hams.core.Phase
 
 /** When the keyboard shows letters and when it shows the mic (unit-tested). */
 object KeyboardMode {
@@ -15,6 +16,23 @@ object KeyboardMode {
     /** Hams never listens in a password box. */
     fun micShown(kind: FieldKind): Boolean = kind != FieldKind.PASSWORD
 
+    /**
+     * Whether the keyboard has folded into the floating voice bar: from the moment Hams listens
+     * until the words are written, so the app behind gets the screen while the person talks.
+     * [wasFloating] keeps it up through the writing that follows a recording that floated, and
+     * [lingering] is the short "Written" moment after it. Not in a password box (Hams doesn't
+     * listen there), and not while the language list or saved snippets are open over the keys.
+     */
+    fun floats(phase: Phase, wasFloating: Boolean, lingering: Boolean, kind: FieldKind, panelOpen: Boolean): Boolean {
+        if (kind == FieldKind.PASSWORD || panelOpen) return false
+        return when (phase) {
+            Phase.RECORDING -> true
+            Phase.TRANSCRIBING, Phase.POLISHING, Phase.DELIVERING -> wasFloating
+            Phase.DONE -> wasFloating && lingering
+            Phase.IDLE, Phase.ERROR -> false
+        }
+    }
+
     /** A choice made in a box that forced the keys is not a choice for every other box. */
     fun remembers(kind: FieldKind): Boolean =
         kind != FieldKind.PASSWORD && kind != FieldKind.NUMBER && kind != FieldKind.PHONE
@@ -23,7 +41,13 @@ object KeyboardMode {
     fun wantsLatin(kind: FieldKind): Boolean =
         kind == FieldKind.PASSWORD || kind == FieldKind.EMAIL || kind == FieldKind.URL
 
-    /** The language whose keys to show: the one picked on the chip, else the main one. */
-    fun typingLanguage(picked: String, languages: List<String>): String =
-        picked.takeIf { it.isNotEmpty() && it != "auto" } ?: languages.firstOrNull { it != "auto" } ?: "en"
+    /**
+     * The language whose keys to show: one picked under "Type in" (keys only, the speech languages
+     * stay as they are), else the one picked on the chip, else the main one.
+     */
+    fun typingLanguage(picked: String, languages: List<String>, typeIn: String = ""): String =
+        typeIn.takeIf { it.isNotEmpty() && it !in Layouts.NO_KEYS }
+            ?: picked.takeIf { it.isNotEmpty() && it != "auto" }
+            ?: languages.firstOrNull { it != "auto" }
+            ?: "en"
 }

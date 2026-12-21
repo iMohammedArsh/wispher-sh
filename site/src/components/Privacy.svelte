@@ -37,7 +37,7 @@
           <svg class="ic-net" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M18 16l.8 2.2L21 19l-2.2.8L18 22l-.8-2.2L15 19l2.2-.8z" /></svg>
           <div>
             <div class="what" id="ledger-polish">AI polish</div>
-            <div class="where">{#if polish}The written text only, to the provider you chose, with your key from the keychain.{:else}Off, so nothing is sent.{/if}</div>
+            <div class="where">{#if polish}The written text only, to Hams cloud or to the provider you chose (with your key from the keychain).{:else}Off, so nothing is sent.{/if}</div>
           </div>
           <button type="button" class="toggle" role="switch" aria-checked={polish} aria-labelledby="ledger-polish" onclick={() => (polish = !polish)}><span class="knob"></span></button>
         </div>

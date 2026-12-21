@@ -246,7 +246,7 @@
                   Hams needs about a week, 60 messages and 1,500 words. On the Mac it learns from what you dictate; your phone's keyboard adds what you type there.
                 </p>
               {:else}
-                <p class="small">Your style is ready. To write it, Hams shows about 40 of your recent messages to your AI provider, once. Email addresses, links and long numbers are hidden first. Only a short description is kept, and it is saved to your account so your other devices can write like you too. Your messages stay on this computer.</p>
+                <p class="small">Your style is ready. To write it, Hams shows about 40 of your recent messages to {s?.ai.provider === "hams" ? "Hams cloud" : "your AI provider"}, once. Email addresses, links and long numbers are hidden first. Only a short description is kept, and it is saved to your account so your other devices can write like you too. Your messages stay on this computer.</p>
                 {#if mine.ai_ready}
                   <div><button class="primary" onclick={() => studyMine(true)} disabled={studying}>{#if studying}<span class="spinner"></span>Studying…{:else}Make my style{/if}</button></div>
                 {:else}

@@ -75,6 +75,18 @@ impl AppError {
             AppError::Transcription(why) if why.contains("network client") => {
                 said("Hams couldn't reach the speech server. Check your internet and try again.")
             }
+            AppError::Polish(why) if why == "Hams cloud: sign in first" => {
+                said("Sign in to use Hams cloud polish, or choose another provider in Settings → AI.")
+            }
+            AppError::Polish(why) if why == "Hams cloud: sign-in refused" => {
+                said("Hams cloud didn't accept your sign-in. Sign out and sign in again.")
+            }
+            AppError::Polish(why) if why == "Hams cloud: could not reach it" => {
+                said("Can't reach Hams cloud. Check your internet.")
+            }
+            // Written by Hams' server for a person (daily limit, switched off); never holds their words.
+            AppError::Polish(why) if why.starts_with("Hams cloud: ") => said(why),
+            AppError::Polish(why) if why.starts_with("Hams cloud polish writes") => said(why),
             AppError::Polish(why) if why.contains("no API key") => {
                 said("AI polish needs a key. Add one in Settings → AI polish, or turn it off.")
             }
@@ -130,6 +142,9 @@ mod tests {
             (AppError::Audio("could not read microphone format: x".into()), "stopped working"),
             (AppError::Polish("401 Unauthorized: bad key".into()), "refused the key"),
             (AppError::Polish("no API key saved for this provider".into()), "needs a key"),
+            (AppError::Polish("Hams cloud: sign in first".into()), "Sign in to use Hams cloud"),
+            (AppError::Polish("Hams cloud: sign-in refused".into()), "Sign out and sign in"),
+            (AppError::Polish("Hams cloud: could not reach it".into()), "Check your internet"),
             (AppError::Model("download interrupted: connection reset".into()), "carries on"),
             (AppError::Delivery("could not create a key event".into()), "Accessibility"),
             (AppError::Storage("database is locked".into()), "couldn't save"),

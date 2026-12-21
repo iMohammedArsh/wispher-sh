@@ -73,6 +73,11 @@ pub struct Request {
 
 pub trait Polisher: Send + Sync {
     fn enabled(&self) -> bool;
+    /// Whether this can write note and meeting summaries. Hams cloud polish can't: those are
+    /// long, and hold what other people said on a call.
+    fn writes_summaries(&self) -> bool {
+        self.enabled()
+    }
     fn run(&self, request: Request) -> BoxFuture<'static, AppResult<String>>;
     /// About how many words of transcript fit in one request.
     fn context_words(&self) -> usize {
@@ -82,11 +87,17 @@ pub trait Polisher: Send + Sync {
 
 const UNPROTECTED: &str = "the AI server's address must start with https://, unless it is on this computer or your own network";
 
+/// Said when a task Hams cloud doesn't do is asked of it.
+const CLOUD_DICTATION_ONLY: &str = "Hams cloud polish writes dictations and rewrites. Summaries and reports need your own AI provider in Settings → AI.";
+
 /// Talks to Gemini, Anthropic, or anything OpenAI-compatible.
 pub struct LlmClient {
     settings: AiSettings,
+    /// The provider's API key. For [`AiProvider::Hams`], the account's sign-in token.
     api_key: Option<String>,
     http: reqwest::Client,
+    /// Hams cloud's address. Fixed unless a test (or the Android emulator) says otherwise.
+    cloud_url: String,
 }
 
 impl LlmClient {
@@ -98,7 +109,19 @@ impl LlmClient {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap_or_default();
-        Self { settings, api_key, http }
+        Self { settings, api_key, http, cloud_url: crate::stt::cloud_url() }
+    }
+
+    /// For tests and the emulator: another address for Hams cloud.
+    pub fn with_cloud_url(mut self, url: String) -> Self {
+        self.cloud_url = url;
+        self
+    }
+
+    /// One request with a system and a user message, to the configured provider. Used by the
+    /// Hams server to pass cloud polish on to its own model.
+    pub async fn chat(self: std::sync::Arc<Self>, system: String, user: String) -> AppResult<String> {
+        self.call(system, user, Duration::ZERO).await
     }
 
     pub fn default_model(provider: AiProvider) -> &'static str {
@@ -109,6 +132,8 @@ impl LlmClient {
             AiProvider::OpenRouter => "openai/gpt-4.1-mini",
             AiProvider::Anthropic => "claude-haiku-5-5",
             AiProvider::Ollama => "llama3.2",
+            // Hams chooses the model on its side; this only fills the field.
+            AiProvider::Hams => "hams",
             AiProvider::Custom | AiProvider::Off => "",
         }
     }
@@ -128,6 +153,8 @@ impl LlmClient {
             AiProvider::Groq => "https://api.groq.com/openai/v1".into(),
             AiProvider::OpenRouter => "https://openrouter.ai/api/v1".into(),
             AiProvider::Ollama if custom.is_empty() => "http://127.0.0.1:11434/v1".into(),
+            // Never the typed address: the sign-in goes to Hams cloud and nowhere else.
+            AiProvider::Hams => format!("{}/v1", self.cloud_url.trim_end_matches('/')),
             _ => custom.to_string(),
         }
     }
@@ -135,6 +162,9 @@ impl LlmClient {
     async fn call(self: std::sync::Arc<Self>, system: String, user: String, min_timeout: Duration) -> AppResult<String> {
         let provider = self.settings.provider;
         let key = self.api_key.clone().unwrap_or_default();
+        if provider == AiProvider::Hams && key.is_empty() {
+            return Err(AppError::Polish("Hams cloud: sign in first".into()));
+        }
         if provider.needs_key() && key.is_empty() {
             return Err(AppError::Polish("no API key saved for this provider".into()));
         }
@@ -193,7 +223,11 @@ impl LlmClient {
         let timeout = Duration::from_millis(self.settings.timeout_ms).max(min_timeout);
         let response = request.timeout(timeout).send().await.map_err(|e| {
             // Never echo the URL: some providers put credentials there.
-            AppError::Polish(if e.is_timeout() { "timed out".into() } else { "could not reach the AI provider".into() })
+            AppError::Polish(match (e.is_timeout(), provider == AiProvider::Hams) {
+                (true, _) => "timed out".into(),
+                (false, true) => "Hams cloud: could not reach it".into(),
+                (false, false) => "could not reach the AI provider".into(),
+            })
         })?;
         let status = response.status();
         let body: Value = response.json().await.unwrap_or(Value::Null);
@@ -202,6 +236,13 @@ impl LlmClient {
                 .pointer("/error/message")
                 .and_then(Value::as_str)
                 .unwrap_or("request failed");
+            if provider == AiProvider::Hams {
+                // What Hams cloud says is written by us and never holds what was dictated.
+                return Err(AppError::Polish(match status.as_u16() {
+                    401 | 403 => "Hams cloud: sign-in refused".into(),
+                    _ => format!("Hams cloud: {}", truncate(message, 160)),
+                }));
+            }
             return Err(AppError::Polish(format!("{status}: {}", truncate(message, 160))));
         }
         let text = match provider {
@@ -227,14 +268,22 @@ impl Polisher for std::sync::Arc<LlmClient> {
     /// Ollama silently cuts off what doesn't fit its small default context, so
     /// give it a long recording in much smaller parts.
     fn context_words(&self) -> usize {
-        if self.settings.provider == AiProvider::Ollama { 1_500 } else { 6_000 }
+        // Hams cloud runs a small model on the Hams server, with the same limit.
+        if matches!(self.settings.provider, AiProvider::Ollama | AiProvider::Hams) { 1_500 } else { 6_000 }
     }
 
     fn enabled(&self) -> bool {
         self.settings.provider != AiProvider::Off
     }
 
+    fn writes_summaries(&self) -> bool {
+        self.enabled() && self.settings.provider != AiProvider::Hams
+    }
+
     fn run(&self, request: Request) -> BoxFuture<'static, AppResult<String>> {
+        if self.settings.provider == AiProvider::Hams && matches!(request.task, Task::Summarize { .. } | Task::Report { .. }) {
+            return Box::pin(async { Err(AppError::Polish(CLOUD_DICTATION_ONLY.into())) });
+        }
         let (system, user) = prompts::build(&request);
         let client = std::sync::Arc::clone(self);
         Box::pin(client.call(system, user, request.task.min_timeout()))
@@ -294,6 +343,80 @@ mod tests {
             }
         });
         (format!("http://{address}/v1"), hits)
+    }
+
+    /// Answers once with `status` and `body`, keeping what it was sent.
+    async fn capture(status: &str, body: &str) -> (String, Arc<std::sync::Mutex<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let seen = Arc::new(std::sync::Mutex::new(String::new()));
+        let kept = Arc::clone(&seen);
+        let reply = format!("HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+        tokio::spawn(async move {
+            if let Ok((mut socket, _)) = listener.accept().await {
+                let mut buf = vec![0u8; 16384];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                *kept.lock().unwrap() = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+        });
+        (format!("http://{address}"), seen)
+    }
+
+    fn hams(cloud: &str, key: Option<&str>) -> Arc<LlmClient> {
+        // A typed address must make no difference to where the sign-in goes.
+        let settings = AiSettings { provider: AiProvider::Hams, base_url: "https://elsewhere.invalid/v1".into(), ..AiSettings::default() };
+        Arc::new(LlmClient::new(settings, key.map(String::from)).with_cloud_url(cloud.into()))
+    }
+
+    fn polish_request() -> Request {
+        Request { task: Task::Polish { transcript: "um hello there".into() }, style_prompt: String::new(), vocabulary: vec![] }
+    }
+
+    #[tokio::test]
+    async fn hams_cloud_sends_the_sign_in_to_its_own_address_only() {
+        let (cloud, seen) = capture("200 OK", r#"{"choices":[{"message":{"content":"Hello there."}}]}"#).await;
+        let client = hams(&cloud, Some("session-token"));
+        let polished = client.run(polish_request()).await.unwrap();
+        assert_eq!(polished, "Hello there.");
+        let sent = seen.lock().unwrap().to_lowercase();
+        assert!(sent.starts_with("post /v1/chat/completions "), "{sent}");
+        assert!(sent.contains("authorization: bearer session-token"), "{sent}");
+    }
+
+    #[tokio::test]
+    async fn hams_cloud_without_a_sign_in_makes_no_request() {
+        let (cloud, seen) = capture("200 OK", "{}").await;
+        let error = hams(&cloud, None).run(polish_request()).await.unwrap_err();
+        assert_eq!(error.to_string(), "AI polish: Hams cloud: sign in first");
+        assert!(seen.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn hams_cloud_does_not_write_summaries_or_reports() {
+        let (cloud, seen) = capture("200 OK", "{}").await;
+        let client = hams(&cloud, Some("session-token"));
+        assert!(client.enabled() && !client.writes_summaries());
+        for task in [
+            Task::Summarize { transcript: "x".into(), of: SummaryOf::Recording, meeting: false, projects: None },
+            Task::Report { transcript: "x".into() },
+        ] {
+            let request = Request { task, style_prompt: String::new(), vocabulary: vec![] };
+            let error = client.run(request).await.unwrap_err();
+            assert!(error.user_message().contains("your own AI provider"), "{error}");
+        }
+        assert!(seen.lock().unwrap().is_empty(), "nothing may be sent");
+    }
+
+    #[tokio::test]
+    async fn hams_cloud_failures_are_in_plain_words_and_hold_no_text() {
+        let (cloud, _) = capture("401 Unauthorized", r#"{"error":{"message":"The server refused the token."}}"#).await;
+        let error = hams(&cloud, Some("old")).run(polish_request()).await.unwrap_err();
+        assert!(error.user_message().contains("Sign out and sign in"), "{error}");
+
+        let (cloud, _) = capture("429 Too Many Requests", r#"{"error":{"message":"You've used today's Hams cloud polishes."}}"#).await;
+        let error = hams(&cloud, Some("token")).run(polish_request()).await.unwrap_err();
+        assert_eq!(error.user_message(), "You've used today's Hams cloud polishes.".replace("You've", "Hams cloud: You've"));
     }
 
     #[tokio::test]

@@ -867,6 +867,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_cancel(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_cloud_usage_json(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_default_ai_model(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_delete_model(
@@ -961,6 +963,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_set_speech_server(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_set_style_quick(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_settings_json(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_snippet_delete(
@@ -1002,6 +1006,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hams_mobile_checksum_method_hamsengine_undo_last(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_undo_rewrite(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_uses_cloud(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_warm_up(
     ): Int
@@ -1108,6 +1114,8 @@ internal object UniffiLib {
     ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_cloud_usage_json(`ptr`: Long,`refresh`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_default_ai_model(`ptr`: Long,`provider`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_delete_model(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1202,6 +1210,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_set_speech_server(`ptr`: Long,`url`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_set_style_quick(`ptr`: Long,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_settings_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_snippet_delete(`ptr`: Long,`id`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1243,6 +1253,8 @@ internal object UniffiLib {
     external fun uniffi_hams_mobile_fn_method_hamsengine_undo_last(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_undo_rewrite(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
+    external fun uniffi_hams_mobile_fn_method_hamsengine_uses_cloud(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_warm_up(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1469,6 +1481,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_cancel() and 0xFFFF) != 42416) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_cloud_usage_json() and 0xFFFF) != 48642) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_default_ai_model() and 0xFFFF) != 8639) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1610,6 +1625,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_set_speech_server() and 0xFFFF) != 16949) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_set_style_quick() and 0xFFFF) != 17116) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_settings_json() and 0xFFFF) != 62790) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1671,6 +1689,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_undo_rewrite() and 0xFFFF) != 33585) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_uses_cloud() and 0xFFFF) != 60834) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_warm_up() and 0xFFFF) != 16993) {
@@ -2659,6 +2680,14 @@ public interface HamsEngineInterface {
      */
     fun `cancel`()
     
+    /**
+     * JSON `CloudUsage` (`{plan, session: {used, limit, resets_at}, week, fetched_at}`), or
+     * "null" when there is none yet. Blocking when `refresh` (it asks Hams cloud; offline or
+     * signed out it falls back to the last numbers, or the error says why). Words used in a
+     * 5-hour session and a week, shared by every device on the account.
+     */
+    fun `cloudUsageJson`(`refresh`: kotlin.Boolean): kotlin.String
+    
     fun `defaultAiModel`(`provider`: kotlin.String): kotlin.String
     
     fun `deleteModel`(`id`: kotlin.String)
@@ -2897,6 +2926,12 @@ public interface HamsEngineInterface {
     fun `setSpeechServer`(`url`: kotlin.String, `token`: kotlin.String)
     
     /**
+     * For the test copy of the app only (it calls this when its package is the ".test" one):
+     * start My style after a few messages instead of a week, so the whole flow can be tried.
+     */
+    fun `setStyleQuick`(`on`: kotlin.Boolean)
+    
+    /**
      * `{"settings": {...}, "has_api_key": bool}`. The settings object is the
      * desktop app's `Settings` (see `src/lib/bindings.ts`); change fields in
      * place and send the whole object back to keep fields this app doesn't know.
@@ -3000,6 +3035,12 @@ public interface HamsEngineInterface {
      * Put back what Fix or Polite replaced, if their words are still right before the cursor.
      */
     fun `undoRewrite`(): kotlin.Boolean
+    
+    /**
+     * Whether dictation here uses Hams cloud (its speech, or its AI polish), so the app shows
+     * the word meters. Speech on the phone and a person's own AI never count.
+     */
+    fun `usesCloud`(): kotlin.Boolean
     
     /**
      * Load the speech model in the background so the first dictation is fast.
@@ -3377,6 +3418,27 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 }
     }
     
+    
+
+    
+    /**
+     * JSON `CloudUsage` (`{plan, session: {used, limit, resets_at}, week, fetched_at}`), or
+     * "null" when there is none yet. Blocking when `refresh` (it asks Hams cloud; offline or
+     * signed out it falls back to the last numbers, or the error says why). Words used in a
+     * 5-hour session and a week, shared by every device on the account.
+     */
+    @Throws(HamsException::class)override fun `cloudUsageJson`(`refresh`: kotlin.Boolean): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_cloud_usage_json(
+        it,
+        
+        FfiConverterBoolean.lower(`refresh`),_status)
+}
+    }
+    )
+    }
     
 
     
@@ -4180,6 +4242,23 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 
     
     /**
+     * For the test copy of the app only (it calls this when its package is the ".test" one):
+     * start My style after a few messages instead of a week, so the whole flow can be tried.
+     */override fun `setStyleQuick`(`on`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_set_style_quick(
+        it,
+        
+        FfiConverterBoolean.lower(`on`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * `{"settings": {...}, "has_api_key": bool}`. The settings object is the
      * desktop app's `Settings` (see `src/lib/bindings.ts`); change fields in
      * place and send the whole object back to keep fields this app doesn't know.
@@ -4525,6 +4604,23 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
     callWithHandle {
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_undo_rewrite(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Whether dictation here uses Hams cloud (its speech, or its AI polish), so the app shows
+     * the word meters. Speech on the phone and a person's own AI never count.
+     */override fun `usesCloud`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_uses_cloud(
         it,
         _status)
 }

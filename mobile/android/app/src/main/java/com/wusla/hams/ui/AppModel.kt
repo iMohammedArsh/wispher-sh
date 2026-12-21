@@ -8,6 +8,7 @@ import android.view.inputmethod.InputMethodManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.wusla.hams.core.CloudUsage
 import com.wusla.hams.core.DictionaryEntry
 import com.wusla.hams.core.Downloads
 import com.wusla.hams.core.Hams
@@ -17,6 +18,7 @@ import com.wusla.hams.core.Mic
 import com.wusla.hams.core.MyStyle
 import com.wusla.hams.core.ModelStatus
 import com.wusla.hams.core.Parse
+import com.wusla.hams.core.Phase
 import com.wusla.hams.core.SettingsDoc
 import com.wusla.hams.core.Stats
 import com.wusla.hams.core.Snippet
@@ -26,6 +28,8 @@ import com.wusla.hams.core.io
 import com.wusla.hams.core.whisperCodes
 import org.json.JSONArray
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 /** Is each setup step done? Drives onboarding and Home's checklist. */
@@ -79,6 +83,13 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
     /** How far Hams has got with learning how the person writes. */
     var myStyle by mutableStateOf<MyStyle?>(null)
         private set
+    /** Hams cloud words used in this session and this week, when Hams cloud is in use. */
+    var cloudUsage by mutableStateOf<CloudUsage?>(null)
+        private set
+    /** Speech or AI polish goes through Hams cloud, so its meters are worth showing. */
+    var usesCloud by mutableStateOf(false)
+        private set
+    private var usageAskedAt = 0L
     /** Version of the writing rules in force; the engine fetches newer ones by itself. */
     var rulesVersion by mutableStateOf(0L)
         private set
@@ -96,9 +107,39 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
         private set
     var message by mutableStateOf<String?>(null)
 
+    init {
+        // A dictation just ended: if it ran on Hams cloud the words moved, so look again soon.
+        scope.launch {
+            Hams.status.collect { status ->
+                if (status.phase == Phase.DONE) {
+                    delay(1_500)
+                    refreshCloudUsage(force = true)
+                }
+            }
+        }
+    }
+
+    /**
+     * Ask Hams cloud for this account's meters (not more than every 20 seconds unless `force`),
+     * when cloud is in use. The numbers from the last look show meanwhile, and stay if it fails.
+     */
+    fun refreshCloudUsage(force: Boolean = false) {
+        if (Hams.engineOrNull == null) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && usageAskedAt != 0L && now - usageAskedAt < 20_000) return
+        usageAskedAt = now
+        scope.launch {
+            val uses = io { usesCloud() }.getOrDefault(false)
+            usesCloud = uses
+            if (uses) io { CloudUsage.parse(cloudUsageJson(true)) }.onSuccess { cloudUsage = it }
+        }
+    }
+
     fun reload() {
         if (Hams.engineOrNull == null) return
         scope.launch {
+            io { usesCloud() }.onSuccess { usesCloud = it }
+            io { CloudUsage.parse(cloudUsageJson(false)) }.onSuccess { cloudUsage = it }
             io { SettingsDoc.parse(settingsJson()) }.onSuccess {
                 settings = it
                 speechPlace = when (it.json.optJSONObject("speech")?.optString("engine")) {

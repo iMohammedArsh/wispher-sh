@@ -583,6 +583,8 @@ pub struct HamsEngine {
     last: Arc<Mutex<Option<LastCommit>>>,
     rewritten: Mutex<Option<Rewritten>>,
     account: Arc<AccountState>,
+    /// Hams cloud's address (the emulator's host in a test copy).
+    cloud_url: String,
 }
 
 #[uniffi::export]
@@ -1272,6 +1274,30 @@ impl HamsEngine {
         }
     }
 
+    /// Whether dictation here uses Hams cloud (its speech, or its AI polish), so the app shows
+    /// the word meters. Speech on the phone and a person's own AI never count.
+    pub fn uses_cloud(&self) -> bool {
+        let settings = self.settings.get();
+        settings.speech.engine == SpeechEngine::Cloud || settings.ai.provider == AiProvider::Hams
+    }
+
+    /// JSON `CloudUsage` (`{plan, session: {used, limit, resets_at}, week, fetched_at}`), or
+    /// "null" when there is none yet. Blocking when `refresh` (it asks Hams cloud; offline or
+    /// signed out it falls back to the last numbers, or the error says why). Words used in a
+    /// 5-hour session and a week, shared by every device on the account.
+    pub fn cloud_usage_json(&self, refresh: bool) -> Result<String> {
+        let Some(account) = self.account.account() else { return Ok("null".into()) };
+        let kept = hams_core::cloud_usage::cached(&self.store, &account.id);
+        if !refresh {
+            return json(&kept);
+        }
+        match self.runtime.block_on(hams_core::cloud_usage::fetch_from(&self.cloud_url, &self.store, &self.secrets, &account.id)) {
+            Ok(usage) => json(&Some(usage)),
+            Err(_) if kept.is_some() => json(&kept),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     /// Whether Hams has a style guide, so the keyboard can show Mine.
     pub fn has_style(&self) -> bool {
         hams_core::mystyle::guide(&self.settings.get()).is_some()
@@ -1535,7 +1561,9 @@ impl HamsEngine {
         }
         // On the phone, on Hams cloud, or on the user's own server (Speech engine).
         let mut routed = Routed::new(stt, Arc::clone(&settings), Arc::clone(&secrets));
+        let mut cloud_url = stt::cloud_url();
         if let Some(url) = device.test_cloud.filter(|url| stt::is_test_address(url)) {
+            cloud_url = url.clone();
             routed = routed.with_cloud_url(url);
         }
         let routed = Arc::new(routed);
@@ -1561,7 +1589,7 @@ impl HamsEngine {
             let _guard = runtime.enter();
             Controller::spawn(deps)
         };
-        Ok(Self { runtime, controller, recorder, store, settings, secrets, stt, routed, host, recording, last, rewritten: Mutex::new(None), account })
+        Ok(Self { runtime, controller, recorder, store, settings, secrets, stt, routed, host, recording, last, rewritten: Mutex::new(None), account, cloud_url })
     }
 }
 

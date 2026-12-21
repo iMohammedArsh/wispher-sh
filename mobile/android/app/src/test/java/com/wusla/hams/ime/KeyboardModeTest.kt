@@ -2,6 +2,7 @@ package com.wusla.hams.ime
 
 import android.text.InputType
 import com.wusla.hams.core.FieldKind
+import com.wusla.hams.core.Phase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -14,6 +15,36 @@ class KeyboardModeTest {
         assertFalse(KeyboardMode.micShown(FieldKind.PASSWORD))
         assertFalse(KeyboardMode.remembers(FieldKind.PASSWORD))
         assertTrue(KeyboardMode.wantsLatin(FieldKind.PASSWORD))
+    }
+
+    @Test
+    fun theKeyboardFoldsIntoTheBarWhileListeningAndWriting() {
+        fun floats(phase: Phase, was: Boolean = false, lingering: Boolean = false, kind: FieldKind = FieldKind.TEXT, panel: Boolean = false) =
+            KeyboardMode.floats(phase, was, lingering, kind, panel)
+        // Listening floats, whatever came before.
+        assertTrue(floats(Phase.RECORDING))
+        // The writing that follows stays in the bar only if the recording floated.
+        assertTrue(floats(Phase.TRANSCRIBING, was = true))
+        assertTrue(floats(Phase.POLISHING, was = true))
+        assertTrue(floats(Phase.DELIVERING, was = true))
+        assertFalse(floats(Phase.TRANSCRIBING, was = false))
+        // "Written" lingers a moment, then the keys come back.
+        assertTrue(floats(Phase.DONE, was = true, lingering = true))
+        assertFalse(floats(Phase.DONE, was = true, lingering = false))
+        assertFalse(floats(Phase.DONE, was = false, lingering = true))
+        // Cancelled, failed or at rest: the keyboard is back at once.
+        assertFalse(floats(Phase.IDLE, was = true, lingering = true))
+        assertFalse(floats(Phase.ERROR, was = true, lingering = true))
+    }
+
+    @Test
+    fun noBarInAPasswordBoxOrOverAnOpenPanel() {
+        assertFalse(KeyboardMode.floats(Phase.RECORDING, false, false, FieldKind.PASSWORD, panelOpen = false))
+        assertFalse(KeyboardMode.floats(Phase.TRANSCRIBING, true, false, FieldKind.PASSWORD, panelOpen = false))
+        // The language list or the saved snippets open over the keys: the old recorder serves there.
+        assertFalse(KeyboardMode.floats(Phase.RECORDING, false, false, FieldKind.TEXT, panelOpen = true))
+        // A private box still floats (it just shows no words).
+        assertTrue(KeyboardMode.floats(Phase.RECORDING, false, false, FieldKind.SHORT_TEXT, panelOpen = false))
     }
 
     @Test
@@ -48,5 +79,14 @@ class KeyboardModeTest {
         assertEquals("ml", KeyboardMode.typingLanguage("ml", listOf("en", "ml")))
         assertEquals("ml", KeyboardMode.typingLanguage("auto", listOf("ml", "en")))
         assertEquals("en", KeyboardMode.typingLanguage("auto", emptyList()))
+    }
+
+    @Test
+    fun theTypeInChoiceChangesTheKeysAndNothingElse() {
+        // Keys for Hindi while dictating in Malayalam, and back to following the dictation.
+        assertEquals("hi", KeyboardMode.typingLanguage("ml", listOf("en", "ml"), typeIn = "hi"))
+        assertEquals("ml", KeyboardMode.typingLanguage("ml", listOf("en", "ml"), typeIn = ""))
+        // Languages with no keys fall back to the dictation language rather than showing none.
+        assertEquals("ml", KeyboardMode.typingLanguage("ml", listOf("en", "ml"), typeIn = "zh"))
     }
 }

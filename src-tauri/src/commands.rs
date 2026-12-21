@@ -126,6 +126,9 @@ pub async fn note_summarize(app: AppHandle, state: State<'_, AppState>, id: i64)
     if !polisher.enabled() {
         return Err(AppError::Polish("choose an AI provider in Settings → AI polish first".into()));
     }
+    if !polisher.writes_summaries() {
+        return Err(AppError::Polish("Hams cloud polish writes dictations and rewrites. Summaries and reports need your own AI provider in Settings → AI.".into()));
+    }
     let projects: Option<Vec<String>> = note
         .project_id
         .is_none()
@@ -553,6 +556,23 @@ pub fn erase_everything(app: AppHandle, state: State<AppState>) -> AppResult<()>
 fn ai_ready(state: &AppState) -> bool {
     let provider = state.settings.get().ai.provider;
     provider != AiProvider::Off && (!provider.needs_key() || state.secrets.has(provider))
+}
+
+/// Words Hams cloud has written for this account, in a 5-hour session and a week (the same for
+/// every device on it). With `refresh` it asks Hams cloud (if that can't answer, the last numbers
+/// come back); without, only the last numbers. `None` before the first look, or signed out.
+#[tauri::command]
+pub async fn cloud_usage(state: State<'_, AppState>, refresh: bool) -> AppResult<Option<crate::cloud_usage::CloudUsage>> {
+    let Some(account) = state.account.account() else { return Ok(None) };
+    let kept = crate::cloud_usage::cached(&state.store, &account.id);
+    if !refresh {
+        return Ok(kept);
+    }
+    match crate::cloud_usage::fetch(&state.store, &state.secrets, &account.id).await {
+        Ok(usage) => Ok(Some(usage)),
+        Err(_) if kept.is_some() => Ok(kept),
+        Err(error) => Err(error),
+    }
 }
 
 /// How far Hams has got with learning how the person writes.

@@ -75,6 +75,7 @@ import com.wusla.hams.ui.components.PrimaryButton
 import com.wusla.hams.ui.components.QuietButton
 import com.wusla.hams.ui.components.RoundIcon
 import com.wusla.hams.ui.components.SectionTitle
+import com.wusla.hams.ui.components.UsageLine
 import com.wusla.hams.ui.components.bounceClick
 import com.wusla.hams.ui.components.liveTail
 import com.wusla.hams.ui.components.VoiceDrag
@@ -98,6 +99,8 @@ fun HomeScreen(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, openSet
     var expanded by remember { mutableLongStateOf(-1L) }
     val version by Hams.dataVersion.collectAsState()
     TryFieldLifecycle()
+    // The Hams cloud meters (only while cloud is in use) are looked at each time Home shows.
+    LaunchedEffect(Unit) { model.refreshCloudUsage() }
 
     LaunchedEffect(searching, query, version) {
         if (!searching) return@LaunchedEffect
@@ -135,6 +138,7 @@ fun HomeScreen(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, openSet
                 }
             }
             item { Hero(model, requestMic, openSettings) }
+            model.cloudUsage?.takeIf { model.usesCloud }?.let { usage -> item { UsageLine(usage, { openSettings("cloud") }) } }
             // Setup is done and there has been a first dictation: what else Hams can do.
             if (model.setup.complete && model.recent.isNotEmpty()) item { LearnHams(model, openSettings) }
             if (model.myStyle?.offer == true) item { StyleReadyCard(openSettings) }

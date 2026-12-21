@@ -570,6 +570,22 @@ fn typed_messages_are_kept_only_while_learning_is_on_and_shown_as_progress() {
 }
 
 #[test]
+fn the_word_meters_show_only_for_hams_cloud_and_only_for_this_account() {
+    let host = FakeHost::new(FieldKind::Text);
+    let engine = engine(&host, "hi");
+    assert!(!engine.uses_cloud(), "speech on the phone has no limit to show");
+    // Nothing asked yet: no numbers, and no error either.
+    assert_eq!(engine.cloud_usage_json(false).unwrap(), "null");
+    engine.set_cloud_speech(true).unwrap();
+    assert!(engine.uses_cloud());
+    engine.set_cloud_speech(false).unwrap();
+    assert!(!engine.uses_cloud());
+    // Signed out: nothing to show.
+    let signed_out = engine_at(&temp_dir(), &host, "hi");
+    assert_eq!(signed_out.cloud_usage_json(true).unwrap(), "null");
+}
+
+#[test]
 fn the_speech_engine_can_be_a_hosted_server_and_back() {
     let host = FakeHost::new(FieldKind::Text);
     let engine = engine(&host, "from the phone");

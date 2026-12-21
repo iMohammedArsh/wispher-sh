@@ -11,7 +11,7 @@ mod whisper;
 #[cfg(feature = "local-stt")]
 pub use whisper::WhisperEngine;
 
-pub use routed::{is_test_address, Routed};
+pub use routed::{cloud_url, is_test_address, Routed};
 
 use std::sync::Arc;
 

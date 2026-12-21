@@ -1314,7 +1314,7 @@ async fn process_note(deps: &Deps, job: Job, note: ChunkTask) {
     let polisher = (deps.polisher)(&settings);
     let mut summary = notes::Summary::default();
     let mut notice = lost.then(|| "Part of the recording couldn't be transcribed. It's marked in the note.".to_string());
-    if polisher.enabled() && store::word_count(&transcript) >= NOTE_SUMMARY_MIN_WORDS {
+    if polisher.writes_summaries() && store::word_count(&transcript) >= NOTE_SUMMARY_MIN_WORDS {
         deps.ui.status(&status(Phase::Polishing));
         // Only a note the user didn't file gets a project suggested.
         let projects: Option<Vec<String>> = run
@@ -1687,7 +1687,7 @@ async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>, retry: Option
                                 (cleaned.clone(), Some(format!("{why}. Pasted the plain transcript.")))
                             }
                         },
-                        Err(error) => (cleaned.clone(), Some(format!("{error}. Pasted the plain transcript."))),
+                        Err(error) => (cleaned.clone(), Some(format!("{}. Pasted the plain transcript.", error.user_message()))),
                     }
                 } else {
                     (cleaned.clone(), None)
@@ -2102,13 +2102,31 @@ mod tests {
     }
 
     fn harness(transcript: &str, polish: Option<AppResult<String>>) -> Harness {
+        harness_with(transcript, Arc::new(FakePolisher(polish)))
+    }
+
+    /// Hams cloud polish: on, but it doesn't write summaries.
+    struct CloudPolisher(Mutex<Vec<String>>);
+    impl Polisher for CloudPolisher {
+        fn enabled(&self) -> bool {
+            true
+        }
+        fn writes_summaries(&self) -> bool {
+            false
+        }
+        fn run(&self, request: llm::Request) -> BoxFuture<'static, AppResult<String>> {
+            self.0.lock().push(format!("{:?}", request.task).chars().take(12).collect());
+            Box::pin(async { Err(AppError::Polish("never asked".into())) })
+        }
+    }
+
+    fn harness_with(transcript: &str, polisher: Arc<dyn Polisher>) -> Harness {
         let recorder = Arc::new(FakeRecorder { speech: Mutex::new(true), ..Default::default() });
         let desktop = Arc::new(FakeDesktop::default());
         let ui = Arc::new(FakeUi::default());
         let store = Arc::new(Store::open_in_memory().unwrap());
         let settings = Arc::new(SettingsStore::load(Arc::clone(&store)));
         let settings_handle = Arc::clone(&settings);
-        let polisher: Arc<dyn Polisher> = Arc::new(FakePolisher(polish));
         let stt = Arc::new(FakeStt { text: transcript.into(), ..FakeStt::default() });
         let access = Arc::new(FakeAccess::default());
         let controller = Controller::spawn(Deps {
@@ -3087,6 +3105,22 @@ mod tests {
         settle().await;
         let note = &h.store.notes("").unwrap()[0];
         assert_eq!((note.project_id, note.suggested_project.as_str()), (Some(launch), ""));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_note_with_hams_cloud_polish_is_saved_with_a_plain_title_and_never_sent_for_a_summary() {
+        let spoken = "we agreed to ship the launch on friday and the team will write the notes tonight and send them to everyone on thursday";
+        let cloud = Arc::new(CloudPolisher(Mutex::new(vec![])));
+        let h = harness_with(spoken, cloud.clone());
+        h.send(Input::Note(Some(NoteOptions { meeting: true, ..NoteOptions::default() })));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        h.send(Input::Note(None));
+        settle().await;
+        let note = &h.store.notes("").unwrap()[0];
+        assert!(note.summary.is_empty() && !note.title.is_empty());
+        assert!(cloud.0.lock().is_empty(), "the transcript of a recording never goes to Hams cloud polish");
+        let done = h.ui.statuses.lock().last().cloned().unwrap();
+        assert!(!done.message.unwrap_or_default().contains("without a summary"), "no error for something it never tried");
     }
 
     #[tokio::test(start_paused = true)]

@@ -9,6 +9,7 @@ export const inTauri = "__TAURI_INTERNALS__" in window;
 // Types the Rust side sends, generated from the serde structs (see bindings.ts).
 // The `_Serialize` shapes are what Rust emits; they're also valid to send back.
 export type Account = Rust.Account_Serialize;
+export type CloudUsage = Rust.CloudUsage_Serialize;
 export type AccountStatus = Rust.AccountStatus_Serialize;
 export type Phase = Rust.Phase;
 export type Status = Rust.Status_Serialize;
@@ -130,6 +131,8 @@ export const api = {
   reportProblem: () => call<void>("report_problem"),
   openPermissionSettings: (kind: string) => call<void>("open_permission_settings", { kind }),
   styles: () => call<StyleInfo[]>("styles"),
+  /** Words used on Hams cloud in the 5-hour session and the week (the same on every device). `refresh` asks the server; otherwise the last numbers. */
+  cloudUsage: (refresh: boolean) => call<CloudUsage | null>("cloud_usage", { refresh }),
   /** How far Hams has got with learning how the person writes (My style). */
   myStyle: () => call<StyleView>("my_style"),
   /** Studies the kept messages and writes the style guide. They must have agreed first. */

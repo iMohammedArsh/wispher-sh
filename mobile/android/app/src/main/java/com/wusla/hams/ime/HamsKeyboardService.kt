@@ -3,6 +3,9 @@ package com.wusla.hams.ime
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
@@ -191,6 +194,8 @@ class HamsKeyboardService :
     }
 
     override fun onCreateInputView(): View {
+        // The voice bar floats over the app, so nothing of this window may paint behind it.
+        window.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         // Compose needs these owners on the IME window, which an InputMethodService doesn't provide.
         window.window?.decorView?.let { decor ->
             decor.setViewTreeLifecycleOwner(this)
@@ -316,6 +321,33 @@ class HamsKeyboardService :
     // The keyboard is never fullscreen: it's a strip under the app, not an editor.
     override fun onEvaluateFullscreenMode(): Boolean = false
 
+    // ---- the floating voice bar ----------------------------------------------------------------
+
+    /** Where the floating bar is, in this window's pixels, or null while the keyboard is shown whole. */
+    private var floatingBounds: Rect? = null
+
+    /**
+     * While the voice bar floats, the keyboard window keeps its size but tells Android that only the
+     * bar is keyboard: the app behind gets the rest of the screen (so the chat stays in view) and
+     * touches outside the bar go to the app. A hold that began on the mic pad keeps its finger,
+     * because a touch stays with the window it started in.
+     */
+    override fun onComputeInsets(outInsets: Insets) {
+        super.onComputeInsets(outInsets)
+        val bar = floatingBounds ?: return
+        outInsets.contentTopInsets = bar.top
+        outInsets.visibleTopInsets = bar.top
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+        outInsets.touchableRegion.set(bar)
+    }
+
+    /** The bar reports where it is (null when it goes away); Android asks for the insets again. */
+    fun setFloatingBounds(bounds: Rect?) {
+        if (floatingBounds == bounds) return
+        floatingBounds = bounds?.let { Rect(it) }
+        window.window?.decorView?.requestLayout()
+    }
+
     // ---- FieldBridge (called by the engine on its threads) ---------------------------------
 
     override fun info(): FieldInfo = field
@@ -412,8 +444,13 @@ class HamsKeyboardService :
 
         override fun replace(delete: Int, insert: String) {
             val ic = currentInputConnection ?: return
+            // A plain letter is one call to the app; only a correction needs the two to land together.
+            if (delete == 0) {
+                ic.commitText(insert, 1)
+                return
+            }
             ic.beginBatchEdit()
-            if (delete > 0) ic.deleteSurroundingText(delete, 0)
+            ic.deleteSurroundingText(delete, 0)
             ic.commitText(insert, 1)
             ic.endBatchEdit()
         }

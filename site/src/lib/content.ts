@@ -43,7 +43,7 @@ export const PROOF: { big: string; says: string; text: string }[] = [
   { big: "About 1 s", says: "from voice to cursor", text: "Hold the key, talk, let go. The words are in your app before you’ve looked away." },
   { big: "0 bytes", says: "of your voice leave your Mac", text: "Speech is recognised on your own chip. Hams cloud is a choice you make, not the default." },
   { big: "Any app", says: "with a text box", text: "Hams pastes at your cursor, so Slack, Mail, Notion, Cursor and the rest all work." },
-  { big: "Free", says: "with nothing to renew", text: "No subscription. AI polish is optional and uses your own key, or a local model." },
+  { big: "Free", says: "with nothing to renew", text: "No subscription. AI polish is optional: use Hams cloud, your own key, or a local model." },
 ];
 
 /** The speed demo: the same message typed at an average pace and said at a speaking pace. */
@@ -167,7 +167,7 @@ export const TOUR: Shot[] = [
   {
     id: "polish",
     title: "Polish it with AI",
-    text: "One call to the provider you pick (Gemini, OpenAI, Anthropic, Groq, OpenRouter, or Ollama on your Mac). Grammar and punctuation fixed, your words kept.",
+    text: "One call to Hams cloud, or to the provider you pick (Gemini, OpenAI, Anthropic, Groq, OpenRouter, or Ollama on your Mac). Grammar and punctuation fixed, your words kept.",
     src: "img/app/home",
     themed: true,
     width: 1770,
@@ -236,7 +236,7 @@ export const FAQ: { q: string; a: string[] }[] = [
   },
   {
     q: "What does it cost?",
-    a: ["Nothing. AI polish is optional and uses your own key with Gemini, OpenAI, Anthropic, Groq or OpenRouter, or a free local model through Ollama."],
+    a: ["Nothing. AI polish is optional: choose Hams cloud and there is nothing to set up, or use your own key with Gemini, OpenAI, Anthropic, Groq or OpenRouter, or a free local model through Ollama."],
   },
   {
     q: "How is it different from macOS Dictation?",
@@ -268,6 +268,6 @@ export const FAQ: { q: string; a: string[] }[] = [
   },
   {
     q: "Does anything go online?",
-    a: ["Not your voice, unless you choose Hams cloud or your own speech server. Hams checks your account now and then, downloads the speech model once and checks GitHub for updates, which install only when you click. If you turn on AI polish, the written text goes to the provider you chose."],
+    a: ["Not your voice, unless you choose Hams cloud or your own speech server. Hams checks your account now and then, downloads the speech model once and checks GitHub for updates, which install only when you click. If you turn on AI polish, the written text goes to Hams cloud or to the provider you chose."],
   },
 ];

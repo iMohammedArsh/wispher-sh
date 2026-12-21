@@ -81,6 +81,7 @@ fun SettingsScreen(model: AppModel, area: String?, requestMic: ((Boolean) -> Uni
                     "privacy" -> PrivacyArea(model)
                     "insights" -> InsightsArea(model)
                     "mystyle" -> MyStyleArea(model) { setArea(it) }
+                    "cloud" -> CloudArea(model)
                     "backup" -> BackupArea(model)
                     "help" -> HelpArea(model)
                     "setup" -> {
@@ -474,4 +475,19 @@ private fun YourDataSection(model: AppModel) {
         Spacer(Modifier.height(10.dp))
         ConfirmLink("Delete everything", "Tap again to delete for good") { model.run("Everything deleted") { eraseEverything() } }
     }
+}
+
+/** The Hams cloud meters on a screen of their own (Home's line opens it). */
+@Composable
+private fun CloudArea(model: AppModel) {
+    LaunchedEffect(Unit) { model.refreshCloudUsage(force = true) }
+    ScreenTitle("Hams cloud", "Words Hams cloud has written from your voice. It is one pool for your phone and your Mac.")
+    val usage = model.cloudUsage
+    if (usage != null && model.usesCloud) {
+        CloudCard(usage)
+    } else {
+        Muted("Nothing to show. These meters appear while Hams cloud is your speech engine or your AI polish.")
+    }
+    Spacer(Modifier.height(12.dp))
+    Muted("The session starts with the words you say and lasts 5 hours; the week lasts 7 days. Speech on this phone, your own server and your own AI key never count.")
 }
