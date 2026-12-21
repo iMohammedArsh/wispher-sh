@@ -7,12 +7,14 @@
 // Whisper instead, so the apps keep one address and need no change.
 //
 // A request that carries a Hams sign-in instead of the server token is Hams cloud speech
-// (cloud.js): checked, limited per day, and sent on with the Worker's own token.
+// (cloud.js) or, on /chat/completions, Hams cloud polish (polish.js): checked, limited per
+// day, and sent on with the Worker's own token.
 //
 // What the backup lacks: the Hams engine's noise gate and voice-band trim. It only lifts
 // quiet audio (audio.js). Recordings go to Cloudflare while the backup is in use.
 import { boost, toBase64 } from "./audio.js";
-import { cleanUp, cloud, json } from "./cloud.js";
+import { cleanUp, cloud, json, usage } from "./cloud.js";
+import { MAX_POLISH_BODY, polish } from "./polish.js";
 
 const MODEL = "@cf/openai/whisper-large-v3-turbo";
 const MAX_UPLOAD = 25 * 1024 * 1024;
@@ -115,9 +117,24 @@ export default {
     const path = new URL(request.url).pathname;
     const probe = request.method === "GET" && path === "/v1/hams";
     const transcription = request.method === "POST" && /\/audio\/transcriptions$/.test(path);
+    const chat = request.method === "POST" && /\/chat\/completions$/.test(path);
     const token = bearer(request);
     // No token, or the server's own: the Mac decides, as it always has.
     const direct = !token || sameToken(token, env.HAMS_TOKEN);
+
+    // The meters in the apps: words used in this session and this week. A sign-in only.
+    if (request.method === "GET" && path === "/v1/usage") {
+      if (!token || direct) return json({ error: { message: "Sign in to see your Hams cloud usage." } }, 401);
+      return usage(env, token);
+    }
+
+    // Hams cloud polish: a sign-in on a chat request. The server's own token passes through below.
+    if (chat && !direct) {
+      if (Number(request.headers.get("content-length") || 0) > MAX_POLISH_BODY) return json({ error: { message: "Upload too large." } }, 413);
+      const body = await request.arrayBuffer();
+      if (body.byteLength > MAX_POLISH_BODY) return json({ error: { message: "Upload too large." } }, 413);
+      return polish(request, body, env, token, { mac });
+    }
 
     if (!probe && !transcription) {
       if (direct) return fetch(request);

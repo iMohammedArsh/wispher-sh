@@ -11,7 +11,9 @@ const SIGN_IN = "a".repeat(43);
 const SECOND = "b".repeat(43);
 const STRANGER = "c".repeat(43);
 const realFetch = globalThis.fetch;
-const schema = readFileSync(new URL("../migrations/0001_usage.sql", import.meta.url), "utf8");
+const schema = ["0001_usage.sql", "0002_word_windows.sql"]
+  .map((name) => readFileSync(new URL(`../migrations/${name}`, import.meta.url), "utf8"))
+  .join("\n");
 
 /** D1's shape over a real SQLite, so the limit's SQL is the one that runs. */
 function d1() {
@@ -22,6 +24,7 @@ function d1() {
     prepare: (sql) => ({
       bind: (...args) => ({
         first: async () => db.prepare(sql).get(...args) ?? null,
+        all: async () => ({ results: db.prepare(sql).all(...args) }),
         run: async () => db.prepare(sql).run(...args),
       }),
     }),
@@ -172,7 +175,7 @@ test("an account server that can't answer is a 503, never a 401", async () => {
 });
 
 test("a broken usage database refuses rather than letting everyone through", async () => {
-  const { env } = setup({ USAGE: { prepare: () => ({ bind: () => ({ first: async () => { throw new Error("down"); } }) }) } });
+  const { env } = setup({ USAGE: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }), first: async () => { throw new Error("down"); } }) }) } });
   assert.equal((await worker.fetch(post(), env)).status, 503);
   assert.equal(seen.length, 0);
 });
@@ -262,4 +265,157 @@ test("an account made today gets a smaller allowance", async () => {
   const older = setup({ ACCOUNTS: account(now - 2 * 24 * 3600), NEW_USER_SECONDS_PER_DAY: "3" });
   await worker.fetch(post(), older.env);
   assert.equal((await worker.fetch(post(), older.env)).status, 200);
+});
+
+// ---- word limits: a 5-hour session and a week -----------------------------------------------
+
+const words = (env, subject) =>
+  Object.fromEntries(env.USAGE.db.prepare("SELECT kind, words FROM windows WHERE subject = ?").all(subject).map((r) => [r.kind, r.words]));
+const usageRequest = (token = SIGN_IN) => new Request(`${URL_}/v1/usage`, { headers: { authorization: `Bearer ${token}` } });
+
+test("the words a dictation writes are counted in both windows, and the answer is passed on unchanged", async () => {
+  const { env } = setup();
+  mac(200, { text: "one two three four five" });
+  const r = await worker.fetch(post(), env);
+  assert.equal((await r.json()).text, "one two three four five");
+  assert.deepEqual(words(env, "user-1"), { "5h": 5, week: 5 });
+  await worker.fetch(post(), env);
+  assert.deepEqual(words(env, "user-1"), { "5h": 10, week: 10 });
+});
+
+test("the Cloudflare backup's words count too, and Malayalam and Chinese count by word", async () => {
+  const { env } = setup({ AI: { run: async () => ({ text: "ഇത് ഒരു പരീക്ഷണം ആണ്" }) } });
+  mac(530);
+  await worker.fetch(post(), env);
+  assert.equal(words(env, "user-1")["5h"], 4);
+  mac(200, { text: "今天天气很好" });
+  await worker.fetch(post(), env);
+  assert.ok(words(env, "user-1")["5h"] > 4, "Chinese text is counted, not as one word and not as nothing");
+});
+
+test("a full session refuses the next recording with when more comes, and counts nothing", async () => {
+  const { env, used } = setup({ FREE_WORDS_PER_5H: "5" });
+  mac(200, { text: "one two three four five six" });
+  assert.equal((await worker.fetch(post(), env)).status, 200, "one dictation may pass the line");
+  const over = await worker.fetch(post(), env);
+  assert.equal(over.status, 429);
+  const body = (await over.json()).error;
+  assert.match(body.message, /this session's 5 Hams cloud words/);
+  assert.match(body.message, /More in 4 h 5\d min|More in 5 h/);
+  assert.equal(body.code, "words");
+  assert.equal(body.window, "5h");
+  assert.equal(seen.length, 1, "nothing was sent on");
+  assert.equal(used("user-1"), 2, "a refused recording isn't counted as seconds either");
+});
+
+test("the week can be full while the session is not, and says so", async () => {
+  const { env } = setup({ FREE_WORDS_PER_5H: "100", FREE_WORDS_PER_WEEK: "3" });
+  mac(200, { text: "one two three four" });
+  await worker.fetch(post(), env);
+  const over = await worker.fetch(post(), env);
+  assert.equal(over.status, 429);
+  assert.match((await over.json()).error.message, /this week's 3 Hams cloud words/);
+});
+
+test("a window that has ended opens again", async () => {
+  const { env } = setup({ FREE_WORDS_PER_5H: "5" });
+  const long = Math.floor(Date.now() / 1000) - 6 * 3600;
+  env.USAGE.db.prepare("INSERT INTO windows VALUES ('user-1', '5h', ?, 99)").run(long);
+  mac(200, { text: "fresh start" });
+  assert.equal((await worker.fetch(post(), env)).status, 200);
+  assert.equal(words(env, "user-1")["5h"], 2, "the old count is gone and the window began again");
+});
+
+test("an account made today starts with a smaller session; the week is the same", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const account = (created_at) => ({ fetch: async () => new Response(JSON.stringify({ user_id: "user-1", plan: "free", created_at })) });
+  const fresh = setup({ ACCOUNTS: account(now - 60), NEW_USER_WORDS_PER_5H: "3" });
+  const m = await (await worker.fetch(usageRequest(), fresh.env)).json();
+  assert.equal(m.session.limit, 3);
+  assert.equal(m.week.limit, 25000);
+  forgetSignIns();
+  const older = setup({ ACCOUNTS: account(now - 3 * 24 * 3600), NEW_USER_WORDS_PER_5H: "3" });
+  assert.equal((await (await worker.fetch(usageRequest(), older.env)).json()).session.limit, 3000);
+});
+
+test("amounts follow the plan, and an unknown plan gets the free amounts", async () => {
+  const account = (plan) => ({ fetch: async () => new Response(JSON.stringify({ user_id: "user-1", plan, created_at: 1 })) });
+  const extra = { FREE_WORDS_PER_5H: "100", PRO_WORDS_PER_5H: "900", PRO_WORDS_PER_WEEK: "9000" };
+  const pro = await (await worker.fetch(usageRequest(), setup({ ACCOUNTS: account("pro"), ...extra }).env)).json();
+  assert.deepEqual([pro.session.limit, pro.week.limit], [900, 9000]);
+  forgetSignIns();
+  const odd = await (await worker.fetch(usageRequest(), setup({ ACCOUNTS: account("weird plan!"), ...extra }).env)).json();
+  assert.deepEqual([odd.session.limit, odd.week.limit], [100, 25000]);
+});
+
+test("GET /v1/usage shows numbers for a sign-in and nothing for anyone else", async () => {
+  const { env } = setup();
+  mac(200, { text: "a b c" });
+  await worker.fetch(post(), env);
+  const r = await worker.fetch(usageRequest(), env);
+  assert.equal(r.status, 200);
+  const body = await r.json();
+  assert.equal(body.plan, "free");
+  assert.equal(body.session.used, 3);
+  assert.equal(body.session.limit, 3000);
+  assert.ok(body.session.resets_at > Date.now() / 1000 + 4 * 3600);
+  assert.equal(body.week.used, 3);
+  assert.deepEqual(Object.keys(body).sort(), ["plan", "session", "week"]);
+  assert.equal((await worker.fetch(usageRequest(STRANGER), env)).status, 401);
+  assert.equal((await worker.fetch(new Request(`${URL_}/v1/usage`), env)).status, 401);
+  assert.equal((await worker.fetch(usageRequest("server-secret"), env)).status, 401, "the owner's token has no meter");
+  const other = await (await worker.fetch(usageRequest(SECOND), env)).json();
+  assert.equal(other.session.used, 0, "each account has its own");
+  assert.equal(other.session.resets_at, null, "a window that hasn't started has no end");
+});
+
+test("a window nobody has used yet has no end time", async () => {
+  const { env } = setup();
+  const body = await (await worker.fetch(usageRequest(), env)).json();
+  assert.deepEqual(body.session, { used: 0, limit: 3000, resets_at: null });
+});
+
+test("the words themselves are never stored or logged", async () => {
+  const logs = [];
+  const log = console.error;
+  console.error = (...a) => logs.push(a.join(" "));
+  try {
+    const { env } = setup({ USAGE: { ...d1(), } });
+    mac(200, { text: "my secret sentence about Bob" });
+    await worker.fetch(post(), env);
+    const everything = JSON.stringify([
+      env.USAGE.db.prepare("SELECT * FROM windows").all(),
+      env.USAGE.db.prepare("SELECT * FROM usage").all(),
+      logs,
+    ]);
+    assert.doesNotMatch(everything, /secret|Bob/);
+  } finally {
+    console.error = log;
+  }
+});
+
+test("a count that can't be saved doesn't fail the dictation", async () => {
+  const { env } = setup();
+  const real = env.USAGE.prepare;
+  env.USAGE.prepare = (sql) => {
+    if (/INSERT INTO windows/.test(sql)) return { bind: () => ({ run: async () => { throw new Error("down"); } }) };
+    return real(sql);
+  };
+  mac(200, { text: "still arrives" });
+  const r = await worker.fetch(post(), env);
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).text, "still arrives");
+});
+
+test("the daily clean-up removes windows that have ended, and only those", async () => {
+  const { env } = setup();
+  const now = Math.floor(Date.now() / 1000);
+  const put = env.USAGE.db.prepare("INSERT INTO windows VALUES (?, ?, ?, 1)");
+  put.run("old5h", "5h", now - 6 * 3600);
+  put.run("live5h", "5h", now - 3600);
+  put.run("oldweek", "week", now - 8 * 24 * 3600);
+  put.run("liveweek", "week", now - 6 * 24 * 3600);
+  await cleanUp(env);
+  const left = env.USAGE.db.prepare("SELECT subject FROM windows ORDER BY subject").all().map((r) => r.subject);
+  assert.deepEqual(left, ["live5h", "liveweek"]);
 });

@@ -1,13 +1,16 @@
 // Hams cloud speech: a signed-in user's recording, without the server token.
 //
 // The app sends its Hams sign-in. The Worker asks the account server whether it is real,
-// counts the seconds against a daily limit, then sends the recording on with its *own*
+// counts the seconds against a daily limit and the words it writes against a 5-hour and a
+// weekly limit (words.js), then sends the recording on with its *own*
 // server token. The sign-in never travels past this Worker, and the account server never
-// sees any audio or text. Nothing is saved or logged except the seconds used per day.
+// sees any audio or text. Nothing is saved or logged except the seconds used per day and the
+// number of words in each window.
 //
 // What the user uploads is never passed on as it came: the audio is checked and put in a
 // new file, so the server can't read something different from what was counted.
 import { pcm16, wavHeader } from "./audio.js";
+import { addWords, countWords, fullMessage, fullWindow, meters, cleanWindows } from "./words.js";
 
 export const MAX_CLOUD_AUDIO = 8 * 1024 * 1024; // about four minutes of 16 kHz speech
 const RATE = 16000;
@@ -18,7 +21,7 @@ const REMEMBER_NO_MS = 60 * 1000;
 const REMEMBER_MAX = 2000;
 /** A sign-in is 32 random bytes in base64url. Anything else isn't worth a lookup. */
 const SIGN_IN = /^[A-Za-z0-9_-]{43}$/;
-const DAY = 24 * 3600;
+export const DAY = 24 * 3600;
 const FIELDS = ["model", "response_format", "temperature", "hams_raw", "languages", "language", "prompt"];
 
 export const json = (body, status = 200) =>
@@ -40,7 +43,7 @@ function remember(key, user, ms) {
 }
 
 /** The account for this sign-in, or null when it isn't one. Throws if that can't be told. */
-async function userFor(env, token) {
+export async function userFor(env, token) {
   if (!SIGN_IN.test(token)) return null;
   const key = await sha256(token);
   const hit = known.get(key);
@@ -49,9 +52,9 @@ async function userFor(env, token) {
   const answer = await env.ACCOUNTS.fetch("https://api.wusla.co/v1/session", { headers: { authorization: `Bearer ${token}` } });
   if (answer.status === 401) return remember(key, null, REMEMBER_NO_MS);
   if (!answer.ok) throw new Error(`account server answered ${answer.status}`);
-  const { user_id: id, created_at: createdAt } = await answer.json();
+  const { user_id: id, created_at: createdAt, plan } = await answer.json();
   if (!id) throw new Error("account server sent no user");
-  return remember(key, { id, createdAt }, REMEMBER_MS);
+  return remember(key, { id, createdAt, plan }, REMEMBER_MS);
 }
 
 export const today = () => new Date().toISOString().slice(0, 10);
@@ -67,6 +70,29 @@ export async function charge(env, subject, seconds, max) {
     .bind(subject, today(), seconds, max)
     .first();
   return row !== null && row !== undefined;
+}
+
+/**
+ * Adds the words of a transcript the server just wrote to the person's windows, and passes the
+ * answer on as it was. The text is only counted: never stored, never logged. A count that fails
+ * must not fail the dictation.
+ */
+async function countFrom(env, user, response) {
+  if (!response?.ok) return response;
+  try {
+    const raw = await response.clone().text();
+    let text = raw;
+    try {
+      const answer = JSON.parse(raw);
+      text = typeof answer?.text === "string" ? answer.text : "";
+    } catch {
+      // Not JSON (plain text format): count what it is.
+    }
+    await addWords(env, user.id, countWords(text));
+  } catch (error) {
+    console.error("word count failed:", error?.message || "unknown");
+  }
+  return response;
 }
 
 /** Reads the upload and builds a new one with only the parts a transcription needs. */
@@ -132,6 +158,11 @@ export async function cloud(request, body, env, token, { mac, workersAi }) {
   const isNew = user.createdAt > Date.now() / 1000 - DAY;
   const allowance = Number(isNew ? (env.NEW_USER_SECONDS_PER_DAY ?? 120) : env.USER_SECONDS_PER_DAY);
   try {
+    // Words first: a recording that is refused is not counted as seconds either.
+    const full = fullWindow(await meters(env, user));
+    if (full) {
+      return json({ error: { message: fullMessage(full), code: "words", window: full.kind, resets_at: full.resets_at } }, 429);
+    }
     if (!(await charge(env, user.id, upload.seconds, allowance))) {
       return fail(429, isNew
         ? "New accounts get fewer Hams cloud minutes on their first day. Download a speech model to keep going."
@@ -140,7 +171,7 @@ export async function cloud(request, body, env, token, { mac, workersAi }) {
     // The Mac has its own total for the day, whoever is asking.
     if (await charge(env, "*mac", upload.seconds, Number(env.MAC_SECONDS_PER_DAY ?? 14400))) {
       const live = await send({ method: "POST", body: upload.form });
-      if (live) return live;
+      if (live) return countFrom(env, user, live);
     }
     if (!(await charge(env, "*backup", upload.seconds, Number(env.BACKUP_SECONDS_PER_DAY)))) {
       return fail(503, "Today's free Hams cloud allowance is used up.");
@@ -149,12 +180,35 @@ export async function cloud(request, body, env, token, { mac, workersAi }) {
     console.error("cloud request failed:", error?.message || "unknown");
     return fail(503, "Hams cloud isn't available right now.");
   }
-  return workersAi(upload.form, await upload.file.arrayBuffer(), env);
+  return countFrom(env, user, await workersAi(upload.form, await upload.file.arrayBuffer(), env));
+}
+
+/**
+ * `GET /v1/usage`: how many Hams cloud words this account has used in its session and its week,
+ * for the meters in the apps. Needs a sign-in; shows numbers only.
+ */
+export async function usage(env, token) {
+  let user;
+  try {
+    user = await userFor(env, token);
+  } catch (error) {
+    console.error("sign-in check failed:", error?.message || "unknown");
+    return fail(503, "Hams cloud can't check your sign-in right now.");
+  }
+  if (!user) return fail(401, "The server refused the token.");
+  try {
+    const m = await meters(env, user);
+    return json({ plan: String(user.plan || "free"), session: m["5h"], week: m.week });
+  } catch (error) {
+    console.error("usage read failed:", error?.message || "unknown");
+    return fail(503, "Hams cloud can't show your usage right now.");
+  }
 }
 
 /** Daily: only today's counts matter. */
 export async function cleanUp(env) {
   await env.USAGE.prepare("DELETE FROM usage WHERE day < ?1").bind(today()).run();
+  await cleanWindows(env);
 }
 
 /** For tests. */

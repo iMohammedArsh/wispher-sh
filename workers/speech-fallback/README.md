@@ -6,6 +6,23 @@ limited per day (per account, smaller on its first day, and a total for the Mac)
 forwarded, the counts (account id, day, seconds) are the only thing stored, and no audio
 or text is saved or logged. First deployment and local testing: `docs/cloud-speech-plan.md`.
 
+**Word limits** (`src/words.js`): what people see is the words Hams cloud speech writes from their voice,
+in a **5-hour session** and a **week**, like Claude's usage meters. The Worker counts the words of each
+transcript it passes back (never storing them) and adds them to both windows; a full window answers a
+recording with 429 and when more comes. `GET /v1/usage` (sign-in only) gives `{plan, session, week}`
+as `{used, limit, resets_at}` for the apps' meters. The amounts are per plan in `wrangler.toml`
+(`FREE_WORDS_PER_5H`, `FREE_WORDS_PER_WEEK`, `NEW_USER_WORDS_PER_5H`): change one, redeploy, no app
+release. Only numbers are stored (`windows`: account, window, start, words); the daily cron deletes
+ended windows. Polishes and rewrites add no words; they keep their daily request cap.
+
+**Hams cloud polish** (`src/polish.js`) is the same door for text: `POST /v1/chat/completions` with a
+sign-in. Exactly one system and one user message in (64 KB, 8,000 and 12,000 characters at most);
+the Worker picks the model, temperature and answer length and returns only the answer's text.
+Limits per account per day, a total for the Mac, and a separate small share of the Cloudflare
+allowance (`POLISH_BACKUP_PER_DAY`, a guess to be measured). `CLOUD_POLISH = "off"` and redeploy
+turns it off for everyone. Only counts are stored (`<account>:polish`, `*mac-polish`,
+`*polish-backup` in the `usage` table); no text is saved or logged.
+
 A Cloudflare Worker in front of the Hams speech server (`stt.wusla.co`). While the Mac's
 tunnel answers, requests pass straight through. When it is down, the Worker checks the same
 bearer token and transcribes with Workers AI (`whisper-large-v3-turbo`), so the apps keep one

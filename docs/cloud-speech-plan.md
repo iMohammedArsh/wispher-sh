@@ -39,10 +39,11 @@ A cloud user can download the model at any time and get a backup for free.
 
 ## Limits (starting values, easy to change)
 
-- Per user: 10 minutes of audio a day.
+- Per user, what people see (`workers/speech-fallback/src/words.js`): words Hams cloud writes from their voice, in a 5-hour session and a week, like Claude's usage meters. Free plan 3,000 / 5 h and 25,000 / week; 500 in the session on the first day. Amounts are `FREE_WORDS_PER_5H`, `FREE_WORDS_PER_WEEK`, `NEW_USER_WORDS_PER_5H` (one prefix per plan) in `wrangler.toml`: edit, redeploy, no app release. A full window answers 429 with when more comes; `GET /v1/usage` gives the numbers to the apps' meters (Settings on the Mac, You and Home on the phone, a note in the keyboard's bar when under a tenth is left).
+- Per user, only a guard against long silence: `USER_SECONDS_PER_DAY` 3600 seconds of audio a day.
 - Everyone together on the Cloudflare backup: stop at the free daily allowance.
-- Counts (user id, day, seconds) live in the speech Worker's own D1 database and are
-  deleted after a day.
+- Counts live in the speech Worker's own D1 database: (user id, day, seconds) deleted after a day, and (user id, window, start, words) in `windows`, deleted when the window has ended. Numbers only, never the words.
+- Only Hams cloud counts. Speech on the device, a person's own server and their own AI key are unlimited and never counted. Polish and rewrites add no words (they keep `POLISH_PER_DAY`).
 - One switch turns cloud speech off for everyone.
 
 ## Cost
@@ -83,7 +84,7 @@ Sources, checked 2026-11-30:
 
 ## What was built
 
-- `workers/speech-fallback`: sign-in check, limits (`USER_SECONDS_PER_DAY` 600,
+- `workers/speech-fallback`: sign-in check, limits (word windows, `USER_SECONDS_PER_DAY` 3600,
   `BACKUP_SECONDS_PER_DAY` 12000), off switch (`CLOUD_SPEECH`), counts in D1 `hams-speech`.
 - `workers/accounts`: `GET /v1/session`, read-only.
 - Engine: `SpeechEngine::Cloud`; the phone's `set_cloud_speech` and `speech_ready`.
