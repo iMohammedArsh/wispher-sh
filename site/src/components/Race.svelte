@@ -52,7 +52,7 @@
 
 <section id="speed" class="sec" aria-labelledby="speed-title" bind:this={section}>
   <div class="container">
-    <div class="head split">
+    <div class="head">
       <h2 id="speed-title">Talk at the speed you think.</h2>
       <p class="lead">
         An average typist manages about {RACE.typingWpm} words a minute. Most people talk at {RACE.speakingWpm} or more. Here is one message, written both ways.

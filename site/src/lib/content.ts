@@ -7,18 +7,28 @@ export const DMG = `${SITE}/download`;
 /** The one-line install: curl doesn't mark files as downloaded, so macOS doesn't stop them. */
 export const INSTALL_COMMAND = `curl -fsSL ${SITE}/install | bash`;
 export const PRIVACY = "/privacy/mac/";
+export const PRIVACY_ANDROID = "/privacy/";
 
 /** The phone app: a voice keyboard. Set PLAY_LIVE to true the day the Google Play listing is public. */
 export const PLAY_URL = "https://play.google.com/store/apps/details?id=com.wusla.hams";
 export const PLAY_LIVE = true;
 export const PLAY_TEXT = PLAY_LIVE ? "Get it on Google Play" : "Google Play · coming soon";
 
-/** What the Android section says. Only things the phone app does today. */
-export const ANDROID_POINTS: { title: string; text: string }[] = [
-  { title: "Hold, talk, let go.", text: "Switch to the Hams keyboard in any app with a text box, hold the big mic and say it. The words land in the field, cleaned up the way the Mac does it." },
-  { title: "Speech on your phone.", text: "A speech pack downloads once and recognises your voice on the phone itself. After that, dictation works offline." },
-  { title: "Words as you speak.", text: "You see the words while you talk. One tap undoes the last dictation, and another rewrites it." },
-  { title: "Careful with private things.", text: "Password boxes never record. In private fields the text is typed, but kept out of your history." },
+export const MAC_REQUIRES = "macOS 12 or later, Apple Silicon and Intel";
+export const ANDROID_REQUIRES = "Android 8 or later";
+
+/** The two apps, side by side. Only things the released apps do. */
+export const MAC_POINTS = [
+  "Hold Right ⌥ in any app. Tap it twice to talk hands-free.",
+  "Email, chat and code are each written the way they expect.",
+  "Meetings and long talks come back as notes.",
+  "History keeps what you said beside what Hams wrote.",
+];
+export const ANDROID_POINTS = [
+  "A keyboard you talk to: hold the space bar, or tap it for a space.",
+  "Letter keys for many scripts, including English, Hindi, Malayalam, Tamil, Arabic and Urdu.",
+  "Fix and Polite tidy what you wrote in one tap, with your own AI key.",
+  "Works offline after one speech download, and never listens in password fields.",
 ];
 
 /** The badge appears from the moment our Product Hunt day starts: 12:01 AM Pacific on 16 December 2026. */
@@ -36,14 +46,14 @@ export const PRODUCT_HUNT_PAGE = "https://www.producthunt.com/products/hams-by-w
 export const LAUNCH_BANNER_HOURS = 30;
 
 /** What the share links say. */
-export const SHARE_TEXT = "Hams: hold a key, talk, and clean text appears in any Mac app. Free, and your voice stays on your Mac.";
+export const SHARE_TEXT = "Hams: hold, talk, and clean text appears where you type. Free on Mac and Android.";
 
-/** Four plain facts under the hero. Each one is already true elsewhere on the page. */
+/** Four plain facts, drawn as the four bars. */
 export const PROOF: { big: string; says: string; text: string }[] = [
-  { big: "About 1 s", says: "from voice to cursor", text: "Hold the key, talk, let go. The words are in your app before you’ve looked away." },
-  { big: "0 bytes", says: "of your voice leave your Mac", text: "Speech is recognised on your own chip. Hams cloud is a choice you make, not the default." },
-  { big: "Any app", says: "with a text box", text: "Hams pastes at your cursor, so Slack, Mail, Notion, Cursor and the rest all work." },
-  { big: "Free", says: "with nothing to renew", text: "No subscription. AI polish is optional: use Hams cloud, your own key, or a local model." },
+  { big: "1 sec", says: "or so, on a Mac", text: "Let go of the key and the words are at your cursor." },
+  { big: "0 bytes", says: "of your voice sent", text: "Speech is written on your Mac or phone. Hams cloud is a choice you make." },
+  { big: "Any app", says: "with a text box", text: "On the Mac Hams pastes at your cursor. On your phone it is the keyboard." },
+  { big: "Free", says: "nothing to renew", text: "No subscription, on either app. AI polish is optional." },
 ];
 
 /** The speed demo: the same message typed at an average pace and said at a speaking pace. */
@@ -63,44 +73,37 @@ export type PillState =
   | { kind: "working"; label: string }
   | { kind: "done"; label: string };
 
-/** The dictations that pass through the hero's sentence. The first only shows as the strip's top edge. */
-export type Frame =
-  | { app: string; pill: PillState; live: string }
-  | { app: string; pill: PillState; raw: string; text: string }
-  | { app: string; pill: PillState; note: { title: string; points: string[] } };
+/** A sample dictation: what was said, and what the app writes for it. */
+export type Sample = { raw: string; text: string };
 
-export const FRAMES: Frame[] = [
+/** The Mac demo: one sample per app. */
+export const MAC_SAMPLES: (Sample & { app: string; ctx: string })[] = [
   {
-    app: "Slack · #design",
-    raw: "um pushed the overlay fix uh can you pull and check it on your intel machine",
-    text: "Pushed the overlay fix, can you pull and check it on your Intel machine",
-    pill: { kind: "done", label: "Pasted into Slack" },
-  },
-  { app: "Messages · to Sam", live: "running like ten minutes late save me a seat", pill: { kind: "recording", time: "0:04" } },
-  {
-    app: "Messages · to Sam",
-    raw: "Um, running like ten minutes late, uh, save me a seat.",
-    text: "Running like ten minutes late, save me a seat",
-    pill: { kind: "done", label: "Pasted into Messages" },
-  },
-  {
-    app: "Mail · Re: Launch notes",
+    app: "Mail",
+    ctx: "To: Priya",
     raw: "hi priya thanks for the notes um yeah I'll send the draft by friday",
     text: "Hi Priya,\n\nThanks for the notes. I'll send the draft by Friday.",
-    pill: { kind: "done", label: "Pasted into Mail" },
   },
   {
-    app: "Hams · Notes · 38 min meeting",
-    note: {
-      title: "Launch review with the design team",
-      points: ["The launch moves from Tuesday to Friday.", "Priya sends the draft notes tonight.", "Sam books the room for the demo at ten."],
-    },
-    pill: { kind: "done", label: "Note saved" },
+    app: "Slack",
+    ctx: "Message #design",
+    raw: "um pushed the overlay fix uh can you pull and check it on your intel machine",
+    text: "Pushed the overlay fix, can you pull and check it on your Intel machine",
+  },
+  {
+    app: "Messages",
+    ctx: "To: Sam",
+    raw: "Um, running like ten minutes late, uh, save me a seat.",
+    text: "Running like ten minutes late, save me a seat",
   },
 ];
 
-/** Apps named in the strip under the hero. Hams pastes at the cursor, so any app works. */
-export const APPS = ["Slack", "Mail", "Messages", "Notion", "Cursor", "Linear", "WhatsApp", "Notes"];
+/** The phone demo: replies in one chat. */
+export const PHONE_SAMPLES: Sample[] = [
+  { raw: "um running like ten minutes late uh save me a seat", text: "Running like ten minutes late, save me a seat" },
+  { raw: "See you at seven. Scratch that. See you at eight.", text: "See you at eight." },
+  { raw: "can you uh grab milk and eggs on the way home", text: "Can you grab milk and eggs on the way home?" },
+];
 
 /** What the try-it box can show: each spoken command, run by the real clean-up rules. */
 export const EXAMPLES = [
@@ -186,20 +189,34 @@ export const TOUR: Shot[] = [
   },
 ];
 
-/** Everything Hams sends over the network, and when. */
-export const LEDGER = [
-  { what: "Your voice", where: "Stays on this Mac, unless you choose Hams cloud", local: true },
-  { what: "Speech model", where: "Downloaded once, then used offline", local: false },
-  { what: "Update check", where: "GitHub, every 6 hours", local: false },
-  { what: "Account", where: "Your email and devices. Nothing you say", local: false },
+/** Everything Hams sends over the network, and when. The two choices you can switch are in Privacy.svelte. */
+export const LEDGER: { what: string; where: string; tag: string; local?: boolean }[] = [
+  { what: "Speech model", where: "Downloaded once to your Mac or phone, then used offline.", tag: "One time" },
+  { what: "Writing rules", where: "New voice commands and emoji names from us. Nothing about you goes with the request.", tag: "Every few hours" },
+  { what: "Mac update check", where: "Asks GitHub for a new version. It installs only when you click.", tag: "Every few hours" },
+  { what: "Account", where: "Your email, name and devices, plus a short note on how you write if you ask Hams to learn it. Never your recordings or dictations.", tag: "No dictations" },
 ];
 
-/** One dictation, step by step, with how long each step takes. */
-export const STEPS: { time: string; says: string; body: string; pill: PillState; window: "empty" | "heard" | "diff" | "written" }[] = [
-  { time: "As long as you talk", says: "Hold the shortcut and talk", body: "A small pill at the bottom of the screen shows Hams is listening. It never takes the focus from your app.", pill: { kind: "recording", time: "0:04" }, window: "empty" },
-  { time: "Half a second", says: "Whisper writes it down", body: "The speech model runs inside Hams, on your Mac’s own chip. Unless you choose Hams cloud, nothing is uploaded.", pill: { kind: "working", label: "Hearing" }, window: "heard" },
-  { time: "About a second", says: "The ums go", body: "Fillers and “scratch that” are taken out, and AI polish runs if you turned it on.", pill: { kind: "working", label: "Polishing" }, window: "diff" },
-  { time: "Instantly", says: "It lands at your cursor", body: "Hams pastes into the app you were in, then puts your clipboard back as it was.", pill: { kind: "done", label: "Pasted into Notes" }, window: "written" },
+/** One dictation in three moves, with what each app does at that point. */
+export const STEPS: { name: string; mac: string; phone: string; window: "talk" | "heard" | "written" }[] = [
+  {
+    name: "Hold and talk",
+    mac: "Hold Right ⌥ in any app. A small pill shows Hams is listening, and your app keeps the focus.",
+    phone: "Hold the space bar on the Hams keyboard. Slide up to lock it, or left to cancel.",
+    window: "talk",
+  },
+  {
+    name: "Written on your device",
+    mac: "Whisper, the speech model, runs on your Mac’s own chip. Unless you choose Hams cloud, nothing is uploaded.",
+    phone: "The same kind of model runs on your phone, so it keeps working offline.",
+    window: "heard",
+  },
+  {
+    name: "Lands clean",
+    mac: "The ums go, Hams pastes at your cursor, then puts your clipboard back as it was.",
+    phone: "The ums go and the words appear in the box. One tap undoes them.",
+    window: "written",
+  },
 ];
 export const STEP_TEXT = {
   raw: "so um the launch moves to friday uh scratch that the launch moves to thursday",
@@ -207,22 +224,38 @@ export const STEP_TEXT = {
 };
 
 /** Keys are written as lists so each one is drawn as a key cap. */
-export const COMMANDS: { kind: string; keys?: string[]; prefix?: string; say?: string; does: string; group?: boolean }[] = [
+export const COMMANDS: { kind: string; keys?: string[]; prefix?: string; say?: string; does: string }[] = [
   { kind: "Press", prefix: "Hold", keys: ["Right ⌥"], does: "Dictate while held" },
   { kind: "Press", say: "Tap it twice", does: "Hands-free until you tap again" },
   { kind: "Press", keys: ["Esc"], does: "Cancel, nothing is pasted" },
   { kind: "Press", keys: ["⌘", "⌥", "⇧", "V"], does: "Paste the last one again" },
-  { kind: "Select", prefix: "Hold", keys: ["⌃", "⇧", "Space"], does: "“Make this more formal”", group: true },
-  { kind: "Say", say: "“scratch that”", does: "Drops the last sentence" },
-  { kind: "Say", say: "“new line”", does: "Starts a new line" },
-  { kind: "Say", say: "“new paragraph”", does: "Leaves a blank line" },
-  { kind: "Say", say: "“fire emoji”", does: "Writes 🔥" },
-  { kind: "Say", say: "A snippet’s name", does: "Inserts your saved text", group: true },
+  { kind: "Select", prefix: "Hold", keys: ["⌃", "⇧", "Space"], does: "“Make this more formal”" },
 ];
 
 export const FAQ: { q: string; a: string[] }[] = [
   {
-    q: "How do I install it?",
+    q: "What does it cost?",
+    a: [
+      "Nothing, on the Mac or on Android. AI polish is optional. On the Mac you can choose Hams cloud and set nothing up, use your own key with Gemini, OpenAI, Anthropic, Groq or OpenRouter, or run a free local model through Ollama. On Android, Fix and Polite use your own AI key.",
+    ],
+  },
+  {
+    q: "Is there an Android app?",
+    a: [
+      PLAY_LIVE
+        ? "Yes. Hams for Android is a voice keyboard: install it from Google Play, switch to it in any app and hold the space bar to talk. It has letter keys too, so you don’t need a second keyboard. It uses the same account as the Mac, and dictation works offline once the speech model is downloaded."
+        : "Yes, Hams for Android is a voice keyboard, and it is being tested on Google Play now. It isn’t public yet; this page links to it the day it is. It uses the same account as the Mac.",
+    ],
+  },
+  {
+    q: "Which Macs and phones does it run on?",
+    a: [
+      "Any Mac on macOS 12 Monterey or later, Apple Silicon or Intel, and any phone on Android 8 or later. On first use Hams downloads its speech model, or you can choose Hams cloud and skip the download.",
+      "An iPhone app isn’t available. A Windows version is in progress.",
+    ],
+  },
+  {
+    q: "How do I install it on a Mac?",
     a: [
       "The quickest way is the one line for Terminal under “Ready to talk?” below. It downloads Hams, puts it in Applications and opens it, with no warnings.",
       "Or download the DMG and drag Hams into Applications. Because Hams isn’t registered with Apple, macOS says it can’t check the app the first time you open it. Open System Settings → Privacy & Security, scroll down and click Open Anyway. You do this once; updates install from inside Hams. A step-by-step guide is at hams.wusla.co/install-guide.",
@@ -235,39 +268,28 @@ export const FAQ: { q: string; a: string[] }[] = [
     ],
   },
   {
-    q: "What does it cost?",
-    a: ["Nothing. AI polish is optional: choose Hams cloud and there is nothing to set up, or use your own key with Gemini, OpenAI, Anthropic, Groq or OpenRouter, or a free local model through Ollama."],
-  },
-  {
-    q: "How is it different from macOS Dictation?",
+    q: "How is it different from the dictation built in?",
     a: [
-      "macOS has its own dictation, and it is fine for a quick sentence. Hams is built for people who talk to their computer all day: it takes out the ums and the “scratch that”, writes email, chat and code the way each one expects, keeps what you said beside what it wrote in History, and learns how you spell names. Speech is recognised by Whisper on your Mac, and you choose the languages you speak.",
+      "Built-in dictation is fine for a quick sentence. Hams is made for people who talk to their devices all day: it takes out the ums and the “scratch that”, keeps what you said beside what it wrote, and learns how you spell names. You choose the languages you speak.",
     ],
   },
   {
     q: "Why do I need an account?",
     a: [
-      "You sign in once with a code sent to your email, or with Google. The account holds your email, your name if you give one and which devices are signed in, so we can tell you about updates. It never holds your voice or anything you dictate, and once you’re signed in Hams works offline.",
+      "You sign in once with a code sent to your email, or with Google. The account holds your email, your name if you give one and which devices are signed in. It never holds your recordings or anything you dictate, and once you’re signed in Hams works offline.",
     ],
-  },
-  {
-    q: "Is there an Android app?",
-    a: [
-      PLAY_LIVE
-        ? "Yes. Hams for Android is a voice keyboard: install it from Google Play, switch to it in any app and hold the mic to talk. It uses the same account as the Mac, and dictation works offline once the speech pack is downloaded."
-        : "Yes, Hams for Android is a voice keyboard, and it is being tested on Google Play now. It isn’t public yet; this page links to it the day it is. It uses the same account as the Mac, and dictation works offline once the speech pack is downloaded.",
-    ],
-  },
-  {
-    q: "Which Macs does it run on?",
-    a: ["Any Mac on macOS 12 Monterey or later, Apple Silicon or Intel. On first launch Hams downloads its speech model, or you can choose Hams cloud and skip the download. A Windows version is in progress."],
   },
   {
     q: "What permissions does it ask for?",
-    a: ["The microphone, to hear you, and Accessibility, so the shortcut works in every app and Hams can paste at your cursor. The first launch walks you through both."],
+    a: [
+      "On the Mac: the microphone, to hear you, and Accessibility, so the shortcut works in every app and Hams can paste at your cursor.",
+      "On Android: the microphone, and you switch Hams on as a keyboard. It doesn’t dictate into password fields.",
+    ],
   },
   {
     q: "Does anything go online?",
-    a: ["Not your voice, unless you choose Hams cloud or your own speech server. Hams checks your account now and then, downloads the speech model once and checks GitHub for updates, which install only when you click. If you turn on AI polish, the written text goes to Hams cloud or to the provider you chose."],
+    a: [
+      "Not your voice, unless you choose Hams cloud or your own speech server. Hams checks your account now and then, downloads the speech model once and fetches new writing rules; the Mac app also checks GitHub for updates. If you turn on AI polish, the written text goes to Hams cloud or to the provider you chose.",
+    ],
   },
 ];

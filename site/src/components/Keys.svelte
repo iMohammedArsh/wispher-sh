@@ -1,16 +1,14 @@
 <script lang="ts">
   import { COMMANDS } from "../lib/content";
-
-  const presses = COMMANDS.filter((c) => c.kind !== "Say");
 </script>
 
 <div class="keys" id="keys">
   <div>
-    <h3 id="keys-title">Two hands, or none.</h3>
+    <h3 id="keys-title">The Mac’s shortcuts</h3>
     <p>The pill sits at the bottom of your screen and never takes the focus from your app.</p>
   </div>
   <ul aria-labelledby="keys-title">
-    {#each presses as c (c.does)}
+    {#each COMMANDS as c (c.does)}
       <li>
         <span class="combo">
           {#if c.prefix}<span>{c.prefix}</span>{/if}

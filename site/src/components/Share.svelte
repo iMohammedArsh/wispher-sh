@@ -26,8 +26,8 @@
   <span class="share-lab">Know someone who types all day? Send them Hams.</span>
   <span class="share-row">
     {#each links as link (link.name)}
-      <a class="btn btn-line" href={link.href} target="_blank" rel="noopener noreferrer">{link.name}</a>
+      <a class="btn btn-ghost" href={link.href} target="_blank" rel="noopener noreferrer">{link.name}</a>
     {/each}
-    <button class="btn btn-line" type="button" onclick={copy}>{copied ? "Link copied" : "Copy link"}</button>
+    <button class="btn btn-ghost" type="button" onclick={copy}>{copied ? "Link copied" : "Copy link"}</button>
   </span>
 </div>

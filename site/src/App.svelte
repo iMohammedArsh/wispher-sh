@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Android from "./components/Android.svelte";
   import Faq from "./components/Faq.svelte";
   import Features from "./components/Features.svelte";
   import Footer from "./components/Footer.svelte";
@@ -8,6 +7,7 @@
   import HowItWorks from "./components/HowItWorks.svelte";
   import LaunchBar from "./components/LaunchBar.svelte";
   import Nav from "./components/Nav.svelte";
+  import Platforms from "./components/Platforms.svelte";
   import Privacy from "./components/Privacy.svelte";
   import Proof from "./components/Proof.svelte";
   import Race from "./components/Race.svelte";
@@ -21,9 +21,9 @@
   <Proof />
   <Race />
   <HowItWorks />
+  <Platforms />
   <Features />
   <TryIt />
-  <Android />
   <Privacy />
   <Faq />
   <GetHams />

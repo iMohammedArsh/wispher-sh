@@ -1,38 +1,69 @@
+/* Colours are the Android app's (ui/theme/Theme.kt): emerald is the company colour. */
 :root {
   color-scheme: light dark;
-  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
-  --text-xs: 0.8125rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.25rem; --text-xl: 1.5625rem; --text-2xl: 1.953rem; --text-3xl: 2.441rem;
-  --text-display-s: clamp(2.25rem, 4vw + 0.5rem, 3.75rem); --text-display: clamp(2.75rem, 5vw + 1rem, 5.25rem);
-  --text-section: clamp(2rem, 2.5vw + 1rem, 3.5rem); --text-title: clamp(1.25rem, 0.75vw + 0.875rem, 1.625rem); --text-lead: clamp(1.125rem, 0.35vw + 1rem, 1.375rem);
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
-  --color-error: oklch(52% 0.19 27); --color-success: oklch(50% 0.12 150);
-  --container: 1440px; --gutter: 64px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
-  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
-  --color-paper: oklch(98% 0.007 150); --color-paper-2: oklch(95.5% 0.013 150); --color-paper-3: oklch(92% 0.02 150);
-  --color-ink: oklch(21% 0.016 162); --color-ink-2: oklch(36% 0.02 162); --color-muted: oklch(46% 0.018 160);
-  --color-rule: oklch(86% 0.018 155);
-  --color-accent: oklch(71% 0.18 34); --color-accent-ink: oklch(19% 0.035 35); --color-focus: oklch(48% 0.12 155);
-  /* The forest field: hero, nav, download and footer. */
-  --color-field: oklch(32% 0.058 162); --color-field-2: oklch(27% 0.05 162); --color-field-ink: oklch(96.5% 0.018 150);
-  --color-field-muted: oklch(83% 0.045 156); --color-field-rule: oklch(47% 0.055 160); --color-field-focus: oklch(86% 0.14 155);
-  /* What Hams wrote, the sheet it lands on, the keycap and the overlay pill. */
-  --color-data: oklch(52% 0.11 155); --color-sheet: oklch(99% 0.004 140); --color-key: oklch(96.5% 0.018 110);
-  --color-key-edge: oklch(73% 0.05 130); --color-pill: oklch(21% 0.032 163); --color-shade: oklch(14% 0.03 163 / 0.28);
-  --font-display: "Fraunces", "Iowan Old Style", Georgia, ui-serif, serif;
-  --font-body: "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
-  --font-outlier: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --display-weight: 500;
-  --radius-card: 20px; --radius-field: 12px; --radius-pill: 999px; --rule-hair: 1px; --shadow-card: 0 24px 48px -24px var(--color-shade);
-  --tracking-display: -0.02em;
+  --ground: #ffffff;
+  --surface: #f3f6f4;
+  --surface-2: #e6ece9;
+  --line: #e2e8e5;
+  --ink: #0a0f0d;
+  --muted: #4a534f;
+  --emerald: #047857;
+  --emerald-ink: #ffffff;
+  --emerald-hover: #065f46;
+  --soft: #d5f3e5;
+  --live: #d63a3f;
+  /* The deep field: the hero capsule, the download band. The same in both modes apart from depth. */
+  --deep: #064e3b;
+  --deep-2: #0a6049;
+  --deep-ink: #ecfdf5;
+  --deep-muted: #b7e4d0;
+  --mint: #6ee7b7;
+  --mint-ink: #03140d;
+
+  --font: "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --hand: "Caveat", "Bradley Hand", cursive;
+
+  /* Six sizes on the whole page. */
+  --t-display: clamp(3.25rem, 6.6vw, 7rem);
+  --t-head: clamp(2.125rem, 3.6vw, 3.5rem);
+  --t-title: clamp(1.375rem, 1.1vw + 1rem, 1.75rem);
+  --t-lead: 1.25rem;
+  --t-body: 1.0625rem;
+  --t-small: 0.875rem;
+
+  --radius: 32px;
+  --radius-s: 16px;
+  --pill: 999px;
+  --gutter: 64px;
+  --gap: 24px;
+  --section: 144px;
+  --container: 1440px;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --quick: 140ms;
+  --move: 420ms;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-paper: oklch(17% 0.012 162); --color-paper-2: oklch(21% 0.016 162); --color-paper-3: oklch(26% 0.022 162);
-    --color-ink: oklch(95% 0.008 150); --color-ink-2: oklch(83% 0.014 155); --color-muted: oklch(73% 0.016 155);
-    --color-rule: oklch(34% 0.022 162); --color-focus: oklch(82% 0.13 155);
-    --color-field: oklch(26% 0.046 162); --color-field-2: oklch(22% 0.038 162); --color-field-rule: oklch(42% 0.05 160);
-    --color-data: oklch(80% 0.11 155); --color-sheet: oklch(21% 0.016 162); --color-pill: oklch(12% 0.02 163);
+    --ground: #0b0e0d;
+    --surface: #161b19;
+    --surface-2: #242b28;
+    --line: #2a322e;
+    --ink: #f1f5f3;
+    --muted: #b2bdb8;
+    --emerald: #34d399;
+    --emerald-ink: #03140d;
+    --emerald-hover: #6ee7b7;
+    --soft: #103b2c;
+    --live: #ff6b6f;
+    --deep: #073a2c;
+    --deep-2: #0d4d3b;
   }
+}
+
+@media (max-width: 60rem) {
+  :root { --gutter: 24px; --section: 104px; }
+}
+@media (max-width: 40rem) {
+  :root { --gutter: 16px; --gap: 16px; --section: 80px; }
 }

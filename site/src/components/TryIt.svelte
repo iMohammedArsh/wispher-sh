@@ -16,9 +16,9 @@
   }
 </script>
 
-<section id="try" class="sec band" aria-labelledby="try-title">
+<section id="try" class="sec" aria-labelledby="try-title">
   <div class="container">
-    <div class="head split">
+    <div class="head">
       <h2 id="try-title">See what Hams changed.</h2>
       <p class="lead">Dropped words are struck through, added ones underlined. Pick a command, or type the way you talk.</p>
     </div>
@@ -31,7 +31,7 @@
             <span>{example.does}</span>
           </button>
         {/each}
-        <p class="note">Say a snippet’s name and Hams inserts your saved text.</p>
+        <p class="note">On either app, say a snippet’s name and Hams types your saved text.</p>
       </div>
 
       <div class="try-box">

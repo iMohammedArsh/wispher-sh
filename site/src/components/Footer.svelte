@@ -1,14 +1,22 @@
 <script lang="ts">
-  import { PLAY_LIVE, PLAY_URL, PRIVACY, REPO, SITE } from "../lib/content";
+  // The close: the icon's five bars built large, then the links.
+  import { DMG, PLAY_LIVE, PLAY_URL, PRIVACY, PRIVACY_ANDROID, REPO, SITE } from "../lib/content";
+  import { stagger } from "../lib/motion";
 </script>
 
-<footer class="foot on-field">
+<footer class="foot">
   <div class="container">
-    <p class="mast" aria-hidden="true"><span>Hams</span><span lang="ar">همس</span></p>
+    <div class="mast" aria-hidden="true">
+      <span class="mark" use:stagger={{ gap: 70 }}><i></i><i></i><i></i><i></i><i></i></span>
+      <span>Hams</span>
+      <span lang="ar">همس</span>
+    </div>
     <nav aria-label="More">
-      <a href={PLAY_LIVE ? PLAY_URL : "#android"}>{PLAY_LIVE ? "Android on Google Play" : "Android"}</a>
-      <a href={PRIVACY}>Privacy</a>
+      <a href={DMG}>Download for Mac</a>
+      <a href={PLAY_LIVE ? PLAY_URL : "#android"}>Android on Google Play</a>
       <a href="{SITE}/install-guide/">Install guide</a>
+      <a href={PRIVACY}>Mac privacy</a>
+      <a href={PRIVACY_ANDROID}>Android privacy</a>
       <a href="{REPO}/releases">All releases</a>
       <a href="{REPO}/issues/new">Report a problem</a>
       <a href={REPO}>Code on GitHub</a>
