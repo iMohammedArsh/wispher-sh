@@ -1,0 +1,20 @@
+Thank you for using Hams. Here is what is new on your Mac in 0.5.0.
+
+- Meeting notes: Record a long conversation and keep it as a note with its transcript. On macOS 14.2 or later it can capture the other side of a call too.
+
+- Words as you speak: Your words show up on screen while you are still talking.
+
+- AI polish, no API key: Choose Hams cloud in Settings → AI to tidy your dictations. It stays off until you pick it.
+
+- My style: Hams learns how you write, so the text sounds like you. You can turn it off any time.
+
+To update, click the update button in Hams, or download it from https://hams.wusla.co
+
+How is Hams working for you? We are a small team, and an honest review helps other people decide. Good or bad, we read them all.
+
+Product Hunt: https://www.producthunt.com/products/hams-by-wusla/reviews
+Google Play (Android): https://play.google.com/store/apps/details?id=com.wusla.hams
+
+Found a problem? Just reply to this email.
+
+You are getting this because you turned on product news in Hams.

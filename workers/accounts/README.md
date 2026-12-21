@@ -93,3 +93,11 @@ people who asked, with an unsubscribe link:
 UNSUBSCRIBE_KEY=… RESEND_API_KEY=… npm run send-news -- --subject "…" --file news.txt         # count only
 UNSUBSCRIBE_KEY=… RESEND_API_KEY=… npm run send-news -- --subject "…" --file news.txt --send
 ```
+
+`--html news/x.html` adds a designed version (put `{{unsubscribe}}` where the link goes), and
+`--to you@example.com` sends one test copy to that address only. Emails live in `news/`.
+Announce a feature only once the release that has it is published.
+
+```bash
+RESEND_API_KEY=… npm run send-news -- --subject "…" --file news/x.txt --html news/x.html --to you@example.com
+```
