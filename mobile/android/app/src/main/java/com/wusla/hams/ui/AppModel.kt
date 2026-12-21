@@ -13,6 +13,7 @@ import com.wusla.hams.core.DictionaryEntry
 import com.wusla.hams.core.Downloads
 import com.wusla.hams.core.Hams
 import com.wusla.hams.core.HistoryItem
+import com.wusla.hams.core.Insights
 import com.wusla.hams.core.Lang
 import com.wusla.hams.core.Mic
 import com.wusla.hams.core.MyStyle
@@ -79,6 +80,9 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
     var styles by mutableStateOf<List<StyleInfo>>(emptyList())
         private set
     var stats by mutableStateOf<Stats?>(null)
+        private set
+    /** Words, days and apps counted on this phone, for Home's numbers. */
+    var insights by mutableStateOf<Insights?>(null)
         private set
     /** How far Hams has got with learning how the person writes. */
     var myStyle by mutableStateOf<MyStyle?>(null)
@@ -154,6 +158,7 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
             io { Parse.snippets(snippetsJson()) }.onSuccess { snippets = it }
             io { Parse.models(modelsJson()) }.onSuccess { models = it }
             io { Parse.stats(statsJson()) }.onSuccess { stats = it }
+            io { Parse.insights(insightsJson()) }.onSuccess { insights = it }
             io { MyStyle.parse(myStyleJson()) }.onSuccess { myStyle = it }
             io { rulesVersion().toLong() }.onSuccess { rulesVersion = it }
             // Read each time: "My style" joins the list once Hams has learned one.

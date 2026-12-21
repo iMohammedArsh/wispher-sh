@@ -65,11 +65,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.wusla.hams.core.Downloads
+import com.wusla.hams.core.GuidePrefs
 import com.wusla.hams.core.Hams
 import com.wusla.hams.ui.components.Mark
 import com.wusla.hams.ui.components.Muted
@@ -77,6 +77,8 @@ import com.wusla.hams.ui.components.Panel
 import com.wusla.hams.ui.components.PrimaryButton
 import com.wusla.hams.ui.components.QuietButton
 import com.wusla.hams.ui.components.ScreenTitle
+import com.wusla.hams.ui.screens.GuideScreen
+import com.wusla.hams.ui.screens.HomePage
 import com.wusla.hams.ui.screens.HomeScreen
 import com.wusla.hams.ui.screens.OnboardingScreen
 import com.wusla.hams.ui.screens.SettingsScreen
@@ -104,6 +106,12 @@ fun AppRoot(section: String?, onSectionHandled: () -> Unit, requestMic: ((Boolea
     val account by Hams.account.collectAsState()
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     var settingsArea by rememberSaveable { mutableStateOf<String?>(null) }
+    var homePage by rememberSaveable { mutableStateOf(HomePage.Words) }
+    // The walk round the app: once by itself, and again when asked for.
+    var tourSeen by rememberSaveable { mutableStateOf(GuidePrefs.tourSeen(context)) }
+    var guideAsked by rememberSaveable { mutableStateOf(false) }
+    // Opened from the keyboard for something particular: don't put the guide in the way.
+    var guideLater by rememberSaveable { mutableStateOf(false) }
 
     // Also when a download ends: the screen may have been recreated while it ran.
     LaunchedEffect(dataVersion, ready, Downloads.finished) { if (ready) model.reload() }
@@ -125,6 +133,7 @@ fun AppRoot(section: String?, onSectionHandled: () -> Unit, requestMic: ((Boolea
     }
     // Opened from the keyboard: go where the user needs to be.
     LaunchedEffect(section) {
+        if (section != null) guideLater = true
         when (section) {
             "permission" -> requestMic { model.refreshSetup() }
             "model" -> { tab = Tab.You; settingsArea = "model" }
@@ -137,9 +146,13 @@ fun AppRoot(section: String?, onSectionHandled: () -> Unit, requestMic: ((Boolea
         }
         if (section != null) onSectionHandled()
     }
-    // Android back: out of a settings area first, then back to Home.
-    BackHandler(enabled = settingsArea != null || tab != Tab.Home) {
-        if (settingsArea != null) settingsArea = null else tab = Tab.Home
+    // Android back: out of a settings area first, then back to Home, then to Home's first page.
+    BackHandler(enabled = settingsArea != null || tab != Tab.Home || homePage != HomePage.Words) {
+        when {
+            settingsArea != null -> settingsArea = null
+            tab != Tab.Home -> tab = Tab.Home
+            else -> homePage = HomePage.Words
+        }
     }
 
     val c = Tokens.colors
@@ -152,7 +165,13 @@ fun AppRoot(section: String?, onSectionHandled: () -> Unit, requestMic: ((Boolea
             settings == null -> Unit
             account == null -> SignInScreen()
             !settings.onboardingDone -> OnboardingScreen(model, requestMic) {
+                GuidePrefs.markNewHere(context)
                 model.save { edit { put("onboarding_done", true) } }
+            }
+            guideAsked || (!tourSeen && !guideLater) -> GuideScreen(GuidePrefs.newHere(context)) {
+                GuidePrefs.markTourSeen(context)
+                tourSeen = true
+                guideAsked = false
             }
             else -> {
                 Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
@@ -162,19 +181,23 @@ fun AppRoot(section: String?, onSectionHandled: () -> Unit, requestMic: ((Boolea
                         label = "screen",
                     ) { (current, area) ->
                         when (current) {
-                            Tab.Home -> HomeScreen(model, requestMic) { a ->
-                                when (a) { "words" -> tab = Tab.Words; "styles" -> tab = Tab.Styles; else -> { tab = Tab.You; settingsArea = a } }
+                            Tab.Home -> HomeScreen(model, homePage, { homePage = it }, requestMic) { a ->
+                                when (a) { "guide" -> guideAsked = true; "words" -> tab = Tab.Words; "styles" -> tab = Tab.Styles; else -> { tab = Tab.You; settingsArea = a } }
                             }
                             Tab.Words -> WordsScreen(model)
                             Tab.Styles -> StylesScreen(model)
                             Tab.You -> SettingsScreen(model, area, requestMic) { next ->
-                                when (next) { "words" -> tab = Tab.Words; "styles" -> tab = Tab.Styles; else -> settingsArea = next }
+                                when (next) { "guide" -> guideAsked = true; "words" -> tab = Tab.Words; "styles" -> tab = Tab.Styles; else -> settingsArea = next }
                             }
                         }
                     }
                 }
                 TabBar(tab, model.suggestions.size, Modifier.align(Alignment.BottomCenter)) {
-                    if (it == tab) settingsArea = null
+                    // Tapping the tab you're on goes back to its first page.
+                    if (it == tab) {
+                        settingsArea = null
+                        homePage = HomePage.Words
+                    }
                     tab = it
                 }
                 StylePopups(model) { area -> tab = Tab.You; settingsArea = area }
@@ -212,36 +235,36 @@ private fun DownloadDialog(model: AppModel) {
 }
 
 /**
- * A floating bar with the places in the app: a light surface with a thin border, and the
- * current place in the soft "written" green. Each tab shows its icon over its name.
+ * A floating bar with the places in the app, big enough to hit without looking: each tab is
+ * 64 dp tall with its icon over its name, and the current one is filled with emerald.
  */
 @Composable
 private fun TabBar(current: Tab, pendingSuggestions: Int, modifier: Modifier, onSelect: (Tab) -> Unit) {
     val c = Tokens.colors
-    val shape = RoundedCornerShape(32.dp)
+    val shape = RoundedCornerShape(50)
     Row(
         modifier
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 20.dp)
+            .padding(horizontal = 16.dp)
             .padding(bottom = 14.dp)
             .fillMaxWidth()
-            .shadow(14.dp, shape, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.18f))
+            .shadow(16.dp, shape, ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.22f))
             .clip(shape)
-            .background(c.surface)
+            .background(if (c.dark) c.surface else c.ground)
             .border(1.dp, c.border, shape)
-            .padding(6.dp),
+            .padding(9.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Tab.entries.forEach { tab ->
             val selected = tab == current
-            val fill by animateColorAsState(if (selected) c.dataSoft else c.surface, label = "tab")
-            val ink = if (selected) c.data else c.muted // c.data is picked for contrast on dataSoft
+            val fill by animateColorAsState(if (selected) c.primary else Color.Transparent, label = "tab")
+            val ink = if (selected) c.primaryInk else c.muted
             Column(
                 Modifier
                     .weight(1f)
-                    .height(52.dp)
-                    .clip(RoundedCornerShape(26.dp))
+                    .height(64.dp)
+                    .clip(shape)
                     .background(fill)
                     .semantics { contentDescription = tab.label + if (selected) ", selected" else "" }
                     .bounceClick { onSelect(tab) },
@@ -249,12 +272,13 @@ private fun TabBar(current: Tab, pendingSuggestions: Int, modifier: Modifier, on
                 verticalArrangement = Arrangement.Center,
             ) {
                 Box {
-                    HamsIcon(tab.icon, tint = ink, size = 22.dp)
+                    HamsIcon(tab.icon, tint = ink, size = 24.dp)
                     if (tab == Tab.Words && pendingSuggestions > 0) {
-                        Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(CircleShape).background(c.voice))
+                        Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(CircleShape).background(c.live))
                     }
                 }
-                Text(tab.label, style = HamsType.small.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold), color = ink)
+                Spacer(Modifier.height(3.dp))
+                Text(tab.label, style = HamsType.small.copy(fontWeight = FontWeight.SemiBold), color = ink)
             }
         }
     }
@@ -272,7 +296,7 @@ private fun Toast(message: String?, modifier: Modifier, onDismiss: () -> Unit) {
     Box(
         modifier
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(bottom = 96.dp, start = 24.dp, end = 24.dp)
+            .padding(bottom = 112.dp, start = 24.dp, end = 24.dp)
             .shadow(10.dp, RoundedCornerShape(18.dp))
             .clip(RoundedCornerShape(18.dp))
             .background(if (c.dark) c.active else c.primary)

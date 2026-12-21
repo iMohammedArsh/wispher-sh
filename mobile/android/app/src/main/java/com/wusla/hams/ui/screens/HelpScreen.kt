@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.wusla.hams.ui.AppModel
 import com.wusla.hams.ui.components.Muted
 import com.wusla.hams.ui.components.Panel
+import com.wusla.hams.ui.components.PrimaryButton
 import com.wusla.hams.ui.components.QuietButton
 import com.wusla.hams.ui.components.ScreenTitle
 
@@ -46,9 +47,15 @@ fun diagnosticText(context: Context, model: AppModel): String {
 
 /** You → Help: version, a way to report a problem, and where the policies are. */
 @Composable
-fun HelpArea(model: AppModel) {
+fun HelpArea(model: AppModel, openGuide: () -> Unit) {
     val context = LocalContext.current
     ScreenTitle("Help", "If something isn't working, the report below tells us what we need and nothing you said or wrote.")
+    Panel {
+        Muted("New here, or lost? A one-minute walk round the app.")
+        Spacer(Modifier.height(12.dp))
+        PrimaryButton("Show the guide", openGuide, Modifier.fillMaxWidth())
+    }
+    Spacer(Modifier.height(12.dp))
     Panel {
         Muted("Hams ${appVersion(context)}")
         Spacer(Modifier.height(12.dp))

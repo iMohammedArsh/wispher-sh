@@ -10,10 +10,10 @@ import kotlin.math.roundToInt
 enum class ColourMode { AUTO, LIGHT, DARK }
 
 /**
- * What the user chose in You → Colour. `hue == null` is the built-in forest look
+ * What the user chose in You → Colour. `hue == null` is the built-in emerald look
  * exactly as it was designed; any other value builds a whole palette from that one
  * colour, so nobody is limited to a list. `voiceHue` is the mic colour on its own
- * (null keeps the coral).
+ * (null keeps the emerald).
  */
 data class Appearance(
     val hue: Int? = null,
@@ -100,7 +100,7 @@ object Palette {
 
     /** The colour of the swatch the user sees for this hue and vividness. */
     fun seed(appearance: Appearance): Int =
-        ColourMath.hsl((appearance.hue ?: FOREST_HUE).toDouble(), max(appearance.vivid, 8).toDouble(), 46.0)
+        ColourMath.hsl((appearance.hue ?: EMERALD_HUE).toDouble(), max(appearance.vivid, 8).toDouble(), 46.0)
 
     fun build(appearance: Appearance, dark: Boolean): HamsColors {
         val base = if (appearance.hue == null) {
@@ -115,7 +115,7 @@ object Palette {
     fun readability(colors: HamsColors): Pair<Double, Double> =
         ratio(colors.text, colors.ground) to ratio(colors.primaryInk, colors.primary)
 
-    private const val FOREST_HUE = 158
+    private const val EMERALD_HUE = 163
 
     private fun ratio(a: Color, b: Color): Double = ColourMath.contrast(rgb(a), rgb(b))
 

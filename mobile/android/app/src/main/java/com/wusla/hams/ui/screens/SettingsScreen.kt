@@ -63,7 +63,7 @@ fun SettingsScreen(model: AppModel, area: String?, requestMic: ((Boolean) -> Uni
             .fillMaxSize()
             .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 120.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 136.dp),
     ) {
         when (area) {
             null -> YouIndex(model, setArea)
@@ -83,7 +83,7 @@ fun SettingsScreen(model: AppModel, area: String?, requestMic: ((Boolean) -> Uni
                     "mystyle" -> MyStyleArea(model) { setArea(it) }
                     "cloud" -> CloudArea(model)
                     "backup" -> BackupArea(model)
-                    "help" -> HelpArea(model)
+                    "help" -> HelpArea(model) { setArea("guide") }
                     "setup" -> {
                         ScreenTitle("Setup check", "Everything Hams needs to type for you. Tap a row that isn't done to fix it.")
                         SetupChecklist(model, requestMic, openArea = { setArea(it) })

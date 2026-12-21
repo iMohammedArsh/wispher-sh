@@ -28,7 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,20 +49,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.wusla.hams.core.Hams
 import com.wusla.hams.core.POPULAR_LANGUAGES
+import com.wusla.hams.core.Phase
 import com.wusla.hams.ui.AppModel
 import com.wusla.hams.ui.TryField
 import com.wusla.hams.ui.TryFieldLifecycle
 import com.wusla.hams.ui.components.Chip
+import com.wusla.hams.ui.components.Drawing
+import com.wusla.hams.ui.components.Drawings
+import com.wusla.hams.ui.components.LevelBars
+import com.wusla.hams.ui.components.Sketch
+import com.wusla.hams.ui.components.VoiceDrag
 import com.wusla.hams.ui.components.Field
 import com.wusla.hams.ui.components.HeardWritten
 import com.wusla.hams.ui.components.LinkButton
-import com.wusla.hams.ui.components.Orb
-import com.wusla.hams.ui.components.OrbMood
 import com.wusla.hams.ui.components.Panel
 import com.wusla.hams.ui.components.PrimaryButton
 import com.wusla.hams.ui.components.QuietButton
 import com.wusla.hams.ui.MicAsk
-import com.wusla.hams.ui.holdToTalk
 import com.wusla.hams.ui.micAskAfterRefusal
 import com.wusla.hams.ui.micPromptCanBeShownAgain
 import com.wusla.hams.ui.openAppSettings
@@ -133,15 +136,15 @@ fun OnboardingScreen(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, o
         ) { current ->
             when (current) {
                 Step.Welcome -> Page(
-                    visual = { Orb(OrbMood.Idle, 0f, diameter = 260.dp) },
+                    visual = { Art(Drawings.hello) },
                     title = "Talk, and it's written.",
-                    body = "Hold the orb and speak like you normally would. Hams takes out the ums, fixes the punctuation and types it for you. It can all run on this phone, so your voice never has to leave it.",
+                    body = "Hold the green button and speak like you normally would. Hams takes out the ums, fixes the punctuation and types it for you. It can all run on this phone, so your voice never has to leave it.",
                 ) { PrimaryButton("Get started", { step = nextAfter(Step.Welcome) }, Modifier.fillMaxWidth()) }
 
                 Step.Language -> LanguagePage(model) { step = nextAfter(Step.Language) }
 
                 Step.Keyboard -> Page(
-                    visual = { Orb(OrbMood.Idle, 0f, diameter = 200.dp) },
+                    visual = { Art(Drawings.keyboard) },
                     title = "Turn on the Hams keyboard",
                     body = "Android asks you to confirm, because any keyboard can see what you type. Hams reads a few letters around your cursor, to space words properly. To learn how you write, it also keeps the messages you send, on this phone only. You can turn that off under You, My style.",
                 ) {
@@ -156,7 +159,7 @@ fun OnboardingScreen(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, o
                 }
 
                 Step.Select -> Page(
-                    visual = { Orb(OrbMood.Idle, 0f, diameter = 200.dp) },
+                    visual = { Art(Drawings.choose) },
                     title = "Switch to Hams",
                     body = "Turning it on isn't enough: Android types with one keyboard at a time. Pick Hams from the list. You can switch back any time with the globe key.",
                 ) {
@@ -170,9 +173,9 @@ fun OnboardingScreen(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, o
                 }
 
                 Step.Mic -> Page(
-                    visual = { Orb(OrbMood.Idle, 0f, diameter = 200.dp) },
+                    visual = { Art(Drawings.mic) },
                     title = "Let Hams hear you",
-                    body = "The microphone is on only while you hold the orb. Nothing is recorded in the background.",
+                    body = "The microphone is on only while you hold the button. Nothing is recorded in the background.",
                 ) {
                     val context = LocalContext.current
                     if (micAsk == MicAsk.Blocked) {
@@ -181,7 +184,7 @@ fun OnboardingScreen(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, o
                         PrimaryButton("Open app settings", { openAppSettings(context) }, Modifier.fillMaxWidth())
                     } else {
                         if (micAsk == MicAsk.Retry) {
-                            Text("Hams can't hear you without it. It only listens while you hold the orb.", style = HamsType.body, color = c.muted, textAlign = TextAlign.Center)
+                            Text("Hams can't hear you without it. It only listens while you hold the button.", style = HamsType.body, color = c.muted, textAlign = TextAlign.Center)
                             Spacer(Modifier.height(12.dp))
                         }
                         PrimaryButton("Allow microphone", {
@@ -233,6 +236,12 @@ private fun Dots(current: Int, count: Int, modifier: Modifier) {
     }
 }
 
+/** A pencil drawing in whatever room the page leaves it. */
+@Composable
+private fun Art(drawing: Drawing) {
+    Sketch(drawing, Modifier.fillMaxSize().padding(vertical = 8.dp))
+}
+
 /** Visual on top, a big line and a sentence, the action at the bottom. */
 @Composable
 private fun Page(
@@ -244,7 +253,7 @@ private fun Page(
     val c = Tokens.colors
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { visual() }
-        Text(title, style = HamsType.display, color = c.text, textAlign = TextAlign.Center)
+        Text(title, style = HamsType.hand, color = c.text, textAlign = TextAlign.Center)
         Spacer(Modifier.height(14.dp))
         Text(body, style = HamsType.written, color = c.muted, textAlign = TextAlign.Center)
         Spacer(Modifier.height(32.dp))
@@ -301,17 +310,7 @@ private fun ModelPage(model: AppModel) {
     val failure = chosen?.let { model.downloadFailures[it] }
     val info = model.models.firstOrNull { it.id == chosen }
     Page(
-        visual = {
-            Box(contentAlignment = Alignment.Center) {
-                if (progress != null) {
-                    CircularProgressIndicator(
-                        progress = { progress }, modifier = Modifier.size(236.dp),
-                        color = c.data, trackColor = c.active, strokeWidth = 5.dp, strokeCap = StrokeCap.Round, gapSize = 0.dp,
-                    )
-                }
-                Orb(if (progress != null) OrbMood.Working else OrbMood.Idle, 0f, diameter = 220.dp)
-            }
-        },
+        visual = { Art(Drawings.speech) },
         title = "Choose how to start",
         body = "Offline: " + (info?.let { "${it.sizeMb} MB, downloaded once. " } ?: "one download. ") +
             "Your voice never leaves this phone.\n\nHams cloud: nothing to download. Each recording is sent to Hams' server " +
@@ -319,6 +318,12 @@ private fun ModelPage(model: AppModel) {
     ) {
         if (progress != null) {
             Text("Downloading… ${(progress * 100).toInt()}%", style = HamsType.section, color = c.text)
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = { progress }, modifier = Modifier.fillMaxWidth().height(8.dp),
+                color = c.data, trackColor = c.active, strokeCap = StrokeCap.Round, gapSize = 0.dp,
+                drawStopIndicator = {},
+            )
             Spacer(Modifier.height(4.dp))
             Text("You can leave this screen. It keeps going.", style = HamsType.small, color = c.muted)
         } else if (chosen != null) {
@@ -339,6 +344,9 @@ private fun TryPage(model: AppModel, onDone: () -> Unit) {
     val c = Tokens.colors
     val status by Hams.status.collectAsState()
     val level by Hams.level.collectAsState()
+    val drag = remember { VoiceDrag() }
+    val listening = status.phase == Phase.RECORDING
+    val working = status.phase == Phase.TRANSCRIBING || status.phase == Phase.POLISHING || status.phase == Phase.DELIVERING
     val ready = model.setup.micAllowed && model.setup.speechReady
     // A dictation counts once it's newer than this page (or than the last "Try again"),
     // whichever way it was made: the orb here, or the keyboard in the field below.
@@ -348,17 +356,17 @@ private fun TryPage(model: AppModel, onDone: () -> Unit) {
 
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(200.dp).holdToTalk(ready), contentAlignment = Alignment.Center) {
-                Orb(orbMood(status.phase, ready), level, diameter = 200.dp)
-            }
+            if (listening) LevelBars(level, true, c.voice, Modifier.fillMaxWidth().height(64.dp)) else Art(Drawings.hello)
         }
-        Text(if (last == null) "Now say something" else "That's Hams.", style = HamsType.display, color = c.text, textAlign = TextAlign.Center)
+        Text(if (last == null) "Now say something" else "That's Hams.", style = HamsType.hand, color = c.text, textAlign = TextAlign.Center)
         Spacer(Modifier.height(14.dp))
         AnimatedVisibility(last == null) {
+            val failed = status.message?.takeIf { status.phase == Phase.ERROR && it.isNotBlank() }
             Text(
-                if (ready) "Hold the orb and talk. Let go when you're done. Try \"um so I'll send it over tomorrow morning\"."
-                else "Finish the steps before to try it.",
-                style = HamsType.written, color = c.muted, textAlign = TextAlign.Center,
+                failed
+                    ?: if (ready) "Hold the green button and talk. Let go when you're done. Try \"um so I'll send it over tomorrow morning\"."
+                    else "Finish the steps before to try it.",
+                style = HamsType.written, color = if (failed != null) c.negative else c.muted, textAlign = TextAlign.Center,
             )
         }
         if (last != null) {
@@ -371,6 +379,11 @@ private fun TryPage(model: AppModel, onDone: () -> Unit) {
             Field(typed, { typed = it }, label = "", placeholder = "Or tap here and use the Hams keyboard")
         }
         Spacer(Modifier.height(24.dp))
+        // The same button as on Home, so it is already familiar there.
+        if (last == null) {
+            MicButton(ready, listening, working, status.locked, drag) {}
+            Spacer(Modifier.height(8.dp))
+        }
         if (last != null) {
             PrimaryButton("Start using Hams", onDone, Modifier.fillMaxWidth())
             Spacer(Modifier.height(4.dp))

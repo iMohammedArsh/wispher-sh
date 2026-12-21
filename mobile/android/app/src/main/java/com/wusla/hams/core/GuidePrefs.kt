@@ -14,6 +14,10 @@ object GuidePrefs {
     private const val STYLE_OFFER_HIDDEN = "style_offer_hidden"
     private const val STYLE_INTRO_SEEN = "style_intro_seen"
     private const val STYLE_READY_SEEN = "style_ready_seen"
+    /** Raised when the app changes enough that everyone should be walked round it again. */
+    private const val TOUR = 1
+    private const val TOUR_SEEN = "tour_seen"
+    private const val NEW_HERE = "tour_new_here"
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
@@ -49,5 +53,19 @@ object GuidePrefs {
 
     fun markStyleReadySeen(context: Context) {
         prefs(context).edit().putBoolean(STYLE_READY_SEEN, true).apply()
+    }
+
+    /** The walk round the app (GuideScreen) has been finished or skipped on this phone. */
+    fun tourSeen(context: Context): Boolean = prefs(context).getInt(TOUR_SEEN, 0) >= TOUR
+
+    fun markTourSeen(context: Context) {
+        prefs(context).edit().putInt(TOUR_SEEN, TOUR).apply()
+    }
+
+    /** True for someone who has just done setup: they get "you're set", not "new look". */
+    fun newHere(context: Context): Boolean = prefs(context).getBoolean(NEW_HERE, false)
+
+    fun markNewHere(context: Context) {
+        prefs(context).edit().putBoolean(NEW_HERE, true).apply()
     }
 }

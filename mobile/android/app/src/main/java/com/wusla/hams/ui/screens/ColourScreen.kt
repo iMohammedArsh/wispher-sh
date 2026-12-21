@@ -49,8 +49,7 @@ import com.wusla.hams.ui.theme.HamsType
 import com.wusla.hams.ui.theme.Palette
 import com.wusla.hams.ui.theme.Tokens
 
-private const val FOREST = 158
-private const val CORAL = 11
+private const val EMERALD = 163
 
 /**
  * You → Colour. Two sliders (colour and vividness) build the whole palette, a
@@ -62,7 +61,7 @@ fun ColourArea() {
     val c = Tokens.colors
     val appearance by AppearanceStore.state.collectAsState()
     var typed by remember { mutableStateOf<String?>(null) }
-    val hue = appearance.hue ?: FOREST
+    val hue = appearance.hue ?: EMERALD
     val seedHex = ColourMath.hex(Palette.seed(appearance))
 
     fun change(next: Appearance) {
@@ -87,7 +86,7 @@ fun ColourArea() {
 
     Spacer(Modifier.height(20.dp))
     Panel {
-        SliderHeader("Colour", if (appearance.hue == null) "Forest · built in" else "${Palette.nameOf(hue)} · $hue°")
+        SliderHeader("Colour", if (appearance.hue == null) "Emerald · built in" else "${Palette.nameOf(hue)} · $hue°")
         GradientSlider(
             value = hue, range = 0..359, track = hueTrack(), description = "Colour",
             onChange = { change(appearance.copy(hue = it)) },
@@ -96,7 +95,7 @@ fun ColourArea() {
         SliderHeader("Vividness", "${appearance.vivid}%")
         GradientSlider(
             value = appearance.vivid, range = 0..100, track = vividTrack(hue), description = "Vividness",
-            onChange = { change(appearance.copy(hue = appearance.hue ?: FOREST, vivid = it)) },
+            onChange = { change(appearance.copy(hue = appearance.hue ?: EMERALD, vivid = it)) },
         )
         Spacer(Modifier.height(20.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -127,9 +126,9 @@ fun ColourArea() {
 
     Spacer(Modifier.height(12.dp))
     Panel {
-        SliderHeader("Mic colour", if (appearance.voiceHue == null) "Coral · built in" else "${Palette.nameOf(appearance.voiceHue!!)} · ${appearance.voiceHue}°")
+        SliderHeader("Mic colour", if (appearance.voiceHue == null) "Emerald · built in" else "${Palette.nameOf(appearance.voiceHue!!)} · ${appearance.voiceHue}°")
         GradientSlider(
-            value = appearance.voiceHue ?: CORAL, range = 0..359, track = hueTrack(saturation = 92.0, lightness = 62.0),
+            value = appearance.voiceHue ?: EMERALD, range = 0..359, track = hueTrack(saturation = 92.0, lightness = 62.0),
             description = "Mic colour", onChange = { change(appearance.copy(voiceHue = it)) },
         )
         Spacer(Modifier.height(8.dp))

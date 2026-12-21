@@ -28,13 +28,11 @@ import androidx.compose.ui.unit.sp
 import com.wusla.hams.R
 
 /**
- * The landing page's colours (site/src/site.css), where every colour is a stage
- * of one dictation:
- *  - voice (coral): what you say. The orb and the live mic.
- *  - forest: Hams at work, and the primary action.
- *  - green / mint: what was written. Changed words, "on" states.
- *  - paper: the page your text lands on.
- * Dark mode is "forest night": the same stages on a deep green ground.
+ * The app's colours. Emerald is the company colour: it marks the mic, the current tab, the main
+ * buttons and what was counted. The rest is plain ink on a plain page, so the words stand out.
+ *  - voice / primary / data (emerald): talking to Hams, the main action, what was written.
+ *  - live (red): the mic is open, or something is nearly used up.
+ * Dark mode is the same on a near-black page, with a lighter emerald that stays readable.
  */
 @Immutable
 data class HamsColors(
@@ -69,27 +67,27 @@ data class HamsColors(
 )
 
 val LightColors = HamsColors(
-    ground = Color(0xFFEDF5EF), surface = Color(0xFFFFFFFF), raised = Color(0xFFF5FAF6), active = Color(0xFFDBEAE0),
-    border = Color(0xFFD3E3D8), rule = Color(0xFFE4EEE7), control = Color(0xFFB9D0C1),
-    text = Color(0xFF0B2219), muted = Color(0xFF42564A), faint = Color(0xFF6B8073),
-    primary = Color(0xFF0F3D2B), primaryInk = Color(0xFFFFFFFF),
-    data = Color(0xFF1F7A50), dataSoft = Color(0xFFCDEEDB), mint = Color(0xFF8EE3B1),
-    voice = Color(0xFFFF6A4D), voiceDeep = Color(0xFFE94F33), voiceLight = Color(0xFFFFA08A),
-    voiceSoft = Color(0xFFFFE4DC), voiceInk = Color(0xFF0B2219),
-    live = Color(0xFFD63A3F), liveSoft = Color(0xFFFFE6E0),
+    ground = Color(0xFFFFFFFF), surface = Color(0xFFF3F6F4), raised = Color(0xFFF8FAF9), active = Color(0xFFE6ECE9),
+    border = Color(0xFFE2E8E5), rule = Color(0xFFE6EBE8), control = Color(0xFFC3CCC7),
+    text = Color(0xFF0A0F0D), muted = Color(0xFF4A534F), faint = Color(0xFF6A736E),
+    primary = Color(0xFF047857), primaryInk = Color(0xFFFFFFFF),
+    data = Color(0xFF047857), dataSoft = Color(0xFFD5F3E5), mint = Color(0xFF6EE7B7),
+    voice = Color(0xFF047857), voiceDeep = Color(0xFF065F46), voiceLight = Color(0xFF34D399),
+    voiceSoft = Color(0xFFE2F6ED), voiceInk = Color(0xFFFFFFFF),
+    live = Color(0xFFD63A3F), liveSoft = Color(0xFFFFE9E7),
     negative = Color(0xFFB4232A), warningBg = Color(0xFFFFF4E0), warningInk = Color(0xFF8A4200),
     dark = false,
 )
 
 val DarkColors = HamsColors(
-    ground = Color(0xFF08170F), surface = Color(0xFF0F241A), raised = Color(0xFF132B20), active = Color(0xFF1A3729),
-    border = Color(0xFF1E3A2C), rule = Color(0xFF173024), control = Color(0xFF2B4A3A),
-    text = Color(0xFFEAF6EE), muted = Color(0xFFA9CBB6), faint = Color(0xFF7E9C8A),
-    primary = Color(0xFF8EE3B1), primaryInk = Color(0xFF08170F),
-    data = Color(0xFF6FDCA2), dataSoft = Color(0xFF1B4431), mint = Color(0xFF8EE3B1),
-    voice = Color(0xFFFF8166), voiceDeep = Color(0xFFFF6A4D), voiceLight = Color(0xFFFFB3A1),
-    voiceSoft = Color(0xFF3B2019), voiceInk = Color(0xFF08170F),
-    live = Color(0xFFFF6B6F), liveSoft = Color(0xFF3A1A17),
+    ground = Color(0xFF0B0E0D), surface = Color(0xFF161B19), raised = Color(0xFF1B211E), active = Color(0xFF242B28),
+    border = Color(0xFF2A322E), rule = Color(0xFF212825), control = Color(0xFF3B4641),
+    text = Color(0xFFF1F5F3), muted = Color(0xFFB2BDB8), faint = Color(0xFF8B9691),
+    primary = Color(0xFF34D399), primaryInk = Color(0xFF03140D),
+    data = Color(0xFF34D399), dataSoft = Color(0xFF103B2C), mint = Color(0xFF6EE7B7),
+    voice = Color(0xFF34D399), voiceDeep = Color(0xFF10B981), voiceLight = Color(0xFF6EE7B7),
+    voiceSoft = Color(0xFF10291F), voiceInk = Color(0xFF03140D),
+    live = Color(0xFFFF6B6F), liveSoft = Color(0xFF3A1A1A),
     negative = Color(0xFFFF8A85), warningBg = Color(0xFF2E2510), warningInk = Color(0xFFF3C766),
     dark = true,
 )
@@ -100,21 +98,17 @@ private fun hanken(weight: Int) = Font(
     variationSettings = FontVariation.Settings(FontVariation.weight(weight)),
 )
 
+/** Hanken Grotesk, for everything: the big lines are the same face, heavier. */
+val TextFont = FontFamily(hanken(400), hanken(500), hanken(600), hanken(700))
+
 @OptIn(ExperimentalTextApi::class)
-private fun fraunces(weight: Int) = Font(
-    R.font.fraunces, FontWeight(weight),
-    variationSettings = FontVariation.Settings(
-        FontVariation.weight(weight),
-        FontVariation.Setting("opsz", 72f),
-        FontVariation.Setting("SOFT", 100f),
-    ),
+private fun caveat(weight: Int) = Font(
+    R.font.caveat, FontWeight(weight),
+    variationSettings = FontVariation.Settings(FontVariation.weight(weight)),
 )
 
-/** Hanken Grotesk for everything you read and tap. */
-val TextFont = FontFamily(hanken(400), hanken(500), hanken(600))
-
-/** Fraunces (soft, light) for the few big lines that set the mood. */
-val DisplayFont = FontFamily(fraunces(300), fraunces(400))
+/** Caveat, a handwriting face: only beside the pencil drawings (the guide and setup). */
+val HandFont = FontFamily(caveat(500), caveat(700))
 
 /** Type scale 13/15/17/20/24 + display 30/40. */
 object HamsType {
@@ -125,9 +119,12 @@ object HamsType {
     val written = TextStyle(fontFamily = TextFont, fontSize = 17.sp, lineHeight = 25.sp)
     val section = TextStyle(fontFamily = TextFont, fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
     val heading = TextStyle(fontFamily = TextFont, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
-    val title = TextStyle(fontFamily = DisplayFont, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Light, letterSpacing = (-0.3).sp)
-    val display = TextStyle(fontFamily = DisplayFont, fontSize = 40.sp, lineHeight = 44.sp, fontWeight = FontWeight.Light, letterSpacing = (-0.6).sp)
-    val number = TextStyle(fontFamily = DisplayFont, fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight.Normal)
+    val title = TextStyle(fontFamily = TextFont, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.6).sp)
+    val display = TextStyle(fontFamily = TextFont, fontSize = 40.sp, lineHeight = 44.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1.2).sp)
+    /** Handwritten headings and notes, next to the drawings. */
+    val hand = TextStyle(fontFamily = HandFont, fontSize = 40.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold)
+    val note = TextStyle(fontFamily = HandFont, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium)
+    val number = TextStyle(fontFamily = TextFont, fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
 }
 
 object HamsShape {
@@ -165,7 +162,7 @@ fun SystemBarsFollowTheme() {
     }
 }
 
-/** The app's look: the user's colour (You → Colour), or the built-in forest one. */
+/** The app's look: the user's colour (You → Colour), or the built-in emerald one. */
 @Composable
 fun HamsTheme(
     appearance: Appearance = AppearanceStore.state.collectAsState().value,

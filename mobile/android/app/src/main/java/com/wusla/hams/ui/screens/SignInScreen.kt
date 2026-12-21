@@ -38,7 +38,9 @@ import com.wusla.hams.core.askGoogle
 import com.wusla.hams.core.io
 import com.wusla.hams.ui.components.Field
 import com.wusla.hams.ui.components.LinkButton
+import com.wusla.hams.ui.components.Drawings
 import com.wusla.hams.ui.components.Mark
+import com.wusla.hams.ui.components.Sketch
 import com.wusla.hams.ui.components.Muted
 import com.wusla.hams.ui.components.PrimaryButton
 import com.wusla.hams.ui.components.QuietButton
@@ -143,7 +145,8 @@ fun SignInScreen() {
             .verticalScroll(rememberScrollState())
             .padding(24.dp),
     ) {
-        Spacer(Modifier.height(24.dp))
+        Sketch(Drawings.envelope, Modifier.fillMaxWidth().height(170.dp))
+        Spacer(Modifier.height(8.dp))
         Mark(size = 36)
         Spacer(Modifier.height(12.dp))
         if (!codeStep) {

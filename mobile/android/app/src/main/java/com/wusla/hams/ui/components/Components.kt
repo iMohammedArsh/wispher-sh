@@ -144,7 +144,7 @@ private fun SolidButton(
     }
 }
 
-/** The forest primary button. */
+/** The emerald primary button. */
 @Composable
 fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, @DrawableRes icon: Int? = null) {
     val c = Tokens.colors
@@ -253,7 +253,7 @@ fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boo
             checked = checked, onCheckedChange = onChange, enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedTrackColor = c.data, checkedThumbColor = c.surface, checkedBorderColor = c.data,
-                uncheckedTrackColor = c.active, uncheckedThumbColor = c.surface, uncheckedBorderColor = c.active,
+                uncheckedTrackColor = c.active, uncheckedThumbColor = c.faint, uncheckedBorderColor = c.control,
             ),
         )
     }

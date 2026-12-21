@@ -1092,20 +1092,20 @@ private fun micBlocker(editor: HamsKeyboardService.Editor, ready: Boolean, start
     else -> null
 }
 
-/** The big mic: coral when ready (forest when editing a selection), a spinner while working, flat when it can't be used. */
+/** The big mic: emerald when ready (ink when editing a selection), a spinner while working, flat when it can't be used. */
 @Composable
 private fun MicOrb(working: Boolean, enabled: Boolean, edit: Boolean) {
     val c = Tokens.colors
     val body = when {
         !enabled -> c.control
         working -> c.active
-        edit -> c.primary
+        edit -> c.text
         else -> c.voice
     }
     val ink = when {
         !enabled -> c.muted
         working -> c.data
-        edit -> c.primaryInk
+        edit -> c.ground
         else -> c.voiceInk
     }
     Box(Modifier.size(110.dp), contentAlignment = Alignment.Center) {

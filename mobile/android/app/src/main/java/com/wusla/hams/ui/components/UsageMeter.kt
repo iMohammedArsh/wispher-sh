@@ -88,7 +88,7 @@ fun UsageMeters(usage: CloudUsage, modifier: Modifier = Modifier) {
 /**
  * One window. The bar fills with a spring from empty when it first shows, the count runs up to
  * the number, and new words show as a "+84" that floats up from the end of the bar with a
- * sheen across it. Past 80% the fill takes the voice colour, and a full bar breathes. Nothing
+ * sheen across it. Past 80% the fill turns red, and a full bar breathes. Nothing
  * moves when the person turned animations off.
  */
 @Composable
@@ -128,7 +128,7 @@ fun UsageBar(title: String, meter: CloudMeter, nowSeconds: Long, modifier: Modif
     }
 
     val hot = meter.full || meter.percent >= 80
-    val color = if (hot) c.voice else c.data
+    val color = if (hot) c.live else c.data
     // A full bar breathes; a window that hasn't started has a dot that does.
     val breathe by rememberInfiniteTransition(label = "breathe").animateFloat(
         initialValue = 1f, targetValue = 0.55f,
@@ -192,7 +192,7 @@ fun UsageBar(title: String, meter: CloudMeter, nowSeconds: Long, modifier: Modif
                 Box(Modifier.size(7.dp).alpha(if (still) 1f else breathe).clip(CircleShape).background(c.data))
                 Spacer(Modifier.width(7.dp))
             }
-            Text(UsageWords.resets(meter, nowSeconds), style = HamsType.small, color = if (meter.full) c.voice else c.muted)
+            Text(UsageWords.resets(meter, nowSeconds), style = HamsType.small, color = if (meter.full) c.live else c.muted)
         }
     }
 }
@@ -223,7 +223,7 @@ fun UsageLine(usage: CloudUsage, onClick: () -> Unit, modifier: Modifier = Modif
                     .fillMaxWidth(fill.coerceIn(0f, 1f))
                     .fillMaxHeight()
                     .clip(CircleShape)
-                    .background(if (meter.full || meter.percent >= 80) c.voice else c.data),
+                    .background(if (meter.full || meter.percent >= 80) c.live else c.data),
             )
         }
     }
