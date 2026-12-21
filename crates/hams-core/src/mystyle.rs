@@ -52,6 +52,8 @@ pub(crate) const SINCE_KEY: &str = "style_since";
 const SYNCED_KEY: &str = "style_synced";
 pub(crate) const DIRTY_KEY: &str = "style_dirty";
 const DELETE_KEY: &str = "style_delete_pending";
+/// Test copies only: lowers the bar below, so the whole flow can be tried in minutes.
+const QUICK_KEY: &str = "style_quick";
 
 /// One finished message.
 #[derive(Debug, Clone, PartialEq)]
@@ -124,20 +126,41 @@ pub struct Summary {
 }
 
 pub fn readiness(summary: &Summary, now: i64) -> Readiness {
+    readiness_with(summary, now, false)
+}
+
+/// What a test copy asks for instead: no waiting, a handful of messages.
+const QUICK_SAMPLES: u32 = 6;
+const QUICK_WORDS: u32 = 40;
+const QUICK_STUDY_MESSAGES: usize = 3;
+
+/// A test copy of the app turns this on to try My style without waiting a week. Nothing in the
+/// normal app calls it, and it only lowers the bar for starting a study; what is sent, and the
+/// checks on the answer, stay the same.
+pub fn set_quick(store: &Store, on: bool) -> AppResult<()> {
+    store.set_json(QUICK_KEY, &on)
+}
+
+pub fn quick(store: &Store) -> bool {
+    store.get_json::<bool>(QUICK_KEY).ok().flatten().unwrap_or(false)
+}
+
+fn readiness_with(summary: &Summary, now: i64, quick: bool) -> Readiness {
+    let (min_days, min_samples, min_words) = if quick { (0, QUICK_SAMPLES, QUICK_WORDS) } else { (MIN_DAYS, MIN_SAMPLES, MIN_WORDS) };
     let age_days = summary.since.map_or(0.0, |since| (now - since).max(0) as f64 / DAY_MS as f64);
-    let days_left = (MIN_DAYS as f64 - age_days).max(0.0).ceil() as u32;
-    let part = |have: f64, need: f64| (have / need).min(1.0);
+    let days_left = (min_days as f64 - age_days).max(0.0).ceil() as u32;
+    let part = |have: f64, need: f64| if need <= 0.0 { 1.0 } else { (have / need).min(1.0) };
     let percent = (100.0
-        * (part(age_days, MIN_DAYS as f64) + part(f64::from(summary.messages), f64::from(MIN_SAMPLES)) + part(f64::from(summary.words), f64::from(MIN_WORDS)))
+        * (part(age_days, min_days as f64) + part(f64::from(summary.messages), f64::from(min_samples)) + part(f64::from(summary.words), f64::from(min_words)))
         / 3.0)
         .floor() as u32;
     Readiness {
-        ready: days_left == 0 && summary.messages >= MIN_SAMPLES && summary.words >= MIN_WORDS,
+        ready: days_left == 0 && summary.messages >= min_samples && summary.words >= min_words,
         days_left,
         samples: summary.messages,
         words: summary.words,
-        need_samples: MIN_SAMPLES.saturating_sub(summary.messages),
-        need_words: MIN_WORDS.saturating_sub(summary.words),
+        need_samples: min_samples.saturating_sub(summary.messages),
+        need_words: min_words.saturating_sub(summary.words),
         percent,
     }
 }
@@ -145,8 +168,13 @@ pub fn readiness(summary: &Summary, now: i64) -> Readiness {
 /// Whether the style should be studied again: never studied yet, or a week has passed and
 /// enough new messages have come.
 pub fn study_due(profile: Option<&StyleProfile>, new_messages: u32, now: i64) -> bool {
+    study_due_with(profile, new_messages, now, false)
+}
+
+fn study_due_with(profile: Option<&StyleProfile>, new_messages: u32, now: i64, quick: bool) -> bool {
     match profile {
         None => true,
+        Some(_) if quick => new_messages >= 2,
         Some(p) => now - p.studied_at >= RESTUDY_DAYS * DAY_MS && new_messages >= RESTUDY_MIN_NEW,
     }
 }
@@ -588,7 +616,7 @@ pub fn save_profile(store: &Store, profile: &StyleProfile) -> AppResult<()> {
 
 /// Readiness of what is stored now.
 pub fn readiness_now(store: &Store) -> AppResult<Readiness> {
-    Ok(readiness(&store.style_summary()?, now_ms()))
+    Ok(readiness_with(&store.style_summary()?, now_ms(), quick(store)))
 }
 
 /// What the My style screens need: how far the learning is, the guide and the numbers, and
@@ -620,7 +648,8 @@ pub struct StyleView {
 
 pub fn view(store: &Store, settings: &Settings, ai_ready: bool) -> AppResult<StyleView> {
     let now = now_ms();
-    let readiness = readiness(&store.style_summary()?, now);
+    let quick = quick(store);
+    let readiness = readiness_with(&store.style_summary()?, now, quick);
     let profile = profile(store)?;
     let new_messages = store.style_count_since(profile.as_ref().map_or(0, |p| p.studied_at))?;
     let guide = guide(settings);
@@ -628,7 +657,7 @@ pub fn view(store: &Store, settings: &Settings, ai_ready: bool) -> AppResult<Sty
     let live = stats(&kept);
     let ready = match &profile {
         None => readiness.ready,
-        Some(p) => study_due(Some(p), new_messages, now),
+        Some(p) => study_due_with(Some(p), new_messages, now, quick),
     };
     Ok(StyleView {
         learning: settings.learn_style,
@@ -753,11 +782,12 @@ pub async fn study(store: &Store, settings: &SettingsStore, polisher: &dyn Polis
     }
     let samples = store.style_samples(MAX_SAMPLES)?;
     let existing = profile(store)?;
-    if existing.is_none() && !readiness(&store.style_summary()?, now_ms()).ready {
+    let quick = quick(store);
+    if existing.is_none() && !readiness_with(&store.style_summary()?, now_ms(), quick).ready {
         return Err(AppError::Other("Hams hasn't seen enough of your writing yet.".into()));
     }
     let messages = pick_for_study(&samples);
-    if messages.len() < 10 {
+    if messages.len() < if quick { QUICK_STUDY_MESSAGES } else { 10 } {
         return Err(AppError::Other("Hams hasn't seen enough of your writing yet.".into()));
     }
     let numbers = stats(&samples);
@@ -870,6 +900,20 @@ mod tests {
         assert_eq!(stats(&[]), StyleStats::default());
         let s = stats(&samples(&["ഞാൻ വരാം ok", "see you ഇന്ന്"]));
         assert!(s.other_script_pct > 30, "{}", s.other_script_pct);
+    }
+
+    #[test]
+    fn a_test_copy_can_skip_the_wait_and_nothing_else_does() {
+        let now = 10 * DAY_MS;
+        let few = Summary { messages: 8, words: 60, since: Some(now - 60_000) };
+        assert!(!readiness(&few, now).ready, "the normal bar is a week and 60 messages");
+        let quick = readiness_with(&few, now, true);
+        assert!(quick.ready && quick.days_left == 0, "{quick:?}");
+        assert!(!readiness_with(&Summary { messages: 2, words: 10, since: Some(now) }, now, true).ready);
+
+        let profile = StyleProfile { studied_at: now - 60_000, ..StyleProfile::default() };
+        assert!(!study_due(Some(&profile), 5, now));
+        assert!(study_due_with(Some(&profile), 5, now, true));
     }
 
     #[test]

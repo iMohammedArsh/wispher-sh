@@ -1264,6 +1264,14 @@ impl HamsEngine {
         json(&hams_core::mystyle::view(&self.store, &self.settings.get(), self.ai_ready())?)
     }
 
+    /// For the test copy of the app only (it calls this when its package is the ".test" one):
+    /// start My style after a few messages instead of a week, so the whole flow can be tried.
+    pub fn set_style_quick(&self, on: bool) {
+        if let Err(error) = hams_core::mystyle::set_quick(&self.store, on) {
+            tracing::warn!("Could not change the quick test setting: {error}");
+        }
+    }
+
     /// Whether Hams has a style guide, so the keyboard can show Mine.
     pub fn has_style(&self) -> bool {
         hams_core::mystyle::guide(&self.settings.get()).is_some()

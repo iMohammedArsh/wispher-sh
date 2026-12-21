@@ -90,6 +90,9 @@ object Hams {
         chooseEngineBuild()
         try {
             engineOrNull = HamsEngine(app.filesDir.absolutePath, Router, KeystoreVault(app), deviceDetails())
+            // The "Hams Test" copy starts My style after a few messages, not a week, so it can be
+            // tried today. The Play app (com.wusla.hams) never does.
+            engineOrNull?.setStyleQuick(app.packageName.endsWith(".test"))
             readAccount()
             startError = null
         } catch (t: Throwable) {
