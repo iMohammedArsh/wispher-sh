@@ -594,7 +594,6 @@ impl HamsEngine {
     #[uniffi::constructor]
     pub fn new(data_dir: String, host: Arc<dyn Host>, vault: Arc<dyn SecretVault>, device: DeviceDetails) -> Result<Arc<Self>> {
         logging::init(Arc::clone(&host));
-        hams_core::paths::init(&data_dir);
         tracing::info!("Hams engine {} starting in {data_dir}", env!("CARGO_PKG_VERSION"));
         Self::build(&data_dir, host, vault, transcriber(), device).map(Arc::new)
     }
@@ -1490,6 +1489,9 @@ impl HamsEngine {
         stt: Arc<dyn Transcriber>,
         device: DeviceDetails,
     ) -> Result<Self> {
+        // Here, not only in `new`, so tests can never reach the computer's real Hams folder: one of
+        // them erases everything, and that used to delete the speech models downloaded on the Mac.
+        hams_core::paths::init(data_dir);
         let _ = std::fs::create_dir_all(data_dir);
         let store = Arc::new(Store::open(&std::path::Path::new(data_dir).join("hams.sqlite3"))?);
         let first_run = SettingsStore::is_first_run(&store);

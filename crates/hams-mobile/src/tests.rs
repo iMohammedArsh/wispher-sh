@@ -175,6 +175,13 @@ fn engine(host: &Arc<FakeHost>, heard: &'static str) -> Arc<HamsEngine> {
 }
 
 #[test]
+fn a_test_engine_never_works_in_the_real_data_folder() {
+    let host = FakeHost::new(FieldKind::Text);
+    let _engine = engine(&host, "hello");
+    assert!(hams_core::paths::models_dir().starts_with(std::env::temp_dir()), "erasing would delete real models");
+}
+
+#[test]
 fn signed_out_the_keyboard_records_nothing() {
     let host = FakeHost::new(FieldKind::Text);
     let engine = engine_at(&temp_dir(), &host, "hello");
@@ -263,6 +270,9 @@ fn nothing_said_into_a_private_field_is_remembered() {
         field.private = true;
     }
     host.text.lock().clear();
+    // "Done" and the saved history come a moment before the engine takes the next press, so on a
+    // slow computer an immediate one was ignored.
+    std::thread::sleep(Duration::from_millis(300));
     host.statuses.lock().clear();
     hold_and_speak(&engine, &host);
     host.wait_for(Phase::Done);
