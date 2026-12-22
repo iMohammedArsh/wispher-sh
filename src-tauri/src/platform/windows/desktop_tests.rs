@@ -8,7 +8,7 @@ use std::time::Duration;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DispatchMessageW, GetForegroundWindow, GetWindowTextW, PeekMessageW, SendMessageW,
-    SetForegroundWindow, TranslateMessage, ES_AUTOHSCROLL, ES_PASSWORD, MSG, PM_REMOVE, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    SetForegroundWindow, TranslateMessage, ES_AUTOHSCROLL, ES_PASSWORD, MSG, PM_REMOVE, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 
 use super::*;
@@ -16,9 +16,10 @@ use crate::platform::clipboard;
 
 const EM_SETSEL: u32 = 0x00B1;
 
-/// A window that is one text box, with its message loop on its own thread.
+/// A window holding one text box, like a real app's, with its message loop on its own thread.
 struct TextBox {
     window: isize,
+    field: isize,
     done: mpsc::Sender<()>,
 }
 
@@ -27,28 +28,43 @@ impl TextBox {
         let (ready, window) = mpsc::channel();
         let (done, stop) = mpsc::channel::<()>();
         std::thread::spawn(move || unsafe {
-            let class: Vec<u16> = "EDIT\0".encode_utf16().collect();
-            let mut style = WS_OVERLAPPEDWINDOW | WS_VISIBLE | ES_AUTOHSCROLL as u32;
+            let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+            let (outer, class) = (wide("STATIC"), wide("EDIT"));
+            let mut style = WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL as u32;
             if password {
                 style |= ES_PASSWORD as u32;
             }
-            let hwnd = CreateWindowExW(
+            let window = CreateWindowExW(
                 0,
-                class.as_ptr(),
+                outer.as_ptr(),
                 std::ptr::null(),
-                style,
+                WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                 50,
                 50,
-                500,
-                120,
+                520,
+                160,
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
                 std::ptr::null(),
             );
-            SetForegroundWindow(hwnd);
-            SetFocus(hwnd);
-            ready.send(hwnd as isize).unwrap();
+            let field = CreateWindowExW(
+                0,
+                class.as_ptr(),
+                std::ptr::null(),
+                style,
+                10,
+                10,
+                480,
+                40,
+                window,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            );
+            SetForegroundWindow(window);
+            SetFocus(field);
+            ready.send((window as isize, field as isize)).unwrap();
             let mut message: MSG = std::mem::zeroed();
             while stop.try_recv().is_err() {
                 while PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
@@ -58,10 +74,10 @@ impl TextBox {
                 std::thread::sleep(Duration::from_millis(5));
             }
         });
-        let window = window.recv().unwrap();
+        let (window, field) = window.recv().unwrap();
         std::thread::sleep(Duration::from_millis(500));
         assert_eq!(unsafe { GetForegroundWindow() } as isize, window, "this desktop doesn't let a test take the focus");
-        Self { window, done }
+        Self { window, field, done }
     }
 
     fn target(&self) -> AppTarget {
@@ -70,7 +86,7 @@ impl TextBox {
 
     fn text(&self) -> String {
         let mut buffer = [0u16; 512];
-        let len = unsafe { GetWindowTextW(self.window as HWND, buffer.as_mut_ptr(), buffer.len() as i32) };
+        let len = unsafe { GetWindowTextW(self.field as HWND, buffer.as_mut_ptr(), buffer.len() as i32) };
         String::from_utf16_lossy(&buffer[..len.max(0) as usize])
     }
 
@@ -81,7 +97,7 @@ impl TextBox {
     }
 
     fn select_all(&self) {
-        unsafe { SendMessageW(self.window as HWND, EM_SETSEL, 0, -1) };
+        unsafe { SendMessageW(self.field as HWND, EM_SETSEL, 0, -1) };
     }
 }
 
@@ -107,9 +123,9 @@ fn desktop_paste_arrives_and_replaces_the_selection() {
 fn desktop_selected_text_and_field_text_are_read() {
     let text_box = TextBox::open(false);
     text_box.paste("read me");
-    assert_eq!(field_text(&text_box.target()).as_deref(), Some("read me"));
+    assert_eq!(field_text(&text_box.target()).as_deref(), Some("read me"), "{}", accessibility::describe_focus());
     text_box.select_all();
-    assert_eq!(selected_text_accessibility().as_deref(), Some("read me"));
+    assert_eq!(selected_text_accessibility().as_deref(), Some("read me"), "{}", accessibility::describe_focus());
 }
 
 #[test]

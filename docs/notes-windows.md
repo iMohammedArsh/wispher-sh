@@ -13,7 +13,8 @@ used Hams on a real Windows PC yet.** No public release before the checklist bel
   first and leaves the text copied.
 - Speech: `cmake/windows-cpu.cmake` (set in `.cargo/config.toml`) builds whisper.cpp for AVX2 on any
   build machine; `WhisperEngine` checks the processor before loading. Don't use `SOURCE_DATE_EPOCH`
-  for this: it turns AVX2 off.
+  for this: it turns AVX2 off. The same file restores `/O2`, which the `cmake` crate drops on
+  Visual Studio builds (a sentence took 82 s on CI without it). After editing it, `cargo clean`.
 - Models are in `%LOCALAPPDATA%\com.wusla.hams\models`; the program is in `%LOCALAPPDATA%\Hams`.
 
 ## Testing
@@ -40,6 +41,7 @@ cross-checked (whisper, SQLite and ring need the MSVC SDK).
 - [ ] Open at login, closing the window, second launch
 - [ ] How long a 10-second dictation takes with each model on an ordinary laptop
 - [ ] Windows 10 22H2 and Windows 11
+- [ ] A clean PC with no developer tools: Hams starts without asking for the Visual C++ runtime
 
 ## Not done
 

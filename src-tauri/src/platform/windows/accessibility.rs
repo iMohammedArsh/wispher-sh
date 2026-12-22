@@ -173,3 +173,25 @@ pub fn selected_text() -> Option<String> {
         }
     })
 }
+
+/// What UI Automation says has the focus, for a failing desktop test.
+#[cfg(test)]
+pub(super) fn describe_focus() -> String {
+    ask(Duration::from_secs(5), |automation| {
+        let element = match unsafe { automation.GetFocusedElement() } {
+            Ok(element) => element,
+            Err(error) => return Some(format!("no focused element: {error}")),
+        };
+        // SAFETY: COM calls on an element this thread just received.
+        unsafe {
+            Some(format!(
+                "class {:?}, control type {:?}, value pattern {:?}, text pattern {:?}",
+                element.CurrentClassName().map(|c| c.to_string()),
+                element.CurrentControlType(),
+                element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).map(|_| ()),
+                element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).map(|_| ()),
+            ))
+        }
+    })
+    .unwrap_or_else(|| "UI Automation gave no answer in 5 s".into())
+}

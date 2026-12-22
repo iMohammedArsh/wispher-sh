@@ -88,6 +88,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: cmake-${{ hashFiles('cmake/**') }}
       - name: Say a sentence into a WAV file
         shell: powershell
         run: |
@@ -120,11 +122,18 @@ jobs:
           cache: npm
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: cmake-${{ hashFiles('cmake/**') }}
       - run: npm ci
       - run: npx tauri build --bundles nsis
-      - name: The speech engine has a fixed processor baseline
+      - name: The speech engine is optimised and has a fixed processor baseline
         shell: bash
-        run: grep "GGML_AVX2:BOOL=ON" src-tauri/target/release/build/whisper-rs-sys-*/out/build/CMakeCache.txt
+        run: |
+          cache=$(find src-tauri/target -name CMakeCache.txt -path '*whisper*' | head -1)
+          echo "$cache"
+          grep -E '^(GGML_(NATIVE|AVX2)|CMAKE_CXX_FLAGS_RELEASE):' "$cache"
+          grep -q '^GGML_AVX2:BOOL=ON' "$cache"
+          grep -q '^CMAKE_CXX_FLAGS_RELEASE:.*/O2' "$cache"
       - name: Install, start, take a screenshot, uninstall
         shell: powershell
         run: |

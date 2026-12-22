@@ -6,4 +6,14 @@ if(WIN32)
   foreach(feature SSE42 AVX AVX2 BMI2 FMA F16C)
     set(GGML_${feature} ON CACHE BOOL "" FORCE)
   endforeach()
+
+  # The Rust `cmake` crate replaces the release flags on Visual Studio builds and leaves the
+  # optimisation out, which made a sentence take over a minute to transcribe.
+  if(MSVC)
+    foreach(language C CXX)
+      foreach(config RELEASE RELWITHDEBINFO)
+        set(CMAKE_${language}_FLAGS_${config} "/nologo /MD /O2 /Ob2 /DNDEBUG /utf-8 /EHsc" CACHE STRING "" FORCE)
+      endforeach()
+    endforeach()
+  endif()
 endif()
