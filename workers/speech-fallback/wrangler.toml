@@ -43,7 +43,7 @@ MAC_POLISH_PER_DAY = "2000"
 # (about 40 neurons a polish of 8B-class model, against a free 10,000 neurons a day that the speech
 # backup also draws on). Measure in the Cloudflare dashboard, then raise or lower it.
 POLISH_BACKUP_PER_DAY = "100"
-POLISH_BACKUP_MODEL = "@cf/meta/llama-3.1-8b-instruct"
+POLISH_BACKUP_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 
 # Asks the account server whether a sign-in is real. No audio or text goes there.
 [[services]]

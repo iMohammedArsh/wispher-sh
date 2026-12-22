@@ -15,7 +15,51 @@ export const MAX_POLISH_BODY = 64 * 1024;
 const MAX_SYSTEM = 8000; // characters; the app's longest instructions are well under this
 const MAX_USER = 12000; // about 1,900 words, past the 1,500 the app sends at a time
 const MAX_ANSWER = 16000;
-const BACKUP_MODEL = "@cf/meta/llama-3.1-8b-instruct";
+// Cloudflare retires models (error 5028), so there is a spare for when the first one fails.
+const BACKUP_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+const SPARE_MODEL = "@cf/mistralai/mistral-small-3.1-24b-instruct";
+// The app only waits a few seconds, so a slow Hams server must leave time for the backup.
+const MAC_WAIT_MS = 2500;
+const MAC_REST_MS = 60_000;
+
+/** Until when the Hams server is left alone after it couldn't polish. */
+let macRestsUntil = 0;
+export const forgetMac = () => (macRestsUntil = 0);
+
+/** The Hams server's polish, or null. After a failure it isn't asked again for a minute. */
+async function fromMac(url, env, mac, payload) {
+  if (Date.now() < macRestsUntil) return null;
+  // The Hams server has its own total for the day, whoever is asking.
+  if (!(await charge(env, "*mac-polish", 1, Number(env.MAC_POLISH_PER_DAY ?? 2000)))) return null;
+  const live = await mac(url, {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.HAMS_TOKEN}`, "content-type": "application/json" },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(MAC_WAIT_MS),
+  });
+  // A server that is busy, has no model or refuses the Worker's own token: use the backup.
+  const content = live?.ok ? contentOf(await live.json().catch(() => null)) : null;
+  if (!content) macRestsUntil = Date.now() + MAC_REST_MS;
+  return content;
+}
+
+// Workers AI starts its messages with a number (5028: model retired), which is safe to log.
+const code = (error) => /^\d+/.exec(error?.message || "")?.[0] || "";
+
+/** The first backup model that answers, or null. */
+async function fromCloudflare(env, messages, limit) {
+  for (const model of [env.POLISH_BACKUP_MODEL || BACKUP_MODEL, SPARE_MODEL]) {
+    try {
+      const result = await env.AI.run(model, { messages, temperature: 0.1, max_tokens: limit });
+      const content = typeof result?.response === "string" ? result.response : contentOf(result);
+      if (content?.trim()) return content;
+    } catch (error) {
+      // The message of an error can quote the request, so only its number is logged.
+      console.error("backup polish failed:", model, error?.name || "error", code(error));
+    }
+  }
+  return null;
+}
 
 /** The system and user text of an upload, or null when it is anything but exactly those. */
 export function readMessages(body) {
@@ -79,30 +123,18 @@ export async function polish(request, body, env, token, { mac }) {
         ? "New accounts get fewer Hams cloud polishes on their first day. They come back at midnight UTC."
         : "You've used today's Hams cloud polishes. They come back at midnight UTC.");
     }
-    // The Hams server has its own total for the day, whoever is asking.
-    if (await charge(env, "*mac-polish", 1, Number(env.MAC_POLISH_PER_DAY ?? 2000))) {
-      const live = await mac(request.url, {
-        method: "POST",
-        headers: { authorization: `Bearer ${env.HAMS_TOKEN}`, "content-type": "application/json" },
-        body: JSON.stringify({ model: "hams", messages, temperature: 0.1, max_tokens: limit, stream: false }),
-      });
-      // A server that is busy, has no model or refuses the Worker's own token: use the backup.
-      if (live?.ok) {
-        const content = contentOf(await live.json().catch(() => null));
-        if (content) return reply(content);
-      }
-    }
+    const local = await fromMac(request.url, env, mac, { model: "hams", messages, temperature: 0.1, max_tokens: limit, stream: false });
+    if (local) return reply(local);
     // The Cloudflare allowance is shared with the speech backup, so polish gets its own small share.
     if (!(await charge(env, "*polish-backup", 1, Number(env.POLISH_BACKUP_PER_DAY ?? 100)))) {
       return fail(503, "Today's free Hams cloud polishes are used up.");
     }
-    const result = await env.AI.run(env.POLISH_BACKUP_MODEL || BACKUP_MODEL, { messages, temperature: 0.1, max_tokens: limit });
-    const content = typeof result?.response === "string" ? result.response : null;
-    if (!content?.trim()) return fail(503, "Hams cloud polish isn't available right now.");
+    const content = await fromCloudflare(env, messages, limit);
+    if (!content) return fail(503, "Hams cloud polish isn't available right now.");
     return reply(content);
   } catch (error) {
     // The message of an error can quote the request, so only that one failed is logged.
-    console.error("cloud polish failed:", error?.name || "error");
+    console.error("cloud polish failed:", error?.name || "error", code(error));
     return fail(503, "Hams cloud polish isn't available right now.");
   }
 }

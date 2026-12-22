@@ -26,6 +26,8 @@ Limits per account per day, a total for the Mac, and a separate small share of t
 allowance (`POLISH_BACKUP_PER_DAY`, a guess to be measured). `CLOUD_POLISH = "off"` and redeploy
 turns it off for everyone. Only counts are stored (`<account>:polish`, `*mac-polish`,
 `*polish-backup` in the `usage` table); no text is saved or logged.
+The Mac gets 2.5 s to answer and, after a failure, isn't asked again for a minute. Cloudflare has a
+spare model for when the first is retired or fails (error 5028).
 
 A Cloudflare Worker in front of the Hams speech server (`stt.wusla.co`). While the Mac's
 tunnel answers, requests pass straight through. When it is down, the Worker checks the same

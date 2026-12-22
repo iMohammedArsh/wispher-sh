@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { forgetSignIns } from "./cloud.js";
-import { readMessages } from "./polish.js";
+import { forgetMac, readMessages } from "./polish.js";
 import worker from "./index.js";
 
 const URL_ = "https://stt.example.com";
@@ -83,7 +83,7 @@ function setup(over = {}) {
   return { env, ran, used: (subject) => env.USAGE.db.prepare("SELECT seconds FROM usage WHERE subject = ?").get(subject)?.seconds ?? 0 };
 }
 
-test.beforeEach(() => { seen = []; forgetSignIns(); mac(); });
+test.beforeEach(() => { seen = []; forgetSignIns(); forgetMac(); mac(); });
 test.afterEach(() => { globalThis.fetch = realFetch; console.error = realError; });
 
 test("a signed-in user is polished by the Hams server with the server's token, not their own", async () => {
@@ -177,7 +177,7 @@ test("with the Hams server down, Cloudflare polishes, with the same limits", asy
   assert.equal(r.status, 200);
   assert.equal((await r.json()).choices[0].message.content, " From Cloudflare. ");
   assert.equal(ran.length, 1);
-  assert.equal(ran[0].model, "@cf/meta/llama-3.1-8b-instruct");
+  assert.equal(ran[0].model, "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
   assert.deepEqual(Object.keys(ran[0].input).sort(), ["max_tokens", "messages", "temperature"]);
   assert.equal(ran[0].input.max_tokens, 94);
   assert.equal(used("*polish-backup"), 1);
@@ -185,12 +185,43 @@ test("with the Hams server down, Cloudflare polishes, with the same limits", asy
 
 test("a Hams server that answers badly is the same as one that is down", async () => {
   for (const [status, body] of [[500, { error: "no" }], [401, {}], [200, "not json"], [200, { choices: [] }], [200, { choices: [{ message: { content: "  " } }] }]]) {
+    forgetMac();
     mac(status, body);
     const { env, ran } = setup();
     const r = await worker.fetch(post(), env);
     assert.equal(r.status, 200, `${status}`);
     assert.equal(ran.length, 1, `${status}`);
   }
+});
+
+test("a Hams server that can't polish is left alone for a minute", async () => {
+  mac(503, {});
+  const { env, ran, used } = setup();
+  await worker.fetch(post(), env);
+  await worker.fetch(post(), env);
+  assert.equal(seen.length, 1);
+  assert.equal(ran.length, 2);
+  assert.equal(used("*mac-polish"), 1);
+});
+
+test("when the first backup model fails, the spare one answers", async () => {
+  macDown();
+  const logged = [];
+  console.error = (...args) => logged.push(args.join(" "));
+  const tried = [];
+  const AI = {
+    run: async (model) => {
+      tried.push(model);
+      if (tried.length === 1) throw new Error(`5028: ${SECRET_WORDS}`);
+      return { choices: [{ message: { content: "From the spare." } }] };
+    },
+  };
+  const { env } = setup({ AI });
+  const r = await worker.fetch(post(), env);
+  assert.equal((await r.json()).choices[0].message.content, "From the spare.");
+  assert.equal(new Set(tried).size, 2);
+  assert.match(logged.join(), /5028/);
+  assert.doesNotMatch(logged.join(), /hunter2/);
 });
 
 test("when the day's Cloudflare share is used up the answer is a 503 the app can live with", async () => {
