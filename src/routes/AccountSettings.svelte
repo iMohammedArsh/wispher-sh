@@ -66,7 +66,7 @@
 
   <div class="panel stack">
     <p class="muted">Signing out or deleting the account leaves your history, words and settings on this computer, unless you tick the box below.</p>
-    <label class="check"><input type="checkbox" bind:checked={wipeHistory} /> Also remove my history from this Mac</label>
+    <label class="check"><input type="checkbox" bind:checked={wipeHistory} /> Also remove my history from this {app.words.computer}</label>
     <div class="out">
       <button onclick={() => leave(() => api.accountSignOut(wipeHistory), "Signed out")}>Sign out</button>
       <ConfirmButton confirm="Click again to delete for good" onconfirm={() => leave(api.accountDelete, "Account deleted")}>Delete account</ConfirmButton>

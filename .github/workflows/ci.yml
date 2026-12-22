@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [rewrite/v2, main]
+    branches: [rewrite/v2, main, "development-**"]
   pull_request:
 
 # The jobs only read the code.
@@ -50,8 +50,7 @@ jobs:
       - run: npm run build
       - run: cargo test --workspace --no-default-features
 
-  # The Windows module (src-tauri/src/platform/windows/) had never been
-  # compiled. This job is its first real build; keep it green.
+  # Windows, without the C++ speech engine: the quick answer.
   windows:
     runs-on: windows-latest
     steps:
@@ -66,6 +65,92 @@ jobs:
       - run: npm run build
       - run: cargo check -p hams --no-default-features
       - run: cargo test --workspace --no-default-features
+
+  # Paste, selection, password box and clipboard against a real window.
+  windows-desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: npm ci
+      - run: npm run build
+      - run: cargo test -p hams --no-default-features desktop_ -- --ignored --test-threads=1 --nocapture
+
+  # The speech engine hearing Windows' own voice.
+  windows-speech:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Say a sentence into a WAV file
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $voice.SetOutputToWaveFile("$env:RUNNER_TEMP\hams.wav")
+          $voice.Speak("Hello from Hams. This is a dictation test.")
+          $voice.Dispose()
+      - name: Get the speech model
+        shell: bash
+        run: |
+          dir="$(cygpath -u "$LOCALAPPDATA")/com.wusla.hams/models"
+          mkdir -p "$dir"
+          curl --fail --location --retry 3 -o "$dir/ggml-small-q5_1.bin" \
+            https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin
+      - run: cargo test --release -p hams-core real_speech_is_transcribed -- --ignored --nocapture
+        env:
+          HAMS_TEST_WAV: ${{ runner.temp }}\hams.wav
+          HAMS_TEST_MODEL: small-q5_1
+
+  # The installer: built, installed, started (with a screenshot) and removed. Unsigned, so it is
+  # for testers only.
+  windows-installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: npm ci
+      - run: npx tauri build --bundles nsis
+      - name: The speech engine has a fixed processor baseline
+        shell: bash
+        run: grep "GGML_AVX2:BOOL=ON" src-tauri/target/release/build/whisper-rs-sys-*/out/build/CMakeCache.txt
+      - name: Install, start, take a screenshot, uninstall
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setup = Get-ChildItem src-tauri\target\release\bundle\nsis\*-setup.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList "/S" -Wait
+          $dir = Join-Path $env:LOCALAPPDATA "Hams"
+          $app = Get-ChildItem $dir -Filter *.exe | Where-Object Name -ne "uninstall.exe" | Select-Object -First 1
+          $running = Start-Process $app.FullName -PassThru
+          Start-Sleep -Seconds 20
+          if ($running.HasExited) { throw "Hams closed by itself (exit code $($running.ExitCode))" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $area = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $shot = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+          [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+          $shot.Save("$env:GITHUB_WORKSPACE\hams-windows.png")
+          Stop-Process -Id $running.Id -Force
+          Start-Process (Join-Path $dir "uninstall.exe") -ArgumentList "/S" -Wait
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: hams-windows-test-build
+          path: |
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            hams-windows.png
+          retention-days: 14
 
   # The phone engine and its UniFFI facade, host-side. The Android app itself
   # (Gradle, NDK, cargo-ndk) is not built here: that needs the Android SDK and

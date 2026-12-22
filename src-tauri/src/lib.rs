@@ -331,6 +331,7 @@ pub fn run() {
             commands::styles,
             commands::my_style,
             commands::cloud_usage,
+            commands::cloud_usage_reset,
             commands::study_style,
             commands::edit_style_guide,
             commands::forget_style,

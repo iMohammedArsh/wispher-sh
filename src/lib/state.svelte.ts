@@ -1,4 +1,5 @@
 // One app-wide store, fed by Rust events. Components read it directly.
+import { platformWords } from "./platform";
 import { notesToShow, markSeen, type Release } from "./whatsnew";
 import { markHandsFreeSeen } from "./guide";
 import { api, errorText, on, type Account, type Permissions, type Settings, type SettingsView, type Status, type UpdateInfo, type UpdateProgress } from "./ipc";
@@ -51,6 +52,10 @@ class AppStore {
 
   get settings(): Settings | null {
     return this.view?.settings ?? null;
+  }
+
+  get words() {
+    return platformWords(this.platform);
   }
 
   get platform() {

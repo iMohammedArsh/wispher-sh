@@ -256,6 +256,7 @@ function cloudUsageView() {
   const now = Math.floor(Date.now() / 1000);
   const used = location.search.includes("cloudfull") ? 3000 : location.search.includes("cloudlow") ? 2760 : 1240;
   return {
+    can_reset: location.search.includes("tester"),
     plan: "free",
     session: { used, limit: 3000, resets_at: now + 2 * 3600 + 600 },
     week: { used: 5000 + used, limit: 25000, resets_at: now + 4 * 24 * 3600 },
@@ -291,7 +292,7 @@ function myStyleView() {
   };
 }
 
-let view: SettingsView = { settings, has_api_key: true, platform: "macos", hotkey_error: null, hotkey_mode: "active" };
+let view: SettingsView = { settings, has_api_key: true, platform: location.search.includes("windows") ? "windows" : "macos", hotkey_error: null, hotkey_mode: "active" };
 
 // Permissions start ungranted on a first run (`?empty`); the Allow buttons flip them.
 let access = !location.search.includes("empty");
@@ -356,7 +357,7 @@ export function mockCall(command: string, args: Record<string, unknown> = {}): u
     case "note_toggle": return toggleMockNote(args.options as NoteOptions | null);
     case "dictation_cancel": return finishMockNote(false);
     case "note_options": return options;
-    case "system_audio_available": return true;
+    case "system_audio_available": return !location.search.includes("windows");
     case "note_set_project": notes = notes.map((n) => (n.id === args.id ? { ...n, project_id: args.projectId as number | null, suggested_project: "" } : n)); return;
     case "note_summarize": notes = notes.map((n) => (n.id === args.id ? { ...n, summary: "- A fresh summary of this note", suggested_project: "" } : n)); return;
     case "projects": return projectList();
@@ -375,7 +376,9 @@ export function mockCall(command: string, args: Record<string, unknown> = {}): u
     case "snippet_upsert": snippets = [...snippets, { id: Date.now(), trigger: String(args.trigger), expansion: String(args.expansion) }]; return;
     case "list_models": return models;
     case "list_microphones": return ["MacBook Pro Microphone", "AirPods Pro"];
-    case "permissions": return { accessibility: access, microphone: mic, hotkeys: access ? "active" : "listen_only", applicable: true, system_audio: true };
+    case "permissions": return location.search.includes("windows")
+      ? { accessibility: true, microphone: mic === "denied" ? "denied" : "unknown", hotkeys: "active", applicable: false, system_audio: false }
+      : { accessibility: access, microphone: mic, hotkeys: access ? "active" : "listen_only", applicable: true, system_audio: true };
     case "request_accessibility": access = true; return true;
     case "request_microphone": mic = "granted"; return;
     case "download_model": return new Promise<void>((done) => setTimeout(() => { const m = models.find((x) => x.id === args.id); if (m) m.installed = true; done(); }, 800));
@@ -385,6 +388,7 @@ export function mockCall(command: string, args: Record<string, unknown> = {}): u
     case "styles": return styles;
     case "my_style": return myStyleView();
     case "cloud_usage": return cloudUsageView();
+    case "cloud_usage_reset": return { ...cloudUsageView(), session: { used: 0, limit: 3000, resets_at: null }, week: { used: 0, limit: 25000, resets_at: null } };
     case "study_style": return new Promise<void>((done) => setTimeout(() => { mineGuide = "Writes short, relaxed messages in small letters, with few full stops. Uses contractions and the odd emoji."; done(); }, 900));
     case "edit_style_guide": mineGuide = String(args.text).trim() || null; return;
     case "forget_style": mineGuide = null; return;

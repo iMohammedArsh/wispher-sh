@@ -29,6 +29,19 @@
     return () => clearInterval(tick);
   });
 
+  let resetting = $state(false);
+  async function reset() {
+    resetting = true;
+    try {
+      usage = await api.cloudUsageReset();
+      app.notify("Usage reset");
+    } catch (e) {
+      app.notify(errorText(e), "error");
+    } finally {
+      resetting = false;
+    }
+  }
+
   // A dictation just ended: if it ran on Hams cloud the words moved, so look again soon.
   $effect(() => {
     if (app.dataVersion === 0) return;
@@ -44,7 +57,9 @@
     <UsageBar title="This session" meter={usage.session} {now} />
     <UsageBar title="This week" meter={usage.week} {now} />
     {#if old}<p class="small faint">As of {old} ago</p>{/if}
-    <p class="small muted">The same words on your phone and this Mac. Speech on this computer and your own AI key are unlimited.</p>
+    <p class="small muted">The same words on your phone and this {app.words.computer}. Speech on this computer and your own AI key are unlimited.</p>
+    <!-- Only the server's list of testing accounts gets this. -->
+    {#if usage.can_reset}<div><button class="small" onclick={reset} disabled={resetting}>{resetting ? "Resetting…" : "Reset usage (testing)"}</button></div>{/if}
   {:else if error}
     <p class="small error" role="alert">{error}</p>
   {:else}

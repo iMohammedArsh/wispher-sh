@@ -23,7 +23,7 @@ use macos as native;
 #[cfg(target_os = "windows")]
 use windows as native;
 #[cfg(target_os = "windows")]
-pub use windows::{make_window_non_activating, show_window_no_activate};
+pub use windows::{make_window_non_activating, open_in_system, reveal, show_window_no_activate};
 
 pub use hams_core::desktop::{AppTarget, Delivered, Desktop};
 
@@ -62,6 +62,14 @@ impl Desktop for NativeDesktop {
             clipboard::set_text(text)?;
             return Err(crate::error::AppError::Permission(
                 "Hams needs Accessibility permission to paste. The text is on your clipboard.".into(),
+            ));
+        }
+        #[cfg(target_os = "windows")]
+        if target.is_some_and(native::refuses_input) {
+            clipboard::set_text(text)?;
+            return Err(crate::error::AppError::Permission(
+                "That app runs as administrator, so Windows won't let Hams type into it. The text is on your clipboard: press Ctrl+V."
+                    .into(),
             ));
         }
         let saved = (mode == DeliveryMode::PasteRestore).then(clipboard::snapshot);

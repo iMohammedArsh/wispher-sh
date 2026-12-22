@@ -106,6 +106,7 @@
 
   const micOk = $derived(permissions?.microphone === "granted" || permissions?.microphone === "unknown");
   const shortcutOk = $derived(permissions?.hotkeys === "active");
+  const mac = $derived(app.platform === "macos");
 
   async function finish() {
     await app.save({ onboarding_done: true });
@@ -145,7 +146,8 @@
       <p class="small muted">Speech can be recognised on this computer, so it works offline and stays private.{#if downloading} Hams is already getting it ready.{/if}</p>
       <div class="actions"><button class="primary" onclick={saveSpoken}>Get started</button></div>
     {:else if current === "Permissions"}
-      <h1>Two quick permissions</h1>
+      <h1>{mac ? "Two quick permissions" : "Your microphone"}</h1>
+      {#if mac}
       <div class="perm">
         <div class="grow">
           <strong>Accessibility</strong>
@@ -161,18 +163,19 @@
           <button class="primary" onclick={() => api.requestAccessibility()}>Allow</button>
         {/if}
       </div>
+      {/if}
       <div class="perm">
         <div class="grow">
           <strong>Microphone</strong>
           <p class="small muted">
-            {#if permissions?.microphone === "denied"}Microphone access is off for Hams. Turn it on in System Settings → Privacy &amp; Security → Microphone.
+            {#if permissions?.microphone === "denied"}Microphone access is off for Hams. Turn it on in {app.words.micPath}.
             {:else}Hams only listens while you hold the shortcut.{/if}
           </p>
         </div>
         {#if permissions?.microphone === "granted"}
           <span class="pill ok">Allowed</span>
         {:else if permissions?.microphone === "denied"}
-          <button class="primary" onclick={() => api.openPermissionSettings("microphone")}>Open System Settings</button>
+          <button class="primary" onclick={() => api.openPermissionSettings("microphone")}>Open {app.words.settings}</button>
         {:else if permissions?.microphone === "undetermined"}
           <button class="primary" onclick={() => api.requestMicrophone()}>Allow</button>
         {:else}
@@ -181,12 +184,12 @@
       </div>
       {#if app.needsRestart}
         <p class="small muted">macOS hasn't applied the Accessibility permission to the running Hams yet. Restarting fixes that.</p>
-      {:else if permissions && !permissions.accessibility}
+      {:else if mac && permissions && !permissions.accessibility}
         <p class="small muted">Switch Hams on in System Settings → Privacy &amp; Security → Accessibility. This screen updates by itself.</p>
       {/if}
       <div class="actions">
         <button class="ghost" onclick={() => step++}>Skip for now</button>
-        <button class="primary" disabled={!permissions?.accessibility || !micOk} onclick={() => step++}>Continue</button>
+        <button class="primary" disabled={(mac && !permissions?.accessibility) || !micOk} onclick={() => step++}>Continue</button>
       </div>
     {:else if current === "Speech"}
       <h1>Choose how to start</h1>
@@ -282,7 +285,7 @@
           {#if app.needsRestart}
             <button onclick={() => api.restartApp()}>Restart Hams</button>
           {:else if !permissions.accessibility}
-            <button onclick={() => api.openPermissionSettings("accessibility")}>Open System Settings</button>
+            <button onclick={() => api.openPermissionSettings("accessibility")}>Open {app.words.settings}</button>
           {/if}
         </div>
       {/if}

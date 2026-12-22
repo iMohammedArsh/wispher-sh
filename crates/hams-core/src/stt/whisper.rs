@@ -60,6 +60,7 @@ impl WhisperEngine {
     }
 
     fn ensure_file<'a>(&self, slot: &'a mut Vec<Loaded>, path: PathBuf) -> AppResult<&'a mut Loaded> {
+        check_processor()?;
         if let Some(index) = slot.iter().position(|l| l.path == path) {
             let used = slot.remove(index);
             slot.push(used);
@@ -78,6 +79,20 @@ impl WhisperEngine {
         }
         Ok(slot.last_mut().expect("just loaded"))
     }
+}
+
+/// The Windows build of whisper.cpp uses these (`cmake/windows-cpu.cmake`); without them it
+/// would crash instead of failing.
+fn check_processor() -> AppResult<()> {
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    if !(is_x86_feature_detected!("avx2")
+        && is_x86_feature_detected!("fma")
+        && is_x86_feature_detected!("f16c")
+        && is_x86_feature_detected!("bmi2"))
+    {
+        return Err(AppError::Model("this processor lacks AVX2".into()));
+    }
+    Ok(())
 }
 
 fn threads() -> usize {

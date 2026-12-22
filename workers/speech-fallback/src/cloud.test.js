@@ -360,7 +360,7 @@ test("GET /v1/usage shows numbers for a sign-in and nothing for anyone else", as
   assert.equal(body.session.limit, 3000);
   assert.ok(body.session.resets_at > Date.now() / 1000 + 4 * 3600);
   assert.equal(body.week.used, 3);
-  assert.deepEqual(Object.keys(body).sort(), ["plan", "session", "week"]);
+  assert.deepEqual(Object.keys(body).sort(), ["can_reset", "plan", "session", "week"]);
   assert.equal((await worker.fetch(usageRequest(STRANGER), env)).status, 401);
   assert.equal((await worker.fetch(new Request(`${URL_}/v1/usage`), env)).status, 401);
   assert.equal((await worker.fetch(usageRequest("server-secret"), env)).status, 401, "the owner's token has no meter");
@@ -418,4 +418,59 @@ test("the daily clean-up removes windows that have ended, and only those", async
   await cleanUp(env);
   const left = env.USAGE.db.prepare("SELECT subject FROM windows ORDER BY subject").all().map((r) => r.subject);
   assert.deepEqual(left, ["live5h", "liveweek"]);
+});
+
+test("only a listed account can empty its meters", async () => {
+  forgetSignIns();
+  const db = d1();
+  const env = {
+    USAGE: db,
+    HAMS_TOKEN: "server-token",
+    RESET_ACCOUNTS: "other, tester",
+    ACCOUNTS: {
+      fetch: async (_url, init) => {
+        const id = init.headers.authorization.endsWith(SIGN_IN) ? "tester" : "someone";
+        return Response.json({ user_id: id, created_at: 0, plan: "free" });
+      },
+    },
+  };
+  const day = new Date().toISOString().slice(0, 10);
+  const now = Math.floor(Date.now() / 1000);
+  for (const id of ["tester", "someone"]) {
+    db.db.prepare("INSERT INTO windows VALUES (?, '5h', ?, 900)").run(id, now);
+    db.db.prepare("INSERT INTO usage VALUES (?, ?, 50)").run(id, day);
+    db.db.prepare("INSERT INTO usage VALUES (?, ?, 5)").run(`${id}:polish`, day);
+  }
+  db.db.prepare("INSERT INTO usage VALUES ('*mac', ?, 70)").run(day);
+  const call = (path, method, token) =>
+    worker.fetch(new Request(`${URL_}${path}`, { method, headers: { authorization: `Bearer ${token}` } }), env);
+
+  assert.equal((await (await call("/v1/usage", "GET", SIGN_IN)).json()).can_reset, true);
+  assert.equal((await (await call("/v1/usage", "GET", SECOND)).json()).can_reset, false);
+  assert.equal((await call("/v1/usage/reset", "POST", SECOND)).status, 403);
+  assert.equal((await call("/v1/usage/reset", "POST", "server-token")).status, 401);
+
+  const after = await call("/v1/usage/reset", "POST", SIGN_IN);
+  assert.equal(after.status, 200);
+  assert.equal((await after.json()).session.used, 0);
+  const left = db.db.prepare("SELECT subject FROM usage ORDER BY subject").all().map((r) => r.subject);
+  assert.deepEqual(left, ["*mac", "someone", "someone:polish"]);
+  assert.equal(db.db.prepare("SELECT COUNT(*) AS n FROM windows WHERE subject = 'someone'").get().n, 1);
+});
+
+test("a Mac that answers with an error hands the recording to the backup", async () => {
+  forgetSignIns();
+  mac(500, { error: { message: "Model: the model isn't downloaded yet." } });
+  const env = {
+    USAGE: d1(),
+    HAMS_TOKEN: "server-token",
+    CLOUD_SPEECH: "on",
+    USER_SECONDS_PER_DAY: "3600",
+    BACKUP_SECONDS_PER_DAY: "12000",
+    ACCOUNTS: { fetch: async () => Response.json({ user_id: "tester", created_at: 0, plan: "free" }) },
+    AI: { run: async () => ({ text: "from the backup" }) },
+  };
+  const answer = await worker.fetch(post(), env);
+  assert.equal(answer.status, 200);
+  assert.equal((await answer.json()).text, "from the backup");
 });

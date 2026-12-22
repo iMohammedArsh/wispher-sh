@@ -133,6 +133,8 @@ export const api = {
   styles: () => call<StyleInfo[]>("styles"),
   /** Words used on Hams cloud in the 5-hour session and the week (the same on every device). `refresh` asks the server; otherwise the last numbers. */
   cloudUsage: (refresh: boolean) => call<CloudUsage | null>("cloud_usage", { refresh }),
+  /** Empties the meters; only for the accounts the server lets (`can_reset`). */
+  cloudUsageReset: () => call<CloudUsage>("cloud_usage_reset"),
   /** How far Hams has got with learning how the person writes (My style). */
   myStyle: () => call<StyleView>("my_style"),
   /** Studies the kept messages and writes the style guide. They must have agreed first. */

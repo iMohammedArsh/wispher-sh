@@ -40,7 +40,13 @@ pub fn database_path() -> PathBuf {
 }
 
 pub fn models_dir() -> PathBuf {
-    let dir = data_dir().join("models");
+    // Hundreds of megabytes: not in the roaming profile, which company PCs copy to a server. Nor
+    // in %LOCALAPPDATA%\Hams, where the installer puts the program.
+    let base = match dirs::data_local_dir() {
+        Some(local) if cfg!(target_os = "windows") && DATA_DIR.get().is_none() => local.join("com.wusla.hams"),
+        _ => data_dir(),
+    };
+    let dir = base.join("models");
     private_dir(&dir);
     dir
 }

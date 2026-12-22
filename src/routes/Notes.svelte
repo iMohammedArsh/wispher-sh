@@ -200,7 +200,7 @@
         <input class="new-name" type="text" placeholder="Project name" aria-label="New project name" bind:value={newName} />
       {/if}
       {#if callAudioAvailable}
-        <label class="call" title="Records what your Mac plays, so the other people on a call are in the meeting note">
+        <label class="call" title="Records what your {app.words.computer} plays, so the other people on a call are in the meeting note">
           <input class="switch" type="checkbox" role="switch" bind:checked={callAudio} />
           <span>Include call audio in meetings</span>
         </label>
@@ -300,7 +300,7 @@
           </div>
         {/if}
         {#if status.message && recordingNote}
-          <div class="notice bad"><span class="grow">{status.message}</span><button class="small" onclick={() => api.openPermissionSettings("system_audio")}>Open System Settings</button></div>
+          <div class="notice bad"><span class="grow">{status.message}</span><button class="small" onclick={() => api.openPermissionSettings("system_audio")}>Open {app.words.settings}</button></div>
         {/if}
         <p class="muted small">
           Saved as you go: if Hams closes, what's here is kept.{noSummary ? "" : " When you finish, only the text is sent for the summary."}
@@ -395,7 +395,7 @@
         <div class="first">
           <h2>{notes.length ? "Nothing here yet" : "Record your first meeting"}</h2>
           <p class="muted">Pick a project, then start. Hams saves the transcript while you talk. When you finish, with AI on, you also get the decisions, action items and open questions.</p>
-          <p class="small muted">You can also start a note from the Hams menu in the menu bar, or with a key set in Settings → Shortcuts.</p>
+          <p class="small muted">You can also start a note from the Hams menu in the {app.words.tray}, or with a key set in Settings → Shortcuts.</p>
         </div>
       {/if}
     </article>

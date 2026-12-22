@@ -243,7 +243,7 @@
                 <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={mine.readiness.percent} aria-label="Learning how you write"><i style="width: {Math.max(2, mine.readiness.percent)}%"></i></div>
                 <p class="muted small">
                   {mine.readiness.samples} messages, {mine.readiness.words} words so far{#if mine.readiness.days_left > 0}. About {mine.readiness.days_left} more {mine.readiness.days_left === 1 ? "day" : "days"}{/if}.
-                  Hams needs about a week, 60 messages and 1,500 words. On the Mac it learns from what you dictate; your phone's keyboard adds what you type there.
+                  Hams needs about a week, 60 messages and 1,500 words. On your {app.words.computer} it learns from what you dictate; your phone's keyboard adds what you type there.
                 </p>
               {:else}
                 <p class="small">Your style is ready. To write it, Hams shows about 40 of your recent messages to {s?.ai.provider === "hams" ? "Hams cloud" : "your AI provider"}, once. Email addresses, links and long numbers are hidden first. Only a short description is kept, and it is saved to your account so your other devices can write like you too. Your messages stay on this computer.</p>

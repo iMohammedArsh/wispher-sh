@@ -145,6 +145,11 @@ export async function cloud(request, body, env, token, { mac, workersAi }) {
       console.error("the Hams server refused the Worker's token");
       return null;
     }
+    // A server that is up but failing (a model file missing, the engine stopped) is no use either.
+    if (response && response.status === 500) {
+      console.error("the Hams server failed");
+      return null;
+    }
     return response;
   };
 
@@ -198,11 +203,43 @@ export async function usage(env, token) {
   if (!user) return fail(401, "The server refused the token.");
   try {
     const m = await meters(env, user);
-    return json({ plan: String(user.plan || "free"), session: m["5h"], week: m.week });
+    return json({ plan: String(user.plan || "free"), session: m["5h"], week: m.week, can_reset: canReset(env, user) });
   } catch (error) {
     console.error("usage read failed:", error?.message || "unknown");
     return fail(503, "Hams cloud can't show your usage right now.");
   }
+}
+
+/**
+ * Accounts that may empty their own meters, for testing Hams. A secret (`RESET_ACCOUNTS`, account
+ * ids separated by commas), so who they are is not in the repo. Unset means nobody.
+ */
+function canReset(env, user) {
+  return String(env.RESET_ACCOUNTS || "").split(",").some((id) => id.trim() === user.id);
+}
+
+/**
+ * `POST /v1/usage/reset`: empties this account's own words, seconds and polish counts, then answers
+ * like `GET /v1/usage`. The totals for everyone together are not touched.
+ */
+export async function resetUsage(env, token) {
+  let user;
+  try {
+    user = await userFor(env, token);
+  } catch (error) {
+    console.error("sign-in check failed:", error?.message || "unknown");
+    return fail(503, "Hams cloud can't check your sign-in right now.");
+  }
+  if (!user) return fail(401, "The server refused the token.");
+  if (!canReset(env, user)) return fail(403, "This account can't reset its Hams cloud usage.");
+  try {
+    await env.USAGE.prepare("DELETE FROM windows WHERE subject = ?1").bind(user.id).run();
+    await env.USAGE.prepare("DELETE FROM usage WHERE subject IN (?1, ?2)").bind(user.id, `${user.id}:polish`).run();
+  } catch (error) {
+    console.error("usage reset failed:", error?.message || "unknown");
+    return fail(503, "Hams cloud couldn't reset your usage right now.");
+  }
+  return usage(env, token);
 }
 
 /** Daily: only today's counts matter. */

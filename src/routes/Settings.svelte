@@ -125,7 +125,7 @@
   }
 
   async function eraseAll() {
-    await app.run(() => api.eraseEverything(), "Everything on this Mac was deleted");
+    await app.run(() => api.eraseEverything(), `Everything on this ${app.words.computer} was deleted`);
     models = await api.models().catch(() => models);
   }
 
@@ -207,7 +207,7 @@
 
   async function saveKey() {
     if (!s) return;
-    await app.run(() => api.setApiKey(s.ai.provider, apiKey), apiKey ? "Key saved to your keychain" : "Key removed");
+    await app.run(() => api.setApiKey(s.ai.provider, apiKey), apiKey ? `Key saved to ${app.words.secrets}` : "Key removed");
     apiKey = "";
     await app.reloadSettings();
   }
@@ -223,7 +223,7 @@
   }
 
   async function saveSpeechToken() {
-    await app.run(() => api.setSpeechToken(speechToken), speechToken ? "Token saved to your keychain" : "Token removed");
+    await app.run(() => api.setSpeechToken(speechToken), speechToken ? `Token saved to ${app.words.secrets}` : "Token removed");
     speechToken = "";
     speechStatus = await api.speechStatus();
   }
@@ -299,9 +299,9 @@
 
       {:else if area.id === "general"}
         <div class="panel">
-          {@render toggle("Open Hams at login", "Starts quietly in the menu bar, ready for your shortcut.", openAtLogin, toggleAutostart)}
+          {@render toggle("Open Hams at login", `Starts quietly in the ${app.words.tray}, ready for your shortcut.`, openAtLogin, toggleAutostart)}
           <div class="switch-row">
-            <span class="text"><strong>Closing the window</strong><span>Keeps Hams running in the menu bar. Quit from the menu bar icon.</span></span>
+            <span class="text"><strong>Closing the window</strong><span>Keeps Hams running in the {app.words.tray}. Quit from the {app.words.tray} icon.</span></span>
           </div>
         </div>
 
@@ -405,7 +405,7 @@
                 <input type="text" bind:value={speechUrl} placeholder="https://stt.example.com" autocomplete="off" spellcheck="false" onchange={saveSpeechAddress} />
               </label>
               <div class="field">
-                <span>Token <span class="hint">{speechStatus.has_token ? "Saved in your keychain" : "Kept in your keychain, never in a file"}</span></span>
+                <span>Token <span class="hint">{speechStatus.has_token ? `Saved in ${app.words.secrets}` : `Kept in ${app.words.secrets}, never in a file`}</span></span>
                 <div class="joined">
                   <input type="password" bind:value={speechToken} placeholder={speechStatus.has_token ? "••••••••••••" : "Paste the server's token (if it has one)"} aria-label="Server token" autocomplete="off" />
                   <button onclick={saveSpeechToken} disabled={!speechToken && !speechStatus.has_token}>{speechToken ? "Save token" : speechStatus.has_token ? "Remove token" : "Save token"}</button>
@@ -637,7 +637,7 @@
           {/if}
           {#if providerInfo?.key}
             <div class="field">
-              <span>API key <span class="hint">{app.view?.has_api_key ? "Saved in your keychain" : "Kept in your keychain, never in a file"}</span></span>
+              <span>API key <span class="hint">{app.view?.has_api_key ? `Saved in ${app.words.secrets}` : `Kept in ${app.words.secrets}, never in a file`}</span></span>
               <div class="joined">
                 <input type="password" bind:value={apiKey} placeholder={app.view?.has_api_key ? "••••••••••••" : "Paste your API key"} aria-label="API key" />
                 <button onclick={saveKey}>{apiKey ? "Save key" : app.view?.has_api_key ? "Remove key" : "Save key"}</button>
@@ -683,12 +683,9 @@
           {@render toggle("Learn from edits in History", "When you fix a dictation in History, the change becomes a suggestion.", s.learn_from_edits, (v) => app.save({ learn_from_edits: v }))}
           {@render toggle(
             "Learn from edits in other apps",
-            mac
-              ? "After a paste, Hams re-reads that text field for up to a minute. If you correct a word it wrote, it suggests the fix. Password fields are never read, and the field's text is never saved."
-              : "Coming to Windows later. Fix dictations in History instead.",
+            "After a paste, Hams re-reads that text field for up to a minute. If you correct a word it wrote, it suggests the fix. Password fields are never read, and the field's text is never saved.",
             s.learn_from_fields,
             (v) => app.save({ learn_from_fields: v }),
-            !mac,
           )}
         </div>
         {#if app.pendingSuggestions}
@@ -731,9 +728,9 @@
           </div>
         </div>
         <div class="panel">
-          <p class="small muted">Deletes History, notes, your dictionary and snippets, saved keys and downloaded speech models from this Mac. Your settings and sign-in stay.</p>
+          <p class="small muted">Deletes History, notes, your dictionary and snippets, saved keys and downloaded speech models from this {app.words.computer}. Your settings and sign-in stay.</p>
           <div class="row">
-            <ConfirmButton confirm="Click again to delete for good" onconfirm={eraseAll}>Delete everything on this Mac</ConfirmButton>
+            <ConfirmButton confirm="Click again to delete for good" onconfirm={eraseAll}>Delete everything on this {app.words.computer}</ConfirmButton>
           </div>
         </div>
 
@@ -771,20 +768,20 @@
             <span><strong class="label">Shortcut</strong><span class="small muted block">The keys you hold to talk</span></span>
             {#if shortcutRunning}<span class="pill ok">Running</span>
             {:else if app.needsRestart}<button class="small" onclick={() => api.restartApp()}>Restart Hams</button>
-            {:else if !accessOk}<button class="small" onclick={() => api.openPermissionSettings("accessibility")}>Open System Settings</button>
+            {:else if !accessOk}<button class="small" onclick={() => api.openPermissionSettings("accessibility")}>Open {app.words.settings}</button>
             {:else}<span class="pill warn">Starting…</span>{/if}
           </li>
           {#if permissions?.applicable}
             <li class="spread">
               <span><strong class="label">Accessibility</strong><span class="small muted block">Shortcut, paste, selected text and learning from fields</span></span>
-              {#if accessOk}<span class="pill ok">Allowed</span>{:else}<button class="small" onclick={() => api.openPermissionSettings("accessibility")}>Open System Settings</button>{/if}
+              {#if accessOk}<span class="pill ok">Allowed</span>{:else}<button class="small" onclick={() => api.openPermissionSettings("accessibility")}>Open {app.words.settings}</button>{/if}
             </li>
           {/if}
           <li class="spread">
             <span><strong class="label">Microphone</strong><span class="small muted block">Only open while you dictate</span></span>
             {#if micState === "granted"}<span class="pill ok">Allowed</span>
             {:else if micState === "undetermined"}<button class="small" onclick={async () => { await api.requestMicrophone(); setTimeout(() => void app.refreshPermissions(), 1500); }}>Allow</button>
-            {:else}<button class="small" onclick={() => api.openPermissionSettings("microphone")}>{micState === "denied" ? "Turn on in System Settings" : "Open microphone settings"}</button>{/if}
+            {:else}<button class="small" onclick={() => api.openPermissionSettings("microphone")}>{micState === "denied" ? `Turn on in ${app.words.settings}` : "Open microphone settings"}</button>{/if}
           </li>
           {#if permissions?.applicable}
             <li class="spread">
@@ -792,7 +789,7 @@
                 <strong class="label">Call audio</strong>
                 <span class="small muted block">{permissions.system_audio ? "Only while a meeting records. macOS asks the first time; if the others are missing from a note, allow Hams under System Audio Recording." : "Recording the other people on a call needs macOS 14.2 or later"}</span>
               </span>
-              {#if permissions.system_audio}<button class="small" onclick={() => api.openPermissionSettings("system_audio")}>Open System Settings</button>{/if}
+              {#if permissions.system_audio}<button class="small" onclick={() => api.openPermissionSettings("system_audio")}>Open {app.words.settings}</button>{/if}
             </li>
           {/if}
           <li class="spread">
@@ -819,7 +816,7 @@
         </div>
         <p class="muted small">
           Reports hold settings and permission state only: no dictated text, keys or log lines. "Report a problem" opens
-          an email you read and send yourself. Logs stay on this Mac for 7 days and hold lengths and errors, never your words.
+          an email you read and send yourself. Logs stay on this {app.words.computer} for 7 days and hold lengths and errors, never your words.
         </p>
         {#if permissions?.applicable}
           <p class="muted small">Signing Hams with the local certificate keeps these permissions across updates.</p>

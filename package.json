@@ -8,7 +8,7 @@
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
-    "tauri": "PATH=/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH tauri",
+    "tauri": "node scripts/tauri.mjs",
     "tauri:dev": "npm run tauri dev",
     "tauri:build": "npm run tauri build",
     "site:dev": "vite --config site/vite.config.ts",

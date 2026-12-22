@@ -55,6 +55,9 @@ pub struct CloudUsage {
     /// The 5-hour window.
     pub session: CloudMeter,
     pub week: CloudMeter,
+    /// The server lets this account empty its own meters (accounts that test Hams).
+    #[serde(default)]
+    pub can_reset: bool,
     /// Unix seconds when the server said this, so an offline copy can say how old it is.
     #[serde(default)]
     pub fetched_at: i64,
@@ -93,7 +96,7 @@ pub fn parse(body: &Value, now: i64) -> Option<CloudUsage> {
     }
     // A plan name is shown nowhere but is kept short and plain.
     let plan: String = body["plan"].as_str().unwrap_or("free").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').take(24).collect();
-    Some(CloudUsage { plan, session: meter(&body["session"]), week: meter(&body["week"]), fetched_at: now })
+    Some(CloudUsage { plan, session: meter(&body["session"]), week: meter(&body["week"]), can_reset: body["can_reset"].as_bool().unwrap_or(false), fetched_at: now })
 }
 
 fn client() -> AppResult<&'static Client> {
@@ -119,12 +122,26 @@ fn now() -> i64 {
 
 /// Asks Hams cloud (at `base`) for this account's numbers and keeps them.
 pub async fn fetch_from(base: &str, store: &Store, secrets: &SecretCache, account_id: &str) -> AppResult<CloudUsage> {
+    ask(base, false, store, secrets, account_id).await
+}
+
+/// Empties this account's meters, where the server allows it, and keeps the new numbers.
+pub async fn reset_at(base: &str, store: &Store, secrets: &SecretCache, account_id: &str) -> AppResult<CloudUsage> {
+    ask(base, true, store, secrets, account_id).await
+}
+
+/// [`reset_at`] at Hams cloud's own address.
+pub async fn reset(store: &Store, secrets: &SecretCache, account_id: &str) -> AppResult<CloudUsage> {
+    reset_at(&crate::stt::cloud_url(), store, secrets, account_id).await
+}
+
+async fn ask(base: &str, reset: bool, store: &Store, secrets: &SecretCache, account_id: &str) -> AppResult<CloudUsage> {
     let Some(token) = secrets.get_account(SESSION_ACCOUNT) else {
         return Err(AppError::Other("Sign in to see your Hams cloud usage.".into()));
     };
     let url = format!("{}/v1/usage", base.trim_end_matches('/'));
-    let response = client()?
-        .get(url)
+    let request = if reset { client()?.post(format!("{url}/reset")) } else { client()?.get(url) };
+    let response = request
         .bearer_auth(token)
         .send()
         .await

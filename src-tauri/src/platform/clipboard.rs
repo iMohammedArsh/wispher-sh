@@ -1,8 +1,7 @@
 //! Clipboard helpers with save/restore so pasting doesn't destroy what the user
 //! had copied, and a private copy for text that is only passing through.
 //!
-//! On macOS everything on the clipboard is saved (images and files too). On
-//! Windows only text can be put back.
+//! Everything on the clipboard is saved (images and files too).
 
 use std::time::Duration;
 
@@ -10,6 +9,17 @@ use crate::error::{AppError, AppResult};
 
 /// What was on the clipboard; `None` when it couldn't be read.
 pub struct Snapshot(Option<system::Saved>);
+
+#[cfg(all(test, target_os = "windows"))]
+impl Snapshot {
+    pub(crate) fn from_formats(formats: Vec<(u32, Vec<u8>)>) -> Self {
+        Self(Some(formats))
+    }
+
+    pub(crate) fn formats(self) -> Option<Vec<(u32, Vec<u8>)>> {
+        self.0
+    }
+}
 
 fn clipboard() -> AppResult<arboard::Clipboard> {
     arboard::Clipboard::new().map_err(|e| AppError::Delivery(format!("clipboard unavailable: {e}")))
@@ -135,35 +145,8 @@ mod system {
 }
 
 #[cfg(target_os = "windows")]
-mod system {
-    use arboard::SetExtWindows;
-
-    use crate::error::{AppError, AppResult};
-
-    pub type Saved = Option<String>;
-
-    pub fn save() -> Option<Saved> {
-        Some(super::get_text())
-    }
-
-    pub fn restore(saved: Option<Saved>) {
-        if let (Some(saved), Ok(mut board)) = (saved, super::clipboard()) {
-            let _ = match saved {
-                Some(text) => board.set_text(text),
-                None => board.clear(),
-            };
-        }
-    }
-
-    pub fn set_private(text: &str) -> AppResult<()> {
-        super::clipboard()?
-            .set()
-            .exclude_from_history()
-            .exclude_from_cloud()
-            .text(text.to_string())
-            .map_err(|e| AppError::Delivery(format!("could not copy: {e}")))
-    }
-}
+#[path = "windows/clipboard.rs"]
+mod system;
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {

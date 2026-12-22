@@ -53,7 +53,8 @@ impl AppError {
             AppError::Audio(why) if why.contains("no microphone") => {
                 said("Hams can't find a microphone. Plug one in, or choose another in Settings.")
             }
-            AppError::Audio(why) if why.contains("no permission") => {
+            // The second is how Windows says its microphone switch is off.
+            AppError::Audio(why) if why.contains("no permission") || why.contains("0x80070005") => {
                 said("Hams can't hear you yet. Allow the microphone for Hams in your system settings.")
             }
             AppError::Audio(why) if why.contains("took too long") => {
@@ -104,6 +105,9 @@ impl AppError {
                 if why.starts_with("download") || why.contains("stalled") || why.contains("ended early") =>
             {
                 said("The download stopped. Check your internet and try again: it carries on where it left off.")
+            }
+            AppError::Model(why) if why.contains("lacks AVX2") => {
+                said("This computer's processor is too old to turn speech into text itself. Choose Hams cloud in Settings → Speech.")
             }
             AppError::Model(why) if why.starts_with("could not load") || why.starts_with("could not prepare") => {
                 said("Hams couldn't open the speech model. Download it again in Settings → Speech.")

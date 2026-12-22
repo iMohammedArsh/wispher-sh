@@ -15,6 +15,10 @@ as `{used, limit, resets_at}` for the apps' meters. The amounts are per plan in 
 release. Only numbers are stored (`windows`: account, window, start, words); the daily cron deletes
 ended windows. Polishes and rewrites add no words; they keep their daily request cap.
 
+**Testing reset**: accounts listed in the `RESET_ACCOUNTS` secret (account ids, commas) get
+`can_reset` in `GET /v1/usage` and may `POST /v1/usage/reset` to empty their own meters; the apps
+show a button only then. The daily totals for everyone together stay.
+
 **Hams cloud polish** (`src/polish.js`) is the same door for text: `POST /v1/chat/completions` with a
 sign-in. Exactly one system and one user message in (64 KB, 8,000 and 12,000 characters at most);
 the Worker picks the model, temperature and answer length and returns only the answer's text.

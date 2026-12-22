@@ -502,7 +502,11 @@ fn open_in_system(target: &str) -> AppResult<()> {
             .map(|_| ())
             .map_err(|e| AppError::Other(format!("Hams couldn't open that: {e}")))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        platform::open_in_system(target)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = target;
         Err(AppError::Other("This isn't available on this system yet.".into()))
@@ -510,7 +514,7 @@ fn open_in_system(target: &str) -> AppResult<()> {
 }
 
 /// Save everything Hams keeps of what the person said or wrote into Downloads and show it in
-/// Finder. Returns the file's path.
+/// Finder or Explorer. Returns the file's path.
 #[tauri::command]
 pub fn export_data(state: State<AppState>, json: bool) -> AppResult<String> {
     let text = state.store.export(json)?;
@@ -525,6 +529,8 @@ pub fn export_data(state: State<AppState>, json: bool) -> AppResult<String> {
     let shown = path.to_string_lossy().into_owned();
     #[cfg(target_os = "macos")]
     let _ = std::process::Command::new("open").arg("-R").arg(&path).spawn();
+    #[cfg(target_os = "windows")]
+    platform::reveal(&path);
     Ok(shown)
 }
 
@@ -573,6 +579,16 @@ pub async fn cloud_usage(state: State<'_, AppState>, refresh: bool) -> AppResult
         Err(_) if kept.is_some() => Ok(kept),
         Err(error) => Err(error),
     }
+}
+
+/// Empty this account's Hams cloud meters. The server refuses every account that isn't on its
+/// list for testing.
+#[tauri::command]
+pub async fn cloud_usage_reset(state: State<'_, AppState>) -> AppResult<crate::cloud_usage::CloudUsage> {
+    let Some(account) = state.account.account() else {
+        return Err(AppError::Other(crate::controller::SIGN_IN_FIRST.into()));
+    };
+    crate::cloud_usage::reset(&state.store, &state.secrets, &account.id).await
 }
 
 /// How far Hams has got with learning how the person writes.

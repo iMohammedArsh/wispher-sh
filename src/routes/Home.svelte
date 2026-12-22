@@ -41,8 +41,8 @@
   const modelReady = $derived(speechReady(settings, models));
   const permissions = $derived(app.permissions);
   const accessOk = $derived(!permissions?.applicable || permissions.accessibility);
-  const micDenied = $derived(permissions?.applicable === true && permissions.microphone === "denied");
-  const micOk = $derived(!permissions?.applicable || permissions.microphone === "granted" || permissions.microphone === "unknown");
+  const micDenied = $derived(permissions?.microphone === "denied");
+  const micOk = $derived(!permissions || permissions.microphone === "granted" || permissions.microphone === "unknown");
   const last = $derived(recent[0]);
   const earlier = $derived(recent.slice(1, 6));
 
@@ -61,8 +61,9 @@
 
   // First run: the steps between installing Hams and the first dictation.
   const steps = $derived([
-    { done: accessOk, label: "Allow Accessibility", detail: "So Hams can hear its shortcut and paste for you.", action: "Grant access", run: recheckPermissions },
-    { done: micOk, label: "Allow the microphone", detail: micDenied ? "It's off for Hams. Turn it on in System Settings." : "Hams only listens while you hold the shortcut.", action: micDenied ? "Open System Settings" : "Allow", run: allowMicrophone },
+    // Only a Mac has this permission.
+    ...(app.platform === "macos" ? [{ done: accessOk, label: "Allow Accessibility", detail: "So Hams can hear its shortcut and paste for you.", action: "Grant access", run: recheckPermissions }] : []),
+    { done: micOk, label: "Allow the microphone", detail: micDenied ? `It's off for Hams. Turn it on in ${app.words.settings}.` : "Hams only listens while you hold the shortcut.", action: micDenied ? `Open ${app.words.settings}` : "Allow", run: allowMicrophone },
     { done: modelReady, label: "Set up speech", detail: "Download a model, or choose Hams cloud.", action: "Open Speech settings", run: () => app.openSettings("speech") },
     { done: false, label: "Make your first dictation", detail: settings ? `Hold ${key(settings.dictate_shortcut)} in any app, speak, and let go.` : "", action: "", run: () => {} },
   ]);
@@ -133,7 +134,7 @@
   {:else if app.view?.hotkey_error}
     <div class="notice bad">
       <span class="grow">{app.view.hotkey_error}</span>
-      <button onclick={() => api.openPermissionSettings("accessibility")}>Open System Settings</button>
+      <button onclick={() => api.openPermissionSettings("accessibility")}>Open {app.words.settings}</button>
     </div>
   {:else if last && !accessOk}
     <div class="notice">
@@ -144,7 +145,7 @@
   {#if last && micDenied}
     <div class="notice">
       <span class="grow">The microphone is off for Hams, so dictation can't hear you.</span>
-      <button onclick={() => api.openPermissionSettings("microphone")}>Open System Settings</button>
+      <button onclick={() => api.openPermissionSettings("microphone")}>Open {app.words.settings}</button>
     </div>
   {/if}
   {#if last && !modelReady}

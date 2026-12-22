@@ -104,6 +104,8 @@ export type CloudUsage_Deserialize = {
 	/**  The 5-hour window. */
 	session: CloudMeter_Deserialize,
 	week: CloudMeter_Deserialize,
+	/**  The server lets this account empty its own meters (accounts that test Hams). */
+	can_reset?: boolean,
 	/**  Unix seconds when the server said this, so an offline copy can say how old it is. */
 	fetched_at?: number,
 };
@@ -113,6 +115,8 @@ export type CloudUsage_Serialize = {
 	/**  The 5-hour window. */
 	session: CloudMeter_Serialize,
 	week: CloudMeter_Serialize,
+	/**  The server lets this account empty its own meters (accounts that test Hams). */
+	can_reset: boolean,
 	/**  Unix seconds when the server said this, so an offline copy can say how old it is. */
 	fetched_at: number,
 };

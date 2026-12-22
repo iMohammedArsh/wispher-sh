@@ -85,7 +85,7 @@ Before saying a change is done: `npm run check` and `npm test` for frontend, `ca
 
 ## Known gaps
 
-- The Windows module (`platform/windows/`) has **not been compiled**; CI's `windows-latest` job is the first real compile. Read its result before writing more Windows code. No UI Automation on Windows yet; Windows loopback audio and iOS not built.
+- Windows compiles and is tested on CI but **has never run on a real PC** (`docs/notes-windows.md` has the checklist). Read the CI result after Windows changes. Windows loopback audio and iOS not built.
 - Site deploy is direct upload to Cloudflare Pages, not git-triggered; don't deploy the site ahead of the Mac release.
 - Android: no foreground service keeps a model download alive if the process is killed.
 
@@ -96,6 +96,7 @@ Before saying a change is done: `npm run check` and `npm test` for frontend, `ca
 | `docs/architecture.md` | Every module in detail: audio/DSP, stt, llm, store, overlay, platform seam, frontend |
 | `docs/notes-speech.md` | Chunking, "Write while I speak", language detection, model choices, Malayalam, speech server, live preview, with measurements |
 | `docs/notes-desktop.md` | Permissions and health, updates, signing and distribution, notes and meetings, call audio, styles, site |
+| `docs/notes-windows.md` | Windows: how it differs, CI jobs, real-PC checklist |
 | `docs/notes-mobile.md` | Android: Host/engine seams, keyboard, onboarding, setup, build quirks, Play publishing |
 | `docs/rules-and-accounts.md` | Rules file and account details |
 | `docs/cloud-speech-plan.md`, `hosted-speech.md`, `accounts-release.md` | Cloud speech, hosted engine, account rollout |

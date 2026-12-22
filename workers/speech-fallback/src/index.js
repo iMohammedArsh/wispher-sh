@@ -13,7 +13,7 @@
 // What the backup lacks: the Hams engine's noise gate and voice-band trim. It only lifts
 // quiet audio (audio.js). Recordings go to Cloudflare while the backup is in use.
 import { boost, toBase64 } from "./audio.js";
-import { cleanUp, cloud, json, usage } from "./cloud.js";
+import { cleanUp, cloud, json, resetUsage, usage } from "./cloud.js";
 import { MAX_POLISH_BODY, polish } from "./polish.js";
 
 const MODEL = "@cf/openai/whisper-large-v3-turbo";
@@ -126,6 +126,12 @@ export default {
     if (request.method === "GET" && path === "/v1/usage") {
       if (!token || direct) return json({ error: { message: "Sign in to see your Hams cloud usage." } }, 401);
       return usage(env, token);
+    }
+
+    // For the accounts that test Hams: empty their own meters.
+    if (request.method === "POST" && path === "/v1/usage/reset") {
+      if (!token || direct) return json({ error: { message: "Sign in to reset your Hams cloud usage." } }, 401);
+      return resetUsage(env, token);
     }
 
     // Hams cloud polish: a sign-in on a chat request. The server's own token passes through below.
