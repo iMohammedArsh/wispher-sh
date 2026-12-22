@@ -125,7 +125,12 @@ fn desktop_selected_text_and_field_text_are_read() {
     text_box.paste("read me");
     assert_eq!(field_text(&text_box.target()).as_deref(), Some("read me"), "{}", accessibility::describe_focus());
     text_box.select_all();
-    assert_eq!(selected_text_accessibility().as_deref(), Some("read me"), "{}", accessibility::describe_focus());
+    // A classic text box offers its value but not its selection through UI Automation, so the
+    // app copies it instead. That fallback is what has to work here.
+    assert_eq!(selected_text_accessibility(), None, "{}", accessibility::describe_focus());
+    send_copy().unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(clipboard::get_text().as_deref(), Some("read me"));
 }
 
 #[test]
