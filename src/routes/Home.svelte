@@ -1,7 +1,7 @@
 <script lang="ts">
   // Home answers one question: did my last dictation come out right?
   // The biggest block is that dictation as Heard / Written, with its fixes one click away.
-  import { speechReady } from "../lib/speech";
+  import { autoEngineSeen, markAutoEngineSeen, speechReady } from "../lib/speech";
   import { api, type HistoryItem, type ModelStatus, type Stats } from "../lib/ipc";
   import { app } from "../lib/state.svelte";
   import { clockTime, duration, groupedNumber, lastDays, niceCeiling, shortcutLabel, shortWhen } from "../lib/format";
@@ -95,6 +95,19 @@
     }
   }
 
+  // People set up before Automatic existed are asked, never switched.
+  let autoSeen = $state(autoEngineSeen());
+  const autoOffer = $derived(
+    !autoSeen && app.platform === "macos" && !!settings?.onboarding_done && (settings.speech.engine === "cloud" || settings.speech.engine === "local"),
+  );
+  function dismissAuto() {
+    autoSeen = true;
+    markAutoEngineSeen();
+  }
+  async function useAutomatic() {
+    if (settings && (await app.save({ speech: { ...settings.speech, engine: "auto" } }))) dismissAuto();
+  }
+
   async function recheckPermissions() {
     await api.requestAccessibility().catch(() => {});
     setTimeout(() => void app.refreshPermissions(), 1500);
@@ -123,6 +136,14 @@
       <span class="grow">Try one key instead of three: hold <kbd>Right ⌥</kbd> to talk, and press it twice for hands-free.</span>
       <button onclick={useRightOption}>Use Right ⌥</button>
       <button class="ghost" onclick={dismissTip}>Keep {key(settings?.dictate_shortcut)}</button>
+    </div>
+  {/if}
+
+  {#if autoOffer && !oneKeyTip}
+    <div class="notice tip">
+      <span class="grow">New: Automatic speech. Your Mac writes when it has a model for your languages. Otherwise the recording is sent to Hams cloud.</span>
+      <button onclick={useAutomatic}>Use Automatic</button>
+      <button class="ghost" onclick={dismissAuto}>Not now</button>
     </div>
   {/if}
 

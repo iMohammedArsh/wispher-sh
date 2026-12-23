@@ -307,7 +307,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     val englishLetters = english || typingLanguage == "en"
     // The chances reach the keys through a state, so a new guess redraws them and nothing is composed again.
     val guess by rememberUpdatedState(if (englishLetters && editor.corrects && !numbers) offer.odds else null)
-    val oddsOf = remember { { guess } }
+    val oddsOf = remember { { if (service.exactTouches) null else guess } }
 
     // While Hams listens and writes, the keyboard folds into the floating voice bar, so the app
     // behind keeps the screen. `floating` remembers that this dictation began in the bar.

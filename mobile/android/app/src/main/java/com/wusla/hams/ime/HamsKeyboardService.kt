@@ -176,6 +176,8 @@ class HamsKeyboardService :
 
     companion object {
         const val PREFS = "hams_keyboard"
+        const val KEPT_WORDS = "kept_words"
+        private const val MOST_WORDS_KEPT = 500
         const val FIX_SPELLING = "fix_spelling"
     }
 
@@ -408,9 +410,27 @@ class HamsKeyboardService :
     // Spelling: the word being typed is followed so it can be fixed when it ends.
 
     @Volatile private var words: Words? = null
-    private val auto = AutoCorrect({ words }, { mine }, { fixing })
+    private val auto = AutoCorrect({ words }, { mine + yours + written }, { fixing }, ::remember)
     @Volatile private var mine: Set<String> = emptySet()
+    @Volatile private var written: Set<String> = emptySet()
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
+    /**
+     * Words the person insisted on: they put one back after a correction, or tapped their own
+     * spelling. Kept on this phone only, and removed by "Delete everything".
+     */
+    private val yours: Set<String> get() = prefs.getStringSet(KEPT_WORDS, null).orEmpty()
+
+    private fun remember(word: String) {
+        val now = yours
+        if (word in now || now.size >= MOST_WORDS_KEPT) return
+        // A new set: the one the preferences hand out must not be changed.
+        prefs.edit().putStringSet(KEPT_WORDS, now + word).apply()
+    }
+
+    /** Delete was used in the word under way, so the next letters are taken exactly as touched. */
+    @Volatile var exactTouches = false
+        private set
+
     /** The "Fix spelling as I type" switch in the app. */
     private val fixing: Boolean get() = prefs.getBoolean(FIX_SPELLING, true)
     // My style: a finished message is noticed (Send, or the app's own Send emptying the box) and
@@ -432,6 +452,8 @@ class HamsKeyboardService :
     private fun refreshLearning() {
         scope.launch(Dispatchers.IO) {
             learning = Hams.engineOrNull?.let { runCatching { SettingsDoc.parse(it.settingsJson()).learnStyle }.getOrDefault(false) } ?: false
+            // What My style has seen the person write again and again is how they spell it.
+            written = Hams.engineOrNull?.let { runCatching { it.styleWords().toSet() }.getOrNull() }.orEmpty()
         }
     }
 
@@ -490,7 +512,10 @@ class HamsKeyboardService :
         val list = words ?: return Offer.NONE
         if (word.isEmpty()) return Offer(null, emptyList(), list.next(previous, 3), list.letterOdds("", previous))
         val fix = if (!fixing || auto.leaves(word)) null else list.correct(word, sentenceStart, mine, previous)
-        return Offer(fix, list.complete(word, 3, previous), emptyList(), list.letterOdds(word, previous))
+        // Your own words first, then what shorthand stands for, then the usual endings.
+        val own = yours.filter { it.length > word.length && it.startsWith(word.lowercase()) }.sorted().take(1)
+        val endings = (own + listOfNotNull(list.meaning(word)) + list.complete(word, 3, previous)).distinct().take(3)
+        return Offer(fix, endings, emptyList(), list.letterOdds(word, previous))
     }
 
     val typedOpensSentence: Boolean get() = auto.sentenceStart
@@ -499,6 +524,8 @@ class HamsKeyboardService :
     fun key(text: String, english: Boolean) {
         auto.key(text, box, english && _editor.value.corrects)
         _typed.value = auto.word
+        // A new word: guessing may help again.
+        if (auto.word.isEmpty()) exactTouches = false
     }
 
     /** A word tapped above the keys: it takes the place of the one being typed, or follows the last one. */
@@ -522,6 +549,7 @@ class HamsKeyboardService :
         }
         // Straight after a correction, Delete gives back what was typed.
         if (!auto.backspace(box, learn = !field.private)) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+        exactTouches = true
         _typed.value = auto.word
     }
 

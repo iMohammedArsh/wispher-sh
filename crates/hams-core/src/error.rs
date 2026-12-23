@@ -8,6 +8,9 @@ pub enum AppError {
     Audio(String),
     #[error("Transcription: {0}")]
     Transcription(String),
+    /// Speech-to-text was turned down: asking again straight away gets the same answer.
+    #[error("Transcription: {0}")]
+    Refused(String),
     #[error("AI polish: {0}")]
     Polish(String),
     #[error("Paste: {0}")]
@@ -50,6 +53,7 @@ impl AppError {
     pub fn user_message(&self) -> String {
         let said = |text: &str| text.to_string();
         match self {
+            AppError::Refused(why) => AppError::Transcription(why.clone()).user_message(),
             AppError::Audio(why) if why.contains("no microphone") => {
                 said("Hams can't find a microphone. Plug one in, or choose another in Settings.")
             }

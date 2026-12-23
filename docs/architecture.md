@@ -3,6 +3,8 @@
 Moved out of CLAUDE.md verbatim. CLAUDE.md has the short version.
 
 **`controller.rs` is the core.** A single Tokio actor owns the record → transcribe → clean up → polish → deliver → persist flow. It receives `Input`s (hotkey actions, UI toggle/stop/cancel, paste-last) over a channel and processes them one at a time. Everything else only sends messages to it. That's why overlapping recordings, double stops and state drift can't happen, so keep it that way: don't add recording state anywhere else.
+- The actor keeps the state; the work it runs is in `pipeline/`: `mod.rs` (`process`, `process_note`, history, learning), `live.rs` (pieces cut at pauses, live preview, background polish) and `polish.rs` (`restyle`, reusing the live polish). The controller tests still drive all of it.
+- `stt::Transcript` is text plus one `Word` per word with a confidence (Whisper only; `None` means unknown, never sure) and times (none yet). `Transcriber::transcribe_detailed` returns it; nothing in the pipeline uses it yet. `SpeechSession` (`Buffered` for today's engines) is the shape a streaming model will fill.
 - Tap vs hold timing lives here, not in the keyboard layer: `TAP` (220 ms) and `DOUBLE_TAP_WINDOW` (350 ms). A quick tap waits as `PendingTap`. A second tap switches to `Locked` (hands-free). A lone tap is cancelled silently.
 - Dependencies are traits in `Deps`: `Recorder`, `Transcriber`, `Desktop`, `Polisher` (built per dictation by `PolisherFactory`), and `Ui`. The tests in `controller.rs` drive the actor with fakes under paused Tokio time. Extend those tests when you change controller behaviour.
 - Pipeline order matters:

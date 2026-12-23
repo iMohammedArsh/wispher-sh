@@ -17,6 +17,8 @@ class Words private constructor(
     private val fixes: Map<String, String>,
     /** Words people write that the list doesn't have: left as typed, and never suggested. */
     private val leave: Set<String>,
+    /** Chat shorthand and what it stands for: offered, never put in by itself. */
+    private val meanings: Map<String, String>,
     /** For each word, the words that most often come after it. */
     private val after: Map<String, Follow>,
     /** The same words in alphabetical order, so everything that starts with some letters is one stretch. */
@@ -48,6 +50,9 @@ class Words private constructor(
         return fixed.takeIf { it != typed }
     }
 
+    /** What a piece of chat shorthand stands for ("sry"), written the way [typed] was. */
+    fun meaning(typed: String): String? = meanings[typed.lowercase()]?.let { shown(it, typed) }
+
     private fun followOf(previous: String?): Follow? = previous?.lowercase()?.let { after[it] }
 
     private fun meant(word: String, sureOnly: Boolean, follow: Follow?): String? {
@@ -56,6 +61,12 @@ class Words private constructor(
         // Somebody's something: the name is theirs to spell.
         if (word.startsWith('\'') || word.endsWith("'s")) return null
         val near = nearest(word, follow)
+        // A short word the list lacks is more often chat shorthand than a slip ("sry" is not
+        // "dry"), so it only changes when the letters are the same (swapped or doubled), or into
+        // one of the very commonest words ("rhe" is "the").
+        if (word.length <= SHORT) {
+            return (near.sure ?: near.best)?.takeIf { lettersOf(it) == lettersOf(word) || counts.getValue(it) >= VERY_COMMON }
+        }
         // A doubled or missed double letter is the surest slip there is.
         if (near.sure != null) return near.sure
         val cut = split(word) ?: return near.best
@@ -311,6 +322,8 @@ class Words private constructor(
 
     companion object {
         private const val LONGEST = 40
+        private const val SHORT = 3
+        private const val VERY_COMMON = 2_000_000_000L
         private const val MOST_FOLLOWERS = 8
         private const val LONGEST_PART = 18
         private const val MOST_PARTS = 6
@@ -344,13 +357,14 @@ class Words private constructor(
 
         /**
          * [list] is `word count` lines, most common first. [extra] adds words the same way,
-         * `typed>meant` fixes, and words on their own that are to be left as typed.
+         * `typed>meant` fixes, `short~meant` shorthand, and words on their own that are to be left as typed.
          */
         fun load(list: Sequence<String>, extra: Sequence<String>, next: Sequence<String> = emptySequence()): Words {
             val counts = HashMap<String, Long>(120_000)
             val ranked = ArrayList<String>(90_000)
             val fixes = HashMap<String, String>()
             val leave = HashSet<String>()
+            val meanings = HashMap<String, String>()
             fun add(line: String) {
                 val space = line.indexOf(' ')
                 if (space <= 0) return
@@ -362,7 +376,12 @@ class Words private constructor(
             for (line in extra) {
                 if (line.isBlank() || line.startsWith('#')) continue
                 val arrow = line.indexOf('>')
+                val short = line.indexOf('~')
                 when {
+                    short > 0 -> {
+                        leave.add(line.substring(0, short))
+                        meanings[line.substring(0, short)] = line.substring(short + 1)
+                    }
                     arrow > 0 -> fixes[line.substring(0, arrow)] = line.substring(arrow + 1)
                     ' ' in line -> add(line)
                     else -> leave.add(line.trim())
@@ -392,7 +411,7 @@ class Words private constructor(
             val letters = byLength.map { words -> IntArray(words.size) { lettersOf(words[it]) } }
             val alpha = ranked.filter { word -> word.all { it in 'a'..'z' || it == '\'' } }.sorted().toTypedArray()
             val total = counts.values.sumOf { it.toDouble() }
-            return Words(counts, byLength, letters, fixes, leave, after, alpha, LongArray(alpha.size) { counts.getValue(alpha[it]) }, ln(total), total)
+            return Words(counts, byLength, letters, fixes, leave, meanings, after, alpha, LongArray(alpha.size) { counts.getValue(alpha[it]) }, ln(total), total)
         }
     }
 }

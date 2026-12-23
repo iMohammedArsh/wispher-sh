@@ -29,8 +29,8 @@ object TouchModel {
     /** How loosely a touch lands around the key it meant, squared, in key sizes. */
     private const val SPREAD = 0.1f
 
-    /** The most a likely letter can pull a touch in: the edge moves about a quarter of a key. */
-    private const val MOST = 2.5f
+    /** The most a likely letter can pull a touch in: the edge moves under a fifth of a key. Further turned "sis" into "sos". */
+    private const val MOST = 1.8f
 
     /** A letter that nothing says is likely still gets this, so a wrong guess is never fatal. */
     private const val FLOOR = 0.01f

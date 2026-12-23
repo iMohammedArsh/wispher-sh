@@ -12,7 +12,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 
 use super::remote::{RemoteConfig, RemoteEngine, RemoteError, TOKEN_ACCOUNT};
-use super::{models, script, CancelFn, SttRequest, Transcriber};
+use super::{models, script, CancelFn, SttRequest, Transcriber, Transcript};
 use crate::account::SESSION_ACCOUNT;
 use crate::error::{AppError, AppResult};
 use crate::settings::{SecretCache, SettingsStore, SpeechEngine};
@@ -34,6 +34,8 @@ pub fn is_test_address(url: &str) -> bool {
 
 type Key = (String, String, String, u64);
 
+type Installed = Box<dyn Fn(&str) -> bool + Send + Sync>;
+
 pub struct Routed {
     local: Arc<dyn Transcriber>,
     settings: Arc<SettingsStore>,
@@ -43,6 +45,10 @@ pub struct Routed {
     remote: Mutex<Option<(Key, Arc<RemoteEngine>)>>,
     /// Why the last dictation ran here instead of on the server. Cleared by a success.
     note: Mutex<Option<String>>,
+    /// Which engine wrote the last text.
+    last: Mutex<Option<&'static str>>,
+    /// Whether a model is downloaded. A field so tests don't depend on this computer.
+    installed: Installed,
 }
 
 /// What to tell someone using Hams cloud when it didn't transcribe.
@@ -58,12 +64,19 @@ fn cloud_message(error: &RemoteError) -> String {
 
 impl Routed {
     pub fn new(local: Arc<dyn Transcriber>, settings: Arc<SettingsStore>, secrets: Arc<SecretCache>) -> Self {
-        Self { local, settings, secrets, cloud_url: cloud_url(), remote: Mutex::new(None), note: Mutex::new(None) }
+        Self { local, settings, secrets, cloud_url: cloud_url(), remote: Mutex::new(None), note: Mutex::new(None), last: Mutex::new(None), installed: Box::new(models::is_installed) }
     }
 
     /// For tests: another address for Hams cloud.
     pub fn with_cloud_url(mut self, url: String) -> Self {
         self.cloud_url = url;
+        self
+    }
+
+    /// For tests: which models count as downloaded.
+    #[cfg(test)]
+    fn with_installed(mut self, installed: impl Fn(&str) -> bool + Send + Sync + 'static) -> Self {
+        self.installed = Box::new(installed);
         self
     }
 
@@ -74,7 +87,8 @@ impl Routed {
 
     fn remote_engine(&self) -> AppResult<Arc<RemoteEngine>> {
         let speech = self.settings.get().speech;
-        let (url, token, model) = if speech.engine == SpeechEngine::Cloud {
+        let cloud = self.route() == SpeechEngine::Cloud;
+        let (url, token, model) = if cloud {
             let token = self
                 .secrets
                 .get_account(SESSION_ACCOUNT)
@@ -98,13 +112,47 @@ impl Routed {
             token: Some(token),
             model,
             timeout: Duration::from_millis(speech.remote_timeout_ms),
-        })?.taking_languages(speech.engine == SpeechEngine::Cloud));
+        })?.taking_languages(cloud));
         *slot = Some((key, Arc::clone(&engine)));
         Ok(engine)
     }
 
+    /// Where the settings send a dictation. `Auto` stays on this computer while a downloaded
+    /// model can write everything the person speaks, and uses Hams cloud otherwise. It reads
+    /// only the settings and the models folder, so a whole dictation goes the same way.
+    fn route(&self) -> SpeechEngine {
+        let settings = self.settings.get();
+        if settings.speech.engine != SpeechEngine::Auto {
+            return settings.speech.engine;
+        }
+        let spoken = SttRequest { language: settings.language, languages: settings.languages, model: settings.model, ..SttRequest::default() };
+        if self.local_can_write(&spoken) && self.stand_in(&spoken).is_some() {
+            SpeechEngine::Local
+        } else {
+            SpeechEngine::Cloud
+        }
+    }
+
     fn uses_remote(&self) -> bool {
-        self.settings.get().speech.engine != SpeechEngine::Local
+        self.route() != SpeechEngine::Local
+    }
+
+    /// The downloaded model that does this request's work, if there is one.
+    fn stand_in(&self, request: &SttRequest) -> Option<&'static str> {
+        models::stand_in(&request.model, request.english_is_enough(), &self.installed)
+    }
+
+    /// The request as this device can run it: with another downloaded model when the chosen
+    /// one isn't here. With none at all it is left alone, and the engine says what to download.
+    fn on_device(&self, request: &SttRequest) -> SttRequest {
+        let mut request = request.clone();
+        if let Some(model) = self.stand_in(&request) {
+            if model != request.model {
+                tracing::debug!("{} isn't downloaded; using {model}", request.model);
+                request.model = model.to_string();
+            }
+        }
+        request
     }
 
     /// What the configured server says about itself, or `None` when the engine is this device.
@@ -119,9 +167,9 @@ impl Routed {
         })
     }
 
-    /// The device's own model for this request is downloaded.
+    /// A model on this device can run this request.
     fn local_model_installed(&self, request: &SttRequest) -> bool {
-        models::is_installed(&request.model)
+        self.stand_in(request).is_some()
     }
 }
 
@@ -146,19 +194,22 @@ impl Routed {
         })
     }
 
-    fn transcribe_unchecked(&self, samples: &[f32], request: &SttRequest) -> AppResult<String> {
-        if !self.uses_remote() {
-            return self.local.transcribe(samples, request);
+    fn transcribe_unchecked(&self, samples: &[f32], request: &SttRequest) -> AppResult<Transcript> {
+        let route = self.route();
+        if route == SpeechEngine::Local {
+            *self.last.lock() = Some("this computer");
+            return self.local.transcribe_detailed(samples, &self.on_device(request));
         }
         match self.remote_engine()?.request(samples, request) {
             Ok(text) => {
                 *self.note.lock() = None;
-                Ok(text)
+                *self.last.lock() = Some(if route == SpeechEngine::Cloud { "Hams cloud" } else { "your server" });
+                Ok(Transcript::unknown(text))
             }
             Err(error) => {
                 let speech = self.settings.get().speech;
-                let cloud = speech.engine == SpeechEngine::Cloud;
-                let installed = models::path_for(&request.model).is_some_and(|p| p.is_file());
+                let cloud = route == SpeechEngine::Cloud;
+                let installed = self.local_model_installed(request);
                 // Hams cloud also steps aside for the device model at the daily limit.
                 let outage = if cloud {
                     error.unreachable || error.status == Some(429)
@@ -179,12 +230,14 @@ impl Routed {
                     if outage {
                         message.push_str(" Download the offline model to dictate without it.");
                     }
-                    return Err(AppError::Transcription(message));
+                    // A limit or a refused sign-in: asking again now gets the same answer.
+                    return Err(if error.is_refusal() { AppError::Refused(message) } else { AppError::Transcription(message) });
                 }
                 let message = if cloud { cloud_message(&error) } else { error.message };
                 tracing::warn!("Speech server failed ({message}); transcribing on this computer instead");
                 *self.note.lock() = Some(message);
-                self.local.transcribe(samples, request)
+                *self.last.lock() = Some("this computer, the server didn't answer");
+                self.local.transcribe_detailed(samples, &self.on_device(request))
             }
         }
     }
@@ -192,14 +245,20 @@ impl Routed {
 
 impl Transcriber for Routed {
     fn transcribe(&self, samples: &[f32], request: &SttRequest) -> AppResult<String> {
-        checked(self.transcribe_unchecked(samples, request), request)
+        self.transcribe_detailed(samples, request).map(|heard| heard.text)
+    }
+
+    fn transcribe_detailed(&self, samples: &[f32], request: &SttRequest) -> AppResult<Transcript> {
+        let heard = self.transcribe_unchecked(samples, request)?;
+        checked(Ok(heard.text.clone()), request)?;
+        Ok(heard)
     }
 
     fn transcribe_cancellable(&self, samples: &[f32], request: &SttRequest, cancel: &CancelFn) -> AppResult<String> {
         // A preview with a server writing the final text runs on this device's model:
         // the audio never leaves it, and nothing here reaches the pasted text.
         if !self.uses_remote() || (request.preview && self.local_model_installed(request)) {
-            return checked(self.local.transcribe_cancellable(samples, request, cancel), request);
+            return checked(self.local.transcribe_cancellable(samples, &self.on_device(request), cancel), request);
         }
         self.remote_engine()?.transcribe_cancellable(samples, request, cancel)
     }
@@ -220,7 +279,15 @@ impl Transcriber for Routed {
                 return engine.resolve_language(samples, request);
             }
         }
-        self.local.resolve_language(samples, request)
+        self.local.resolve_language(samples, &self.on_device(request))
+    }
+
+    fn runs_on(&self, _configured: SpeechEngine) -> SpeechEngine {
+        self.route()
+    }
+
+    fn last_engine(&self) -> Option<&'static str> {
+        *self.last.lock()
     }
 
     fn judges_speech(&self) -> bool {
@@ -230,8 +297,11 @@ impl Transcriber for Routed {
     fn warm_up(&self, model: &str) {
         // The local model is what a fallback would need, so keep it ready either way
         // unless the server is the only engine in use and nothing is downloaded.
-        if !self.uses_remote() || models::path_for(model).is_some_and(|p| p.is_file()) {
-            self.local.warm_up(model);
+        let settings = self.settings.get();
+        let wanted = SttRequest { language: settings.language, languages: settings.languages, model: model.to_string(), ..SttRequest::default() };
+        let here = self.stand_in(&wanted);
+        if !self.uses_remote() || here.is_some() {
+            self.local.warm_up(here.unwrap_or(model));
         }
     }
 
@@ -274,6 +344,7 @@ mod tests {
         current.speech.remote_timeout_ms = 3_000;
         settings.save(current).unwrap();
         Routed::new(Arc::new(Local), settings, Arc::new(SecretCache::new(Arc::new(Tokens("tok")))))
+            .with_installed(|_| false)
     }
 
     fn answer(status: &'static str, body: &'static str) -> String {
@@ -307,7 +378,7 @@ mod tests {
         current.speech.fallback_local = true;
         current.speech.remote_timeout_ms = 3_000;
         settings.save(current).unwrap();
-        Routed::new(local, settings, Arc::new(SecretCache::new(Arc::new(Tokens("tok")))))
+        Routed::new(local, settings, Arc::new(SecretCache::new(Arc::new(Tokens("tok"))))).with_installed(|_| false)
     }
 
     #[test]
@@ -530,5 +601,60 @@ mod tests {
         let routed = Routed::new(Arc::new(Local), settings, Arc::new(SecretCache::new(Arc::new(Tokens("tok"))))).with_cloud_url(url);
         assert!(routed.transcribe(&[0.0; 160], &missing_model()).unwrap_err().to_string().contains("Sign in"));
         assert!(heard.lock().is_empty());
+    }
+
+    /// A local engine that says which model it was asked for.
+    struct Asked;
+    impl Transcriber for Asked {
+        fn transcribe(&self, _: &[f32], request: &SttRequest) -> AppResult<String> {
+            Ok(request.model.clone())
+        }
+    }
+
+    fn automatic(languages: &[&str], url: String, installed: &'static [&'static str]) -> Routed {
+        let settings = Arc::new(SettingsStore::load(Arc::new(Store::open_in_memory().unwrap())));
+        let mut current = settings.get();
+        current.speech.engine = SpeechEngine::Auto;
+        current.model = "large-v3-turbo".into();
+        current.languages = languages.iter().map(|l| l.to_string()).collect();
+        settings.save(current).unwrap();
+        Routed::new(Arc::new(Asked), settings, Arc::new(SecretCache::new(Arc::new(Both))))
+            .with_cloud_url(url)
+            .with_installed(move |id| installed.contains(&id))
+    }
+
+    fn chosen() -> SttRequest {
+        SttRequest { model: "large-v3-turbo".into(), language: "en".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn automatic_stays_on_this_computer_and_uses_the_model_that_is_there() {
+        let (url, heard) = recording_server("200 OK", r#"{"text":"from the cloud"}"#);
+        let routed = automatic(&["en", "ar"], url, &["base"]);
+        assert_eq!(routed.runs_on(SpeechEngine::Auto), SpeechEngine::Local);
+        assert_eq!(routed.transcribe(&[0.0; 160], &chosen()).unwrap(), "base", "the chosen model isn't downloaded");
+        assert_eq!(routed.last_engine(), Some("this computer"));
+        assert!(heard.lock().is_empty(), "nothing is sent");
+    }
+
+    #[test]
+    fn automatic_uses_hams_cloud_when_this_computer_cannot_do_it() {
+        for (languages, installed) in [(&["en"][..], &[][..]), (&["en", "kn"][..], &["base"][..]), (&["en", "fr"][..], &["base.en-q5_1"][..])] {
+            let (url, _) = recording_server("200 OK", r#"{"text":"from the cloud"}"#);
+            let routed = automatic(languages, url, installed);
+            assert_eq!(routed.runs_on(SpeechEngine::Auto), SpeechEngine::Cloud, "{languages:?} {installed:?}");
+            assert_eq!(routed.transcribe(&[0.0; 160], &chosen()).unwrap(), "from the cloud");
+            assert_eq!(routed.last_engine(), Some("Hams cloud"));
+        }
+    }
+
+    #[test]
+    fn a_limit_is_a_refusal_and_a_dropped_connection_is_not() {
+        let (url, _) = recording_server("429 Too Many Requests", r#"{"error":{"message":"Enough for today."}}"#);
+        let error = cloud(url).transcribe(&[0.0; 160], &missing_model()).unwrap_err();
+        assert!(matches!(error, AppError::Refused(_)), "{error:?}");
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let error = cloud(format!("http://127.0.0.1:{port}")).transcribe(&[0.0; 160], &missing_model()).unwrap_err();
+        assert!(matches!(error, AppError::Transcription(_)), "{error:?}");
     }
 }

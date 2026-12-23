@@ -511,7 +511,12 @@ export type SpeechEngine =
  *  On Hams' own server, with the account's sign-in as the key (`stt::routed::CLOUD_URL`).
  *  Opt-in: audio is sent to it. Nothing to download or type.
  */
-"cloud";
+"cloud" | 
+/**
+ *  This computer when a downloaded model can write what the user speaks, Hams cloud
+ *  when none can (audio is sent only then). Opt-in like `Cloud`: never the built-in default.
+ */
+"auto";
 
 export type SpeechProbe = {
 	millis: number,

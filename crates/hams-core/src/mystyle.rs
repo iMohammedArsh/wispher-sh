@@ -407,6 +407,21 @@ fn breaks_word(c: char) -> bool {
         || matches!(c, '\u{2000}'..='\u{206F}' | '\u{3000}'..='\u{303F}' | '\u{060C}' | '\u{061B}' | '\u{061F}' | '\u{0964}' | '\u{0965}' | '\u{00A1}' | '\u{00BF}' | '\u{00AB}' | '\u{00BB}')
 }
 
+/// A word in this many different messages is how the person writes, not a slip.
+const OWN_WORD_MESSAGES: usize = 3;
+
+/// The words a person keeps writing. The phone keyboard never "corrects" these.
+pub fn own_words(samples: &[Sample]) -> Vec<String> {
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    // Dictated messages are spelled by the engine, not the person.
+    for sample in samples.iter().filter(|s| s.source == "typed") {
+        for word in words_in(&sample.text).into_iter().collect::<HashSet<_>>() {
+            *seen.entry(word).or_default() += 1;
+        }
+    }
+    seen.into_iter().filter(|(_, n)| *n >= OWN_WORD_MESSAGES).map(|(word, _)| word).collect()
+}
+
 fn words_in(text: &str) -> Vec<String> {
     let masked = mask(text).replace("[email]", " ").replace("[link]", " ").replace("[number]", " ");
     masked
@@ -811,6 +826,15 @@ pub async fn study(store: &Store, settings: &SettingsStore, polisher: &dyn Polis
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_word_typed_in_three_messages_is_the_persons_own() {
+        let sample = |source: &str, text: &str| Sample { created_at: 0, source: source.into(), app: String::new(), text: text.into() };
+        let mut kept = vec![sample("typed", "sry machu late"), sample("typed", "machu machu machu"), sample("spoken", "machu come")];
+        assert!(own_words(&kept).is_empty());
+        kept.push(sample("typed", "ok Machu"));
+        assert_eq!(own_words(&kept), ["machu"]);
+    }
 
     fn sample(text: &str) -> Sample {
         Sample { created_at: 1_000, source: "typed".into(), app: "chat".into(), text: text.into() }

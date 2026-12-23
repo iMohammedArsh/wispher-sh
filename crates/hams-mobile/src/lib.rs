@@ -1056,6 +1056,8 @@ impl HamsEngine {
             SpeechEngine::Local => "phone",
             SpeechEngine::Remote => "server",
             SpeechEngine::Cloud => "cloud",
+            // Only a computer offers Automatic.
+            SpeechEngine::Auto => "phone",
         };
         let label = models::info(&settings.model).map(|m| m.label).unwrap_or("Unknown");
         let phone_model = serde_json::json!({ "id": settings.model, "label": label, "installed": models::is_installed(&settings.model) });
@@ -1258,6 +1260,16 @@ impl HamsEngine {
                 false
             }
         }
+    }
+
+    /// Words the person keeps typing, so the keyboard leaves them alone. Empty when learning is
+    /// off. Stays on the phone.
+    pub fn style_words(&self) -> Vec<String> {
+        if !self.settings.get().learn_style {
+            return Vec::new();
+        }
+        let kept = self.store.style_samples(hams_core::mystyle::MAX_SAMPLES);
+        kept.map(|samples| hams_core::mystyle::own_words(&samples)).unwrap_or_default()
     }
 
     /// JSON `StyleView`: how far the learning is, the guide and the numbers, and what to offer.

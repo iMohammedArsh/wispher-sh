@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
 
-use super::{models, pick_language_with, strip_stock_phrases, sanitize, vocabulary_prompt, CancelFn, Pick, SttRequest, Transcriber};
+use super::{models, pick_language_with, strip_stock_phrases, sanitize, vocabulary_prompt, CancelFn, Pick, SttRequest, Transcriber, Transcript, Word};
 use crate::error::{AppError, AppResult};
 
 struct Loaded {
@@ -149,21 +149,12 @@ fn english_only(model: &str) -> bool {
     models::info(model).is_some_and(|m| !m.multilingual)
 }
 
-/// Does the user want any language other than English? A fixed language decides it;
-/// with "auto" it's the list of languages they speak (an empty list means no preference).
-fn wants_other_than_english(request: &SttRequest) -> bool {
-    if !is_auto(&request.language) {
-        return request.language != "en";
-    }
-    request.languages.iter().any(|l| !is_auto(l) && l != "en")
-}
-
 /// The model to decode with. An English-only model can't write another language: it
 /// turns Malayalam speech into English words without any sign that something is wrong.
 /// So when the user wants another language, the smallest installed multilingual model
 /// takes over, and if there is none the dictation says what to download.
 fn usable_model(request: &SttRequest) -> AppResult<String> {
-    if !english_only(&request.model) || !wants_other_than_english(request) {
+    if !english_only(&request.model) || request.english_is_enough() {
         return Ok(request.model.clone());
     }
     let fallback = models::CATALOG
@@ -327,7 +318,7 @@ fn decode(
     request: &SttRequest,
     language: &str,
     cancel: Option<&CancelFn>,
-) -> AppResult<String> {
+) -> AppResult<Transcript> {
     let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
     params.set_n_threads(threads() as i32);
     params.set_translate(false);
@@ -374,14 +365,21 @@ fn decode(
         }
     })?;
     let mut text = String::new();
+    let mut heard = Vec::new();
+    // Ids from here up are markers (end, timestamps), not words.
+    let first_marker = loaded._context.token_eot();
     for segment in loaded.state.as_iter() {
         if segment.no_speech_probability() > no_speech_limit(request.quiet) {
             continue;
         }
+        let tokens = (0..segment.n_tokens()).filter_map(|at| segment.get_token(at)).filter(|t| t.token_id() < first_marker);
+        heard.extend(words_of(tokens.filter_map(|t| {
+            Some(Token { bytes: t.to_bytes().ok()?.to_vec(), p: t.token_probability() })
+        })));
         if let Ok(words) = segment.to_str_lossy() {
             let kept = strip_stock_phrases(&words);
             if kept.len() != words.len() {
-                tracing::debug!("Dropped a likely hallucination from {words:?}");
+                tracing::debug!("Dropped a likely hallucination ({} chars)", words.chars().count() - kept.chars().count());
             }
             text.push_str(&kept);
             text.push(' ');
@@ -392,7 +390,37 @@ fn decode(
         samples.len() as f32 / 16_000.0,
         started.elapsed()
     );
-    Ok(sanitize(&text))
+    Ok(Transcript::aligned(sanitize(&text), &heard))
+}
+
+/// A piece of a word as Whisper wrote it, with its probability.
+struct Token {
+    bytes: Vec<u8>,
+    p: f32,
+}
+
+/// Whisper's tokens put back into words: a leading space starts a new one. A word is as sure
+/// as its least sure part; its punctuation doesn't count. Bytes are joined before they are
+/// read, because a token can hold half a letter. No times: without timestamp decoding
+/// (which changes what is heard, so it needs measuring first) Whisper has none to give.
+fn words_of(tokens: impl Iterator<Item = Token>) -> Vec<Word> {
+    let mut groups: Vec<Vec<Token>> = Vec::new();
+    for token in tokens {
+        match groups.last_mut() {
+            Some(group) if !token.bytes.starts_with(b" ") => group.push(token),
+            _ => groups.push(vec![token]),
+        }
+    }
+    groups
+        .into_iter()
+        .filter_map(|group| {
+            let bytes: Vec<u8> = group.iter().flat_map(|t| t.bytes.iter().copied()).collect();
+            let text = String::from_utf8_lossy(&bytes).trim().to_string();
+            let spoken = |t: &&Token| t.bytes.iter().any(|b| b.is_ascii_alphanumeric() || !b.is_ascii());
+            let confidence = group.iter().filter(spoken).map(|t| t.p).reduce(f32::min);
+            (!text.is_empty()).then(|| Word { text, confidence, start_ms: None, end_ms: None })
+        })
+        .collect()
 }
 
 /// A Conformer takes long audio, but its memory grows with it.
@@ -459,7 +487,7 @@ impl WhisperEngine {
     /// The language to write in: the fixed one, or what is heard among the languages
     /// the user speaks.
     fn language_for(&self, slot: &mut Vec<Loaded>, samples: &[f32], request: &SttRequest) -> AppResult<String> {
-        if english_only(&request.model) && !wants_other_than_english(request) {
+        if english_only(&request.model) && request.english_is_enough() {
             return Ok("en".into());
         }
         if !is_auto(&request.language) {
@@ -486,7 +514,7 @@ impl WhisperEngine {
         Ok(chosen)
     }
 
-    fn run(&self, samples: &[f32], request: &SttRequest, cancel: Option<&CancelFn>) -> AppResult<String> {
+    fn run(&self, samples: &[f32], request: &SttRequest, cancel: Option<&CancelFn>) -> AppResult<Transcript> {
         let waiting = std::time::Instant::now();
         let mut slot = self.loaded.lock();
         let waited = waiting.elapsed();
@@ -503,7 +531,7 @@ impl WhisperEngine {
         tracing::info!("writing in {language}");
         #[cfg(feature = "conformer")]
         if let Some(text) = self.run_conformer(samples, &language, cancel)? {
-            return Ok(text);
+            return Ok(Transcript::unknown(text));
         }
         // No stock Whisper can write Malayalam: it answers in other scripts, or in Malayalam
         // letters that are only the sounds. With no pack for it, refuse instead of writing
@@ -527,22 +555,27 @@ impl WhisperEngine {
         let Some(limit) = piece_limit(&language) else {
             return decode(loaded, samples, request, &language, cancel);
         };
-        let mut text = Vec::new();
+        let mut all = Transcript::default();
+        let mut at = 0;
         for piece in pieces(samples, limit) {
-            text.push(decode(loaded, piece, request, &language, cancel)?);
+            all.append(decode(loaded, piece, request, &language, cancel)?, (at / 16) as u32);
+            at += piece.len();
         }
-        text.retain(|t| !t.is_empty());
-        Ok(text.join(" "))
+        Ok(all)
     }
 }
 
 impl Transcriber for WhisperEngine {
     fn transcribe(&self, samples: &[f32], request: &SttRequest) -> AppResult<String> {
+        self.run(samples, request, None).map(|heard| heard.text)
+    }
+
+    fn transcribe_detailed(&self, samples: &[f32], request: &SttRequest) -> AppResult<Transcript> {
         self.run(samples, request, None)
     }
 
     fn transcribe_cancellable(&self, samples: &[f32], request: &SttRequest, cancel: &CancelFn) -> AppResult<String> {
-        self.run(samples, request, Some(cancel))
+        self.run(samples, request, Some(cancel)).map(|heard| heard.text)
     }
 
     fn resolve_language(&self, samples: &[f32], request: &SttRequest) -> String {
@@ -616,6 +649,36 @@ mod tests {
     }
 
     #[test]
+    fn tokens_become_words_that_are_as_sure_as_their_least_sure_part() {
+        let token = |text: &str, p: f32| Token { bytes: text.as_bytes().to_vec(), p };
+        let words = words_of([token(" Break", 0.9), token("er", 0.4), token(" two", 0.8), token(".", 0.1)].into_iter());
+        assert_eq!(words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>(), ["Breaker", "two."]);
+        assert_eq!(words[0].confidence, Some(0.4));
+        assert_eq!(words[1].confidence, Some(0.8), "a doubtful full stop doesn't make the word doubtful");
+    }
+
+    /// `HAMS_TEST_MODEL` is a multilingual ggml file, `HAMS_TEST_WAV` 16 kHz-or-higher speech.
+    #[test]
+    #[ignore]
+    fn real_speech_says_how_sure_it_is() {
+        let (samples, rate) = read_wav(&std::env::var("HAMS_TEST_WAV").unwrap());
+        let samples = crate::audio::dsp::prepare(&samples, rate).samples;
+        let engine = WhisperEngine::new();
+        let mut slot = engine.loaded.lock();
+        let loaded = engine.ensure_file(&mut slot, std::env::var("HAMS_TEST_MODEL").unwrap().into()).unwrap();
+        let request = SttRequest { language: "en".into(), ..SttRequest::default() };
+        let heard = decode(loaded, &samples, &request, "en", None).unwrap();
+        println!("{}", heard.text);
+        for word in &heard.words {
+            println!("{:>14} {:?} {:?}..{:?}", word.text, word.confidence, word.start_ms, word.end_ms);
+        }
+        assert!(!heard.words.is_empty());
+        for word in &heard.words {
+            assert!(word.confidence.is_some_and(|p| (0.0..=1.0).contains(&p)), "{}", word.text);
+        }
+    }
+
+    #[test]
     fn english_only_models_are_kept_only_when_english_is_all_that_is_wanted() {
         let request = |model: &str, language: &str, languages: &[&str]| SttRequest {
             model: model.into(),
@@ -623,12 +686,12 @@ mod tests {
             languages: languages.iter().map(|l| l.to_string()).collect(),
             ..SttRequest::default()
         };
-        assert!(!wants_other_than_english(&request("base.en-q5_1", "en", &[])));
-        assert!(!wants_other_than_english(&request("base.en-q5_1", "en", &["en", "ml"]))); // pinned to English from the keyboard
-        assert!(!wants_other_than_english(&request("base.en-q5_1", "auto", &[])));
-        assert!(!wants_other_than_english(&request("base.en-q5_1", "auto", &["en"])));
-        assert!(wants_other_than_english(&request("base.en-q5_1", "ml", &[])));
-        assert!(wants_other_than_english(&request("base.en-q5_1", "auto", &["en", "ml"])));
+        assert!(request("base.en-q5_1", "en", &[]).english_is_enough());
+        assert!(request("base.en-q5_1", "en", &["en", "ml"]).english_is_enough()); // pinned to English from the keyboard
+        assert!(request("base.en-q5_1", "auto", &[]).english_is_enough());
+        assert!(request("base.en-q5_1", "auto", &["en"]).english_is_enough());
+        assert!(!request("base.en-q5_1", "ml", &[]).english_is_enough());
+        assert!(!request("base.en-q5_1", "auto", &["en", "ml"]).english_is_enough());
         // Nothing to change for English, or for a model that already knows every language.
         assert_eq!(usable_model(&request("base.en-q5_1", "en", &[])).unwrap(), "base.en-q5_1");
         assert_eq!(usable_model(&request("small", "auto", &["en", "ml"])).unwrap(), "small");

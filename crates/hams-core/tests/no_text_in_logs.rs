@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 /// What the code calls dictated or typed text.
-const TEXT: &[&str] = &["raw", "text", "cleaned", "written", "transcript", "final_text", "selection", "spoken", "partial", "heard"];
+const TEXT: &[&str] = &["raw", "text", "cleaned", "written", "transcript", "final_text", "selection", "spoken", "partial", "heard", "words", "kept", "reply", "polished"];
 
 const LOGS: &[&str] = &["tracing::trace!", "tracing::debug!", "tracing::info!", "tracing::warn!", "tracing::error!", "log::trace!", "log::debug!", "log::info!", "log::warn!", "log::error!", "eprintln!"];
 
@@ -54,7 +54,7 @@ fn sources(dir: &Path, into: &mut Vec<PathBuf>) {
 
 #[test]
 fn the_check_itself_works() {
-    for bad in [r#"tracing::info!("dropped {raw:?}")"#, r#"tracing::warn!("x {}", text)"#, r#"log::info!(heard = %transcript, "x")"#] {
+    for bad in [r#"tracing::info!("dropped {raw:?}")"#, r#"tracing::warn!("x {}", text)"#, r#"log::info!(heard = %transcript, "x")"#, r#"tracing::debug!("dropped {words:?}")"#] {
         assert!(gives_text(call(bad)), "{bad}");
     }
     for fine in [r#"tracing::info!("dropped {} chars", raw.chars().count())"#, r#"tracing::warn!("The text wasn't saved: {error}")"#] {

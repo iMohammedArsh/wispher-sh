@@ -57,9 +57,17 @@ pub struct RemoteError {
     pub detail: Option<String>,
 }
 
+impl RemoteError {
+    /// The server said no (a limit, a token, a sign-in, an address), so the same request
+    /// would be answered the same way. A dropped connection or a server fault is not this.
+    pub fn is_refusal(&self) -> bool {
+        self.status.is_some_and(|code| (400..500).contains(&code) && code != 408)
+    }
+}
+
 impl From<RemoteError> for AppError {
     fn from(e: RemoteError) -> Self {
-        AppError::Transcription(e.message)
+        if e.is_refusal() { AppError::Refused(e.message) } else { AppError::Transcription(e.message) }
     }
 }
 

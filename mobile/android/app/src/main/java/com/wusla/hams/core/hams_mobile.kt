@@ -987,6 +987,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_style_try(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_style_words(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_styles_json(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_suggestion_resolve(
@@ -1233,6 +1235,8 @@ internal object UniffiLib {
     external fun uniffi_hams_mobile_fn_method_hamsengine_study_style(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_style_try(`ptr`: Long,`style`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hams_mobile_fn_method_hamsengine_style_words(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_styles_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1659,6 +1663,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_style_try() and 0xFFFF) != 65012) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_style_words() and 0xFFFF) != 62680) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_styles_json() and 0xFFFF) != 46010) {
@@ -2988,6 +2995,12 @@ public interface HamsEngineInterface {
      * saving anything. Returns `{"text": …, "polished": bool}`.
      */
     fun `styleTry`(`style`: kotlin.String, `text`: kotlin.String): kotlin.String
+    
+    /**
+     * Words the person keeps typing, so the keyboard leaves them alone. Empty when learning is
+     * off. Stays on the phone.
+     */
+    fun `styleWords`(): List<kotlin.String>
     
     /**
      * JSON array of `{id, label, prompt, polish}` for the built-in styles.
@@ -4440,6 +4453,23 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
         
         FfiConverterString.lower(`style`),
         FfiConverterString.lower(`text`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Words the person keeps typing, so the keyboard leaves them alone. Empty when learning is
+     * off. Stays on the phone.
+     */override fun `styleWords`(): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_style_words(
+        it,
+        _status)
 }
     }
     )

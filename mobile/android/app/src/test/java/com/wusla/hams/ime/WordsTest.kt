@@ -12,6 +12,14 @@ class WordsTest {
 
     private fun fix(typed: String, start: Boolean = false) = words.correct(typed, start)
 
+    @Test
+    fun shorthand_is_kept_and_offers_what_it_stands_for() {
+        assertNull(fix("sry"))
+        assertEquals("sorry", words.meaning("sry"))
+        assertEquals("Sorry", words.meaning("Sry"))
+        assertNull(words.meaning("sorry"))
+    }
+
     private fun expect(cases: Map<String, String>) {
         val got = cases.keys.associateWith { fix(it) ?: it }
         assertEquals(cases, got)

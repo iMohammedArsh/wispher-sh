@@ -49,7 +49,7 @@ Before saying a change is done: `npm run check` and `npm test` for frontend, `ca
 
 ## Architecture rules
 
-**`controller.rs` is the core.** One Tokio actor owns record → transcribe → clean → polish → deliver → persist. Everything else only sends it `Input`s. Don't add recording state anywhere else (that is why overlapping recordings and state drift can't happen).
+**`controller.rs` is the core.** One Tokio actor owns record → transcribe → clean → polish → deliver → persist. Everything else only sends it `Input`s. The work it runs is in `crates/hams-core/src/pipeline/` (`mod.rs` after release, `live.rs` while talking, `polish.rs`). Don't add recording state anywhere else (that is why overlapping recordings and state drift can't happen).
 - Tap/hold timing lives here (`TAP` 220 ms, `DOUBLE_TAP_WINDOW` 350 ms), not in the keyboard layer.
 - Dependencies are traits in `Deps` (`Recorder`, `Transcriber`, `Desktop`, `Polisher`, `Ui`). The controller tests drive the actor with fakes under paused time: extend them when behaviour changes.
 - Pipeline order: `text::clean` → snippet expansion (whole utterance, skips AI) or AI polish (skipped for code apps and under `smart_skip_words`) → `apply_replacements` (after polish, so the AI can't undo dictionary fixes) → `Style::finish` → deliver → write history **after** delivery.

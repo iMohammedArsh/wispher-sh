@@ -20,6 +20,8 @@ class AutoCorrect(
     private val mine: () -> Set<String> = { emptySet() },
     /** Off when the person turned spelling fixes off; words are still offered. */
     private val fixing: () -> Boolean = { true },
+    /** A word the person insisted on, for the app to remember. Never called for private boxes. */
+    private val learned: (String) -> Unit = {},
 ) {
     /** The word being typed, as far as the keys have written it. */
     var word = ""
@@ -140,6 +142,7 @@ class AutoCorrect(
     }
 
     private fun keep(typed: String) {
+        learned(typed.lowercase())
         kept.add(typed.lowercase())
         if (kept.size > MOST_KEPT) kept.remove(kept.first())
     }

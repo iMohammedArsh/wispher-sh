@@ -133,6 +133,21 @@ pub fn is_installed(id: &str) -> bool {
     path_for(id).is_some_and(|p| p.is_file())
 }
 
+/// The downloaded model that can do the work of `chosen`: itself, or when it isn't here, the
+/// best of the others. An English-only one stands in only when English is all that is wanted.
+pub fn stand_in(chosen: &str, english_is_enough: bool, installed: impl Fn(&str) -> bool) -> Option<&'static str> {
+    const BEST_FIRST: &[&str] = &[DESKTOP_DEFAULT, "small", "large-v3-turbo", "base", MOBILE_DEFAULT];
+    if let Some(model) = info(chosen).filter(|m| installed(m.id)) {
+        return Some(model.id);
+    }
+    BEST_FIRST
+        .iter()
+        .filter_map(|id| info(id))
+        .chain(CATALOG)
+        .find(|m| (m.multilingual || english_is_enough) && installed(m.id))
+        .map(|m| m.id)
+}
+
 /// Models trained on one language, by (language, file in the models folder). They are
 /// not in the catalog: nothing hosts a download for them yet, so they are built here
 /// with `scripts/make-language-pack.sh`. Whisper itself can't write Malayalam (it
@@ -322,6 +337,16 @@ pub fn delete(id: &str) -> AppResult<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn another_downloaded_model_stands_in_for_a_missing_one() {
+        let have = |list: &'static [&'static str]| move |id: &str| list.contains(&id);
+        assert_eq!(super::stand_in("large-v3-turbo", false, have(&["large-v3-turbo", "small-q5_1"])), Some("large-v3-turbo"));
+        assert_eq!(super::stand_in("large-v3-turbo", false, have(&["base", "small-q5_1"])), Some("small-q5_1"));
+        assert_eq!(super::stand_in("large-v3-turbo", false, have(&["small.en"])), None, "English only can't write the rest");
+        assert_eq!(super::stand_in("large-v3-turbo", true, have(&["small.en"])), Some("small.en"));
+        assert_eq!(super::stand_in("large-v3-turbo", true, have(&[])), None);
+    }
+
     #[test]
     fn the_mac_lists_the_default_second_and_phones_do_not_gain_a_duplicate() {
         let desktop: Vec<_> = statuses(false).iter().map(|m| m.info.id).collect();

@@ -1,6 +1,7 @@
 # Words the book-based list lacks or counts too low, and what people mean by some
 # spellings. "word count" adds or overrides a word; "typed>meant" always corrects;
-# a word on its own is left as typed and never suggested.
+# a word on its own is left as typed and never suggested; "short~meant" is left as typed
+# too, with what it stands for offered above the keys.
 
 ok 300000000
 okay 150000000
@@ -9,9 +10,6 @@ hello 200000000
 hey 100000000
 bye 60000000
 thanks 200000000
-pls 30000000
-plz 20000000
-thx 20000000
 yeah 100000000
 yep 20000000
 nope 20000000
@@ -20,6 +18,7 @@ haha 30000000
 lol 30000000
 omg 10000000
 bro 40000000
+sis 40000000
 dude 10000000
 yaar 8000000
 da 8000000
@@ -90,15 +89,62 @@ noone>no one
 letsgo>let's go
 
 # Chat shorthand.
-gud
+sry~sorry
+srry~sorry
+pls~please
+plz~please
+thx~thanks
+tnx~thanks
+ty~thank you
+tmrw~tomorrow
+tmr~tomorrow
+tdy~today
+yday~yesterday
+msg~message
+msgs~messages
+bcz~because
+bcoz~because
+coz~because
+cuz~because
+frnd~friend
+frnds~friends
+ppl~people
+abt~about
+nd~and
+wt~what
+wat~what
+wen~when
+wer~where
+dnt~don't
+knw~know
+hw~how
+r~are
+u~you
+ur~your
+k
+kk
+gm~good morning
+gn~good night
+gud~good
+nyt~night
+mrng~morning
+bday~birthday
+tc~take care
+np~no problem
+wbu~what about you
+hbu~how about you
+sup
+hmu
+ikr
+smh
+tbh
+imo
+luv~love
 nite
 idk
 btw
 brb
-tmrw
 asap
-gn
-gm
 hii
 heyy
 plzz

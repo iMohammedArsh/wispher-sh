@@ -5,6 +5,7 @@ pub mod models;
 pub mod remote;
 mod routed;
 pub mod script;
+mod transcript;
 #[cfg(feature = "local-stt")]
 mod whisper;
 
@@ -12,11 +13,13 @@ mod whisper;
 pub use whisper::WhisperEngine;
 
 pub use routed::{cloud_url, is_test_address, Routed};
+pub use transcript::{Buffered, SpeechSession, Transcript, Word};
 
 use std::sync::Arc;
 
 use crate::error::AppResult;
 use crate::rules;
+use crate::settings::SpeechEngine;
 
 /// Asked repeatedly during a transcription; returning true stops it.
 pub type CancelFn = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -45,9 +48,29 @@ pub struct SttRequest {
     pub preview: bool,
 }
 
+fn is_auto(language: &str) -> bool {
+    language.is_empty() || language == "auto"
+}
+
+impl SttRequest {
+    /// Nothing but English is wanted, so an English-only model will do. A fixed language
+    /// decides it; with "auto" it's the list of languages they speak (empty means no preference).
+    pub(crate) fn english_is_enough(&self) -> bool {
+        if !is_auto(&self.language) {
+            return self.language == "en";
+        }
+        self.languages.iter().all(|l| is_auto(l) || l == "en")
+    }
+}
+
 /// Speech-to-text. Synchronous: callers run it on a blocking thread.
 pub trait Transcriber: Send + Sync {
     fn transcribe(&self, samples: &[f32], request: &SttRequest) -> AppResult<String>;
+    /// Like [`transcribe`](Self::transcribe), with what the engine knows about each word.
+    /// An engine that knows nothing says so: no confidence, no times.
+    fn transcribe_detailed(&self, samples: &[f32], request: &SttRequest) -> AppResult<Transcript> {
+        self.transcribe(samples, request).map(Transcript::unknown)
+    }
     /// Like [`transcribe`](Self::transcribe), but stops early (with an error) once
     /// `cancel` returns true, so a pass nobody needs any more can't hold the engine.
     /// Engines that can't be interrupted just run to the end.
@@ -71,6 +94,15 @@ pub trait Transcriber: Send + Sync {
     /// router can when the model is on this device.
     fn can_preview(&self, _request: &SttRequest) -> bool {
         true
+    }
+    /// Where dictation is written with the engine the settings name: `Auto` settles into
+    /// this computer or Hams cloud. Cheap (it only looks for files).
+    fn runs_on(&self, configured: SpeechEngine) -> SpeechEngine {
+        configured
+    }
+    /// Which engine wrote the last text, for the timing line. Fixed words only.
+    fn last_engine(&self) -> Option<&'static str> {
+        None
     }
     /// Load the model ahead of time so the first dictation is fast.
     fn warm_up(&self, _model: &str) {}

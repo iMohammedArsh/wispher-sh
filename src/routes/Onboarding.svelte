@@ -5,7 +5,7 @@
   import { shortcutLabel } from "../lib/format";
   import { LANGUAGES, languageName, spokenSettings } from "../lib/languages";
   import HeardWritten from "../components/HeardWritten.svelte";
-  import { speechReady } from "../lib/speech";
+  import { markAutoEngineSeen, speechReady } from "../lib/speech";
 
   let step = $state(0);
   let models = $state<ModelStatus[]>([]);
@@ -24,8 +24,9 @@
       : ["Welcome", "Permissions", "Speech", "Try it"],
   );
   const cloud = $derived(s?.speech.engine === "cloud");
+  const automatic = $derived(s?.speech.engine === "auto");
   const ready = $derived(speechReady(s, models));
-  function chooseEngine(engine: "local" | "cloud") {
+  function chooseEngine(engine: "local" | "cloud" | "auto") {
     if (!s) return;
     // Picking Hams cloud makes the download pointless: stop it quietly.
     if (engine === "cloud" && downloading) {
@@ -86,11 +87,20 @@
   let autoStarted = false;
   $effect(() => {
     if (autoStarted || !s || models.length === 0) return;
-    if (s.speech.engine !== "local") return;
+    if (s.speech.engine !== "local" && s.speech.engine !== "auto") return;
     const model = models.find((m) => m.id === s.model);
     if (!model || model.installed) return;
     autoStarted = true;
     void untrack(download);
+  });
+
+  // Automatic is picked for a new person on the Speech step, where it says what it sends.
+  // Only there, so it is never on before they have seen it.
+  let preselected = false;
+  $effect(() => {
+    if (preselected || current !== "Speech" || !s || s.onboarding_done) return;
+    preselected = true;
+    if (untrack(() => s.speech.engine) === "local") untrack(() => chooseEngine("auto"));
   });
 
   /** Languages ticked on the Languages step, main language first. */
@@ -109,6 +119,7 @@
   const mac = $derived(app.platform === "macos");
 
   async function finish() {
+    markAutoEngineSeen();
     await app.save({ onboarding_done: true });
     app.route = "home";
   }
@@ -195,8 +206,15 @@
       <h1>Choose how to start</h1>
       <p class="muted">You can change this later in Settings → Speech.</p>
       <div class="stack" role="radiogroup" aria-label="Where speech becomes text">
-        <label class="perm pick" class:picked={!cloud}>
-          <input type="radio" name="engine" checked={!cloud} onchange={() => chooseEngine("local")} />
+        <label class="perm pick" class:picked={automatic}>
+          <input type="radio" name="engine" checked={automatic} onchange={() => chooseEngine("auto")} />
+          <span class="grow">
+            <strong>Automatic</strong> <span class="small muted">· Recommended</span>
+            <span class="small muted block">Written on this computer once the model below is downloaded. Until then, or for a language it can't write, the recording is sent to Hams' server and isn't saved there.</span>
+          </span>
+        </label>
+        <label class="perm pick" class:picked={!cloud && !automatic}>
+          <input type="radio" name="engine" checked={!cloud && !automatic} onchange={() => chooseEngine("local")} />
           <span class="grow">
             <strong>On this computer</strong>
             <span class="small muted block">One download. Works offline, and your voice never leaves this computer.</span>

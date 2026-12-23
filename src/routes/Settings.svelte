@@ -214,6 +214,7 @@
 
   const remote = $derived(s?.speech.engine === "remote");
   const cloud = $derived(s?.speech.engine === "cloud");
+  const automatic = $derived(s?.speech.engine === "auto");
 
   async function saveSpeechAddress() {
     if (!s) return;
@@ -373,8 +374,12 @@
         <section aria-labelledby="engine-title">
           <div class="section-head"><h2 id="engine-title">Engine</h2><span class="aside">Where speech becomes text</span></div>
           <div class="choices" role="radiogroup" aria-label="Speech engine">
-            <label class="choice" class:selected={!remote && !cloud}>
-              <input type="radio" name="engine" checked={!remote && !cloud} onchange={() => app.save({ speech: { ...s.speech, engine: "local" } })} />
+            <label class="choice" class:selected={automatic}>
+              <input type="radio" name="engine" checked={automatic} onchange={() => app.save({ speech: { ...s.speech, engine: "auto" } })} />
+              <strong>Automatic</strong>
+            </label>
+            <label class="choice" class:selected={!remote && !cloud && !automatic}>
+              <input type="radio" name="engine" checked={!remote && !cloud && !automatic} onchange={() => app.save({ speech: { ...s.speech, engine: "local" } })} />
               <strong>This computer</strong>
             </label>
             <label class="choice" class:selected={cloud}>
@@ -386,7 +391,13 @@
               <strong>Your server</strong>
             </label>
           </div>
-          {#if cloud}
+          {#if automatic}
+            <div class="panel stack">
+              <p class="small"><strong>This computer writes when it can.</strong> When no downloaded model can write what you speak, the recording is sent to Hams' server over HTTPS, written there and not saved.</p>
+              <p class="small muted">Malayalam, Tamil, Telugu, Kannada and Sinhala need a language pack on this computer. Without one, everything goes to Hams cloud.</p>
+              {#if app.account}<UsageMeter />{/if}
+            </div>
+          {:else if cloud}
             <div class="panel stack">
               <p class="small"><strong>Your recordings are sent to Hams' server</strong>, over HTTPS, written there and not saved. Nothing to download or type. Needs internet, and has a daily limit.</p>
               <p class="small muted">If the model below is downloaded, it takes over when the cloud can't. Live preview is off with Hams cloud.</p>

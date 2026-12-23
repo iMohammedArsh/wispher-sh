@@ -9,70 +9,43 @@ use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-
 use futures_util::FutureExt;
-use parking_lot::Mutex;
 use serde::Serialize;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
-
-use crate::audio::dsp::{self, PieceRules};
+use crate::audio::dsp::PieceRules;
 use crate::audio::{Captured, RawAudio};
 use crate::error::{AppError, AppResult};
 use crate::input::{Binding, HotkeyAction};
-use crate::llm::styles::{self, Style};
-use crate::llm::{self, Polisher, Task};
+use crate::llm::styles::{self};
+use crate::llm::Polisher;
 use crate::notes::{self, NoteOptions};
-use crate::desktop::{AppTarget, Delivered, Desktop};
-use crate::settings::{DeliveryMode, Settings, SettingsStore, SpeechEngine};
-use crate::store::{self, NewHistory, Store};
-use crate::stt::{self, CancelFn, SttRequest, Transcriber};
+use crate::desktop::{AppTarget, Desktop};
+use crate::settings::{DeliveryMode, Settings, SettingsStore};
+use crate::store::{self, Store};
+use crate::stt::Transcriber;
 use crate::text;
+
+use crate::pipeline::*;
+pub use crate::pipeline::{restyle, Restyled};
 
 /// A dictation that is still recording after this long is finished by itself. The recorder
 /// stops keeping audio at ten minutes (`audio::push`), so a longer one would only leave the
 /// mic open for nothing, and on a phone a recording can now outlive the keyboard.
 const MAX_DICTATION: Duration = Duration::from_secs(10 * 60);
+
 /// A press shorter than this is a tap, not a hold.
 const TAP: Duration = Duration::from_millis(220);
+
 /// How long to wait for the second tap of a double-tap.
 const DOUBLE_TAP_WINDOW: Duration = Duration::from_millis(350);
-/// Live preview: how often the recent audio is re-transcribed, and how much of it.
-/// The first pass comes sooner, so the first words show within a second of speaking.
-const PREVIEW_FIRST: Duration = Duration::from_millis(400);
-const PREVIEW_EVERY: Duration = Duration::from_millis(500);
+
 pub const PREVIEW_WINDOW_SECONDS: u32 = 20;
-/// Long recordings (voice notes and dictations): transcribe about this much audio
-/// at a time while the user is still talking, so only the last piece is left to
-/// do when they stop.
-const CHUNK_SECONDS: u32 = 30;
-/// A note's first piece is short, so the first words show up quickly.
-const FIRST_NOTE_CHUNK_SECONDS: u32 = 10;
-const CHUNK_POLL: Duration = Duration::from_millis(1_000);
-/// How often a dictation written in pieces looks for a pause.
-const PIECE_POLL: Duration = Duration::from_millis(250);
-/// A last piece shorter than this that came out empty may be real words that look
-/// like a Whisper invention on their own ("Thank you."), see [`rejoin_last`].
-const SHORT_TAIL_MS: u64 = 3_000;
-/// ... if it was spoken about as loudly as the piece before it (within this many dB).
-const SAME_VOICE_DB: f32 = 12.0;
-/// Preview passes need this much audio before they pick a language, so a
-/// one-word start can't lock the preview into the wrong one.
-const PREVIEW_LANGUAGE_MIN_SAMPLES: usize = 3 * 16_000;
-/// Shorter notes aren't worth an AI summary.
-const NOTE_SUMMARY_MIN_WORDS: i64 = 30;
+
 /// A dictation whose speech-to-text failed is kept (memory only) this long for "Try again",
 /// and only if it is no longer than this: a minute of audio is a few MB, an hour is not.
 const RETRY_KEEP: Duration = Duration::from_secs(10 * 60);
-const RETAIN_MAX_SECONDS: f32 = 60.0;
-/// Learning from fields: wait for the paste to land, then re-read the field
-/// every few seconds until the text has settled after an edit (or give up).
-const FIELD_SETTLE: Duration = Duration::from_millis(700);
-const FIELD_CHECK_EVERY: Duration = Duration::from_secs(5);
-const FIELD_CHECKS: u32 = 12;
-
-// ---- seams -------------------------------------------------------------------
 
 pub trait Recorder: Send + Sync {
     fn start(&self, device: Option<&str>) -> AppResult<()>;
@@ -126,9 +99,10 @@ pub trait Access: Send + Sync {
 }
 
 pub const SIGN_IN_FIRST: &str = "Sign in to Hams to dictate";
+
 const PASSWORD_FIELD: &str = "Hams doesn't listen in password boxes.";
+
 const RECOVERED: &str = "Hams hit a problem and recovered. Please try again.";
-const COPIED_FOR_PASSWORD: &str = "That's a password box, so the text was copied, not typed.";
 
 pub type PolisherFactory = Arc<dyn Fn(&Settings) -> Arc<dyn Polisher> + Send + Sync>;
 
@@ -147,12 +121,6 @@ pub struct Deps {
     /// Our own process id: dictating into Hams itself only copies.
     pub own_pid: i64,
 }
-
-// ---- status sent to the UI -----------------------------------------------------
-
-/// A recording at least this long (ms) was a deliberate attempt to dictate.
-const HEARD_NOTHING_MS: u64 = 1200;
-const HEARD_NOTHING: &str = "Couldn't hear you. Speak a bit closer, or use the built-in mic: Bluetooth headsets often cut soft voices.";
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
@@ -232,10 +200,10 @@ pub enum Input {
 /// the next retry, or after [`RETRY_KEEP`].
 #[derive(Clone)]
 pub struct Retained {
-    audio: Arc<RawAudio>,
-    target: Option<AppTarget>,
-    locked: bool,
-    started_at: i64,
+    pub(crate) audio: Arc<RawAudio>,
+    pub(crate) target: Option<AppTarget>,
+    pub(crate) locked: bool,
+    pub(crate) started_at: i64,
 }
 
 impl std::fmt::Debug for Retained {
@@ -301,213 +269,11 @@ struct Recording {
 
 /// The note being recorded.
 #[derive(Debug, Clone, Copy)]
-struct NoteRun {
+pub(crate) struct NoteRun {
     /// The row it is saved into as it goes; `None` if that couldn't be created.
-    id: Option<i64>,
-    options: NoteOptions,
-    system_audio: bool,
-}
-
-/// The background chunk transcriber of a long recording.
-struct ChunkTask {
-    stop: tokio::sync::watch::Sender<bool>,
-    chunks: JoinHandle<Chunks>,
-}
-
-/// What the chunk task hands back when the recording stops.
-#[derive(Default)]
-struct Chunks {
-    /// A note's chunks are already cleaned up; a dictation's are the raw
-    /// Whisper text, cleaned once after being joined with the last piece.
-    texts: Vec<String>,
-    /// Detected from the first chunk with speech, then used for the rest of
-    /// the recording so a long one can't switch languages halfway.
-    language: Option<String>,
-    /// How much audio has been taken from the recording.
-    audio_ms: u64,
-    /// A stretch of a note couldn't be transcribed (it is marked in the text).
-    lost: bool,
-    /// The audio behind the last of `texts`, for a dictation written at pauses.
-    previous: Option<Arc<RawAudio>>,
-    /// The pieces were cut at pauses (sentences), not at a fixed length (paragraphs).
-    by_pause: bool,
-    /// Every piece of a dictation, as recorded and in order, so a failed dictation can be sent
-    /// again as a whole. Memory only; empty for a note.
-    heard: Vec<Arc<RawAudio>>,
-    /// The dictation is too long to keep for a retry.
-    too_long: bool,
-    /// A piece of a dictation couldn't be transcribed: what to tell the user. The dictation
-    /// then fails as a whole instead of pasting the pieces that did work.
-    failure: Option<String>,
-    /// "Type while I speak": at least one finished sentence is already in the field. The final
-    /// delivery corrects it in place; any other end of the dictation takes it back.
-    typed: bool,
-}
-
-impl Chunks {
-    /// Remember a piece's audio for a retry, unless the recording has got too long.
-    fn keep(&mut self, raw: &Arc<RawAudio>) {
-        if self.too_long {
-            return;
-        }
-        let seconds = |a: &RawAudio| a.samples.len() as f32 / a.rate.max(1) as f32;
-        let total: f32 = self.heard.iter().map(|a| seconds(a)).sum::<f32>() + seconds(raw);
-        if total > RETAIN_MAX_SECONDS {
-            self.too_long = true;
-            self.heard.clear();
-        } else {
-            self.heard.push(Arc::clone(raw));
-        }
-    }
-}
-
-/// A paragraph of a note written in pieces is at least this long before a new one starts.
-const PARAGRAPH_CHARS: usize = 400;
-
-/// A note's pieces as one text. Chunks of half a minute are paragraphs of their own.
-/// Pieces cut at pauses are sentences: they run on, and a new paragraph starts at a
-/// sentence end once the paragraph is long enough. A stretch that couldn't be
-/// transcribed always stands alone.
-fn note_text(pieces: &[String], by_pause: bool) -> String {
-    if !by_pause {
-        return pieces.join("\n\n");
-    }
-    let mut text = String::new();
-    let mut paragraph = 0;
-    let mut previous: Option<&String> = None;
-    for piece in pieces {
-        if let Some(before) = previous {
-            let alone = notes::is_lost_marker(before) || notes::is_lost_marker(piece);
-            let sentence_ended = before.ends_with(['.', '?', '!']);
-            if alone || (sentence_ended && paragraph >= PARAGRAPH_CHARS) {
-                text.push_str("\n\n");
-                paragraph = 0;
-            } else {
-                text.push(' ');
-                paragraph += 1;
-            }
-        }
-        text.push_str(piece);
-        paragraph += piece.chars().count();
-        previous = Some(piece);
-    }
-    text
-}
-
-/// What the chunk task and the live preview share.
-#[derive(Clone, Default)]
-struct PreviewLink {
-    /// A chunk is being transcribed. The preview steps aside: the chunk is on the
-    /// way to the final text, the preview is only for show.
-    chunk_busy: Arc<AtomicBool>,
-    /// The raw text of the chunks finished so far, shown before the live words.
-    done: Arc<Mutex<String>>,
-    /// A polished copy of the first part of `done`, swapped in while the speaker goes on.
-    refined: Arc<Mutex<Refined>>,
-    /// A polish of the finished pieces is in flight.
-    refining: Arc<AtomicBool>,
-}
-
-/// The finished pieces after a background polish: `polished` stands in for `source`
-/// (the raw text of those pieces) in what is shown. Only ever for show.
-#[derive(Default)]
-struct Refined {
-    source: String,
-    polished: String,
-}
-
-/// What is needed to polish the finished pieces while the speaker goes on.
-#[derive(Clone)]
-struct Refiner {
-    polisher: Arc<dyn Polisher>,
-    style_prompt: String,
-    vocabulary: Vec<String>,
-    /// Fewer words than this are not worth a call (the same rule as the final polish).
-    min_words: i64,
-}
-
-/// A recording asks for at most this many background polishes, so a long monologue
-/// can't run up a bill for text that is only being previewed.
-const MAX_REFINES: u32 = 40;
-
-/// What the overlay shows: the finished pieces (polished, if that has come back) and
-/// then the words still being said. Words that came after the polished part are plain.
-fn shown_text(done: &str, live: &str, refined: &Refined, options: &text::Options) -> String {
-    let join = |a: &str, b: &str| match (a.trim().is_empty(), b.trim().is_empty()) {
-        (true, _) => b.trim().to_string(),
-        (_, true) => a.trim().to_string(),
-        _ => format!("{} {}", a.trim(), b.trim()),
-    };
-    match done.strip_prefix(refined.source.as_str()).filter(|_| !refined.source.is_empty()) {
-        Some(after) => join(&refined.polished, &text::clean(&join(after, live), options)),
-        None => text::clean(&join(done, live), options),
-    }
-}
-
-/// Polish the finished pieces in the background and show the result in place of
-/// their raw text. One at a time; when it finishes, anything newer is polished next.
-/// What the user finally gets is still made by the final pass.
-fn kick_refine(refiner: &Refiner, link: &PreviewLink, ui: &Arc<dyn Ui>, options: &text::Options, stopped: &tokio::sync::watch::Receiver<bool>, count: &Arc<std::sync::atomic::AtomicU32>, emit: bool) {
-    if link.refining.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    let (refiner, link, ui, options, stopped, count) =
-        (refiner.clone(), link.clone(), Arc::clone(ui), options.clone(), stopped.clone(), Arc::clone(count));
-    tokio::spawn(async move {
-        loop {
-            let source = link.done.lock().clone();
-            let words = store::word_count(&source);
-            let wanted = !*stopped.borrow()
-                && words >= refiner.min_words
-                && link.refined.lock().source != source
-                && count.fetch_add(1, Ordering::AcqRel) < MAX_REFINES;
-            if wanted {
-                let cleaned = text::clean(&source, &options);
-                let request = llm::Request {
-                    task: Task::Polish { transcript: cleaned.clone() },
-                    style_prompt: refiner.style_prompt.clone(),
-                    vocabulary: refiner.vocabulary.clone(),
-                };
-                match refiner.polisher.run(request).await {
-                    Ok(polished) if llm::prompts::vet_polish(&cleaned, &polished).is_ok() && !*stopped.borrow() => {
-                        let refined = Refined { source: source.clone(), polished: polished.trim().to_string() };
-                        let now = link.done.lock().clone();
-                        // Only while what was polished is still the start of what was said.
-                        if now.starts_with(&source) {
-                            let view = shown_text(&now, "", &refined, &options);
-                            *link.refined.lock() = refined;
-                            // With the live preview on, its next pass shows this along with the live words.
-                            if emit {
-                                ui.partial(&view);
-                            }
-                        }
-                    }
-                    Ok(_) => tracing::debug!("A background polish was not used"),
-                    Err(error) => tracing::debug!("A background polish failed: {error}"),
-                }
-            }
-            link.refining.store(false, Ordering::Release);
-            // A piece may have come in just as this one ended.
-            let newer = link.refined.lock().source != *link.done.lock();
-            if !wanted || !newer || link.refining.swap(true, Ordering::AcqRel) {
-                break;
-            }
-        }
-    });
-}
-
-/// Marks a chunk as being transcribed until dropped.
-struct BusyGuard(Arc<AtomicBool>);
-impl BusyGuard {
-    fn new(flag: &Arc<AtomicBool>) -> Self {
-        flag.store(true, Ordering::Release);
-        Self(Arc::clone(flag))
-    }
-}
-impl Drop for BusyGuard {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
-    }
+    pub(crate) id: Option<i64>,
+    pub(crate) options: NoteOptions,
+    pub(crate) system_audio: bool,
 }
 
 impl Recording {
@@ -970,853 +736,25 @@ fn call_audio_missing(note: Option<NoteRun>) -> bool {
     note.is_some_and(|n| n.options.system_audio && !n.system_audio)
 }
 
-/// Re-transcribe the last few seconds and show it in the overlay. It's a preview
-/// only: the pasted text always comes from the final pass, so nothing here can
-/// affect the result. It never gets in the way of the final text:
-/// - a pass is cancelled as soon as the recording ends or a chunk needs the engine;
-/// - the next pass waits at least as long as the last one took, so a slow phone
-///   isn't kept busy (and hot) for the whole recording;
-/// - the language is picked once, not on every pass.
-fn spawn_preview(deps: &Deps, settings: &Settings, link: &PreviewLink, stop: &Arc<AtomicBool>) -> JoinHandle<()> {
-    let (recorder, stt, ui) = (Arc::clone(&deps.recorder), Arc::clone(&deps.stt), Arc::clone(&deps.ui));
-    let mut request = stt_request(settings, &deps.store.dictionary().unwrap_or_default());
-    request.preview = true;
-    let options = text::Options { voice_commands: settings.voice_commands, remove_fillers: settings.remove_fillers };
-    let (link, stop) = (link.clone(), Arc::clone(stop));
-    let cancel: CancelFn = {
-        let (stop, busy) = (Arc::clone(&stop), Arc::clone(&link.chunk_busy));
-        Arc::new(move || stop.load(Ordering::Acquire) || busy.load(Ordering::Acquire))
-    };
-    tokio::spawn(async move {
-        let mut shown = String::new();
-        let mut language_locked = false;
-        let mut last_pass = Duration::ZERO;
-        let began_recording = Instant::now();
-        let mut first_words = true;
-        loop {
-            // Until words have shown, look again quickly: the first ones matter most.
-            let every = if first_words { PREVIEW_FIRST } else { PREVIEW_EVERY };
-            tokio::time::sleep(every.max(last_pass)).await;
-            if link.chunk_busy.load(Ordering::Acquire) {
-                last_pass = Duration::ZERO;
-                continue;
-            }
-            let began = Instant::now();
-            let (recorder, stt, cancel, mut pass) = (Arc::clone(&recorder), Arc::clone(&stt), Arc::clone(&cancel), request.clone());
-            let lock = !language_locked;
-            let heard = tokio::task::spawn_blocking(move || {
-                let captured = recorder.snapshot().filter(|c| c.has_speech)?;
-                pass.quiet = captured.quiet;
-                // Detection is the one place a preview must not be marked as one: a
-                // preview pass would only guess, and the guess would get pinned.
-                let language = (lock && captured.samples.len() >= PREVIEW_LANGUAGE_MIN_SAMPLES).then(|| {
-                    let detect = SttRequest { preview: false, ..pass.clone() };
-                    stt.resolve_language(&captured.samples, &detect)
-                });
-                if let Some(language) = &language {
-                    pass.language = language.clone();
-                }
-                let heard = stt.transcribe_cancellable(&captured.samples, &pass, &cancel).ok();
-                Some((language, heard))
-            })
-            .await
-            .ok()
-            .flatten();
-            last_pass = began.elapsed();
-            let Some((language, heard)) = heard else { continue };
-            if let Some(language) = language.filter(|l| l != "auto") {
-                request.language = language;
-                language_locked = true;
-            }
-            if let Some(heard) = heard {
-                let earlier = link.done.lock().clone();
-                let text = shown_text(&earlier, &heard, &link.refined.lock(), &options);
-                if text != shown {
-                    if first_words && !text.is_empty() {
-                        first_words = false;
-                        // Timing only, never the words.
-                        tracing::info!("Live words: first after {} ms of recording", began_recording.elapsed().as_millis());
-                    }
-                    ui.partial(&text);
-                    shown = text;
-                }
-            }
-        }
-    })
-}
-
-/// A live preview can run: the engine can do a pass on this device right now (a server
-/// can't, and a router can only if the device's own model is downloaded).
-fn preview_possible(deps: &Deps, settings: &Settings) -> bool {
-    deps.stt.can_preview(&stt_request(settings, &[]))
-}
-
-/// While recording, take about 30 s of audio at a time (cut at a pause),
-/// transcribe it, and keep the text. The first chunk with speech fixes the
-/// language. Returns the chunks when told to stop, after finishing the one in
-/// flight.
-///
-/// A voice note cleans each chunk, saves the transcript so far into its row
-/// (`draft`: id and start time) and reports it. A dictation keeps the raw
-/// Whisper text, so that "scratch that" and the like still work across a chunk
-/// boundary once the whole text is cleaned in one go.
-#[allow(clippy::too_many_arguments)]
-fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink, draft: Option<(i64, i64)>, refiner: Option<Refiner>, session: u64, target: Option<AppTarget>) -> ChunkTask {
-    let (recorder, stt, ui) = (Arc::clone(&deps.recorder), Arc::clone(&deps.stt), Arc::clone(&deps.ui));
-    let desktop = Arc::clone(&deps.desktop);
-    // "Type while I speak": a dictation into a field that may be typed into, cut at pauses.
-    // The phone's own engine only gets pieces when they were asked for outright (each is another pass).
-    let type_wanted = settings.type_while_speaking && kind == Kind::Dictate && !target.as_ref().is_some_and(|t| t.private);
-    let dictionary = deps.store.dictionary().unwrap_or_default();
-    let store = Arc::clone(&deps.store);
-    let mut request = stt_request(settings, &deps.store.dictionary().unwrap_or_default());
-    let options = text::Options { voice_commands: settings.voice_commands, remove_fillers: settings.remove_fillers };
-    let (pause_pieces, speech) = (settings.pause_pieces, settings.speech.engine);
-    // The live preview shows the finished pieces before its own words, if it can run:
-    // it can't with a hosted engine, and then the pieces are all there is to show.
-    let preview_shows = settings.live_preview && preview_possible(deps, settings);
-    let stt_probe = Arc::clone(&stt);
-    let (stop, mut stopped) = tokio::sync::watch::channel(false);
-    let chunks = tokio::spawn(async move {
-        // A dictation or a note can be cut wherever the speaker pauses (a note's pieces
-        // are a little longer, see `PieceRules::note`). Automatic means a Hams server
-        // (asked once, then remembered), or Hams cloud when this device can't show live words. The question is asked here, not when
-        // recording starts, so it can't delay that.
-        let at_pauses = matches!(kind, Kind::Dictate | Kind::Note)
-            && match pause_pieces {
-                Some(on) => on,
-                None if type_wanted && !matches!(speech, SpeechEngine::Local) => true,
-                None => match speech {
-                    SpeechEngine::Remote => tokio::task::spawn_blocking(move || stt_probe.judges_speech()).await.unwrap_or(false),
-                    // Hams cloud with no model on this device to show live words: the finished
-                    // sentences are all there is to show while talking, so cut at pauses.
-                    SpeechEngine::Cloud => !preview_shows,
-                    SpeechEngine::Local => false,
-                },
-            };
-        let language_is_fixed = request.language != "auto";
-        let rules = if kind == Kind::Note { PieceRules::note(language_is_fixed) } else { PieceRules::quick(language_is_fixed) };
-        let poll = if at_pauses { PIECE_POLL } else { CHUNK_POLL };
-        let show = at_pauses && !preview_shows;
-        let mut streaming = type_wanted && at_pauses;
-        let mut out = Chunks { by_pause: at_pauses, ..Chunks::default() };
-        // Only a dictation written in pieces has finished sentences to polish early.
-        let refiner = refiner.filter(|_| at_pauses);
-        let refines = Arc::new(std::sync::atomic::AtomicU32::new(0));
-        loop {
-            tokio::select! {
-                _ = tokio::time::sleep(poll) => {}
-                _ = stopped.changed() => break,
-            }
-            let (recorder, stt, chunk_request, busy) = (Arc::clone(&recorder), Arc::clone(&stt), request.clone(), Arc::clone(&link.chunk_busy));
-            let lock = out.language.is_none();
-            let seconds = if kind == Kind::Note && out.audio_ms == 0 { FIRST_NOTE_CHUNK_SECONDS } else { CHUNK_SECONDS };
-            let first = out.texts.is_empty();
-            let heard = tokio::task::spawn_blocking(move || {
-                let captured = if at_pauses {
-                    recorder.drain_at_pause(&rules, first)?
-                } else {
-                    recorder.drain(seconds)?
-                };
-                let length = captured.duration_ms;
-                if !captured.has_speech {
-                    return Some((None, Ok(String::new()), length, None));
-                }
-                // Kept for a retry (a dictation) and for the rejoin rule (pieces at pauses).
-                let audio = captured.raw.clone();
-                // The live preview steps aside until this chunk is done.
-                let _busy = BusyGuard::new(&busy);
-                let mut chunk_request = SttRequest { quiet: captured.quiet, raw: captured.raw.clone(), ..chunk_request };
-                let language = lock.then(|| stt.resolve_language(&captured.samples, &chunk_request));
-                if let Some(language) = &language {
-                    chunk_request.language = language.clone();
-                }
-                Some((language, transcribe_twice(stt.as_ref(), &captured.samples, &chunk_request), length, audio))
-            })
-            .await
-            .ok()
-            .flatten();
-            let Some((language, heard, length, audio)) = heard else { continue };
-            let at = out.audio_ms;
-            // Even a chunk with no length counts as the first one being taken.
-            out.audio_ms += length.max(1);
-            if let Some(language) = language.filter(|l| l != "auto") {
-                tracing::info!("Chunk language: {language}");
-                request.language = language.clone();
-                out.language = Some(language);
-            }
-            if kind == Kind::Dictate {
-                if let Some(raw) = &audio {
-                    out.keep(raw);
-                }
-            }
-            let audio = audio.filter(|_| at_pauses);
-            let text = match heard {
-                Ok(heard) if kind == Kind::Note => text::clean(&heard, &options),
-                Ok(heard) => heard.trim().to_string(),
-                Err(error) => {
-                    tracing::warn!("A chunk of the recording couldn't be transcribed: {error}");
-                    if kind != Kind::Note {
-                        // Not dropped: a dictation with a missing sentence would be pasted as if
-                        // it were all there. It fails as a whole, and can be tried again.
-                        out.failure.get_or_insert_with(|| error.user_message());
-                        continue;
-                    }
-                    out.lost = true;
-                    notes::lost_marker(at, length)
-                }
-            };
-            if text.is_empty() {
-                continue;
-            }
-            let for_field = streaming.then(|| text.clone());
-            out.texts.push(text);
-            out.previous = audio;
-            // Not once the recording has ended: the final delivery has this piece already.
-            if let Some(heard) = for_field.filter(|_| !*stopped.borrow()) {
-                let piece = text::strip_controls(&text::apply_replacements(&text::clean(&heard, &options), &dictionary));
-                if !piece.trim().is_empty() {
-                    let (desktop, target) = (Arc::clone(&desktop), target.clone());
-                    if blocking(move || Ok(desktop.stream_piece(session, target.as_ref(), piece.trim()))).await.unwrap_or(false) {
-                        out.typed = true;
-                    } else {
-                        // Not here (a password box, the user moved, no connection): wait for the end.
-                        streaming = false;
-                    }
-                }
-            }
-            if kind == Kind::Note {
-                let so_far = note_text(&out.texts, at_pauses);
-                if let Some((id, started_at)) = draft {
-                    if let Err(error) = store.update_note_draft(id, &so_far, store::now_ms() - started_at) {
-                        tracing::error!("Could not save the note so far: {error}");
-                    }
-                }
-                ui.note_progress(&so_far);
-            } else {
-                let so_far = out.texts.join(" ");
-                *link.done.lock() = so_far.clone();
-                // Nothing new is shown once the recording has ended.
-                if show && !*stopped.borrow() {
-                    ui.partial(&shown_text(&so_far, "", &link.refined.lock(), &options));
-                }
-                if let Some(refiner) = &refiner {
-                    if !*stopped.borrow() {
-                        kick_refine(refiner, &link, &ui, &options, &stopped, &refines, show);
-                    }
-                }
-            }
-        }
-        out
-    });
-    ChunkTask { stop, chunks }
-}
-
-/// The last words after a pause, transcribed on their own, came out empty. Alone,
-/// "Thank you." is what Whisper invents from a silent room, so it is dropped; said at
-/// the end of a dictation it is real. If the tail was spoken about as loudly as the
-/// piece before it, transcribe the two together and return that instead.
-fn rejoin_last(stt: &dyn Transcriber, before: &RawAudio, tail: &RawAudio, request: SttRequest) -> Option<String> {
-    if before.rate != tail.rate || dsp::peak_voice_db(&tail.samples, tail.rate) < dsp::peak_voice_db(&before.samples, before.rate) - SAME_VOICE_DB {
-        return None;
-    }
-    let raw = RawAudio { samples: [&before.samples[..], &tail.samples[..]].concat(), rate: before.rate };
-    let captured = dsp::prepare(&raw.samples, raw.rate);
-    if !captured.has_speech {
-        return None;
-    }
-    let request = SttRequest { quiet: captured.quiet, raw: Some(Arc::new(raw)), ..request };
-    let both = stt.transcribe(&captured.samples, &request).ok()?;
-    Some(both.trim().to_string()).filter(|text| !text.is_empty())
-}
-
-/// A long recording can't be asked for again, so a failed piece gets one more try.
-fn transcribe_twice(stt: &dyn Transcriber, samples: &[f32], request: &SttRequest) -> AppResult<String> {
-    stt.transcribe(samples, request).or_else(|error| {
-        tracing::warn!("Transcription failed, trying once more: {error}");
-        stt.transcribe(samples, request)
-    })
-}
-
-const NO_CALL_AUDIO: &str = "Call audio couldn't start. Only your mic is being recorded.";
-
-async fn process_note(deps: &Deps, job: Job, note: ChunkTask) {
-    let run = job.note.unwrap_or(NoteRun { id: None, options: NoteOptions::default(), system_audio: false });
-    let status = |phase: Phase| Status {
-        phase,
-        kind: Kind::Note,
-        locked: true,
-        started_at: job.started_at,
-        meeting: run.options.meeting,
-        system_audio: run.system_audio,
-        ..Status::default()
-    };
-    // How long the recording was, before the time spent finishing it.
-    let duration_ms = (store::now_ms() - job.started_at).max(0);
-    deps.ui.status(&status(Phase::Transcribing));
-
-    let _ = note.stop.send(true);
-    let Chunks { texts: mut chunks, language, audio_ms, mut lost, by_pause, .. } = note.chunks.await.unwrap_or_default();
-    let recorder = Arc::clone(&deps.recorder);
-    let rest = match blocking(move || recorder.stop()).await {
-        Ok(rest) => rest,
-        Err(error) => {
-            tracing::warn!("Voice note: {error}");
-            Captured::default()
-        }
-    };
-    let settings = deps.settings.get();
-    let dictionary = deps.store.dictionary().unwrap_or_default();
-    let discard = || {
-        if let Some(id) = run.id {
-            let _ = deps.store.delete_note(id);
-        }
-    };
-    if rest.has_speech {
-        let mut request = stt_request(&settings, &dictionary);
-        request.quiet = rest.quiet;
-        request.raw = rest.raw.clone();
-        if let Some(language) = language {
-            request.language = language;
-        }
-        let (stt, samples, length) = (Arc::clone(&deps.stt), rest.samples, rest.duration_ms);
-        match blocking(move || transcribe_twice(stt.as_ref(), &samples, &request)).await {
-            Ok(heard) => {
-                let options = text::Options { voice_commands: settings.voice_commands, remove_fillers: settings.remove_fillers };
-                let text = text::clean(&heard, &options);
-                if !text.is_empty() {
-                    chunks.push(text);
-                }
-            }
-            Err(error) if chunks.is_empty() => {
-                discard();
-                return deps.ui.status(&Status { message: Some(error.user_message()), ..status(Phase::Error) });
-            }
-            Err(error) => {
-                tracing::warn!("The end of a voice note couldn't be transcribed: {error}");
-                lost = true;
-                chunks.push(notes::lost_marker(audio_ms, length));
-            }
-        }
-    }
-
-    let transcript = text::apply_replacements(&note_text(&chunks, by_pause), &dictionary);
-    if transcript.trim().is_empty() {
-        discard();
-        return deps.ui.status(&Status { message: Some("No speech was heard, so no note was saved.".into()), ..status(Phase::Error) });
-    }
-    deps.ui.note_progress(&transcript);
-    // The transcript is safe on disk before the AI is asked anything.
-    if let Some(id) = run.id {
-        let _ = deps.store.update_note_draft(id, &transcript, duration_ms);
-    }
-
-    let polisher = (deps.polisher)(&settings);
-    let mut summary = notes::Summary::default();
-    let mut notice = lost.then(|| "Part of the recording couldn't be transcribed. It's marked in the note.".to_string());
-    if polisher.writes_summaries() && store::word_count(&transcript) >= NOTE_SUMMARY_MIN_WORDS {
-        deps.ui.status(&status(Phase::Polishing));
-        // Only a note the user didn't file gets a project suggested.
-        let projects: Option<Vec<String>> = run
-            .options
-            .project_id
-            .is_none()
-            .then(|| deps.store.projects().unwrap_or_default().into_iter().map(|p| p.name).collect());
-        let vocabulary = text::vocabulary(&dictionary);
-        match notes::summarize(polisher.as_ref(), &transcript, run.options.meeting, projects.as_deref(), &vocabulary).await {
-            Ok(found) => summary = found,
-            Err(error) => notice = Some(format!("Saved without a summary ({error}).")),
-        }
-    }
-    if summary.title.is_empty() {
-        summary.title = notes::fallback_title(&transcript);
-    }
-
-    let store = Arc::clone(&deps.store);
-    let (title, saved_transcript) = (summary.title.clone(), transcript.clone());
-    let saved = blocking(move || {
-        let id = match run.id {
-            Some(id) => id,
-            None => store.start_note(run.options.meeting, run.options.project_id, "mic")?,
-        };
-        store.finish_note(id, &summary.title, &saved_transcript, &summary.body, duration_ms, &summary.project)
-    })
-    .await;
-    match saved {
-        Ok(()) => {
-            deps.ui.status(&Status { text: Some(title), message: notice, ..status(Phase::Done) });
-            deps.ui.data_changed();
-        }
-        Err(error) => {
-            // Don't lose a long recording to a disk error: put it on the clipboard.
-            let _ = deps.desktop.copy(&transcript);
-            deps.ui.status(&Status {
-                message: Some(format!("Couldn't save the note ({error}). The transcript is on your clipboard.")),
-                ..status(Phase::Error)
-            });
-        }
-    }
-}
-
-/// Opt-in learning: after a paste, re-read the field. Once the user has edited
-/// what Hams wrote and the text has settled, turn short word fixes into
-/// dictionary *suggestions*. The field text itself is never stored.
-fn spawn_field_learning(deps: &Deps, target: AppTarget, pasted: String) {
-    let (desktop, store, ui) = (Arc::clone(&deps.desktop), Arc::clone(&deps.store), Arc::clone(&deps.ui));
-    tokio::spawn(async move {
-        let read = || {
-            let (desktop, target) = (Arc::clone(&desktop), target.clone());
-            async move { tokio::task::spawn_blocking(move || desktop.field_text(&target)).await.ok().flatten() }
-        };
-        tokio::time::sleep(FIELD_SETTLE).await;
-        let Some(before) = read().await.filter(|field| field.contains(pasted.trim())) else { return };
-        let mut last = before.clone();
-        for _ in 0..FIELD_CHECKS {
-            tokio::time::sleep(FIELD_CHECK_EVERY).await;
-            let Some(now) = read().await else { return };
-            if now != before && now == last {
-                let learned = text::learn_from_field(&pasted, &before, &now);
-                for (heard, correct) in &learned {
-                    let _ = store.add_suggestion(heard, correct);
-                }
-                if !learned.is_empty() {
-                    tracing::info!("Learned {} suggestion(s) from an edit in {}", learned.len(), target.name);
-                    ui.data_changed();
-                }
-                return;
-            }
-            last = now;
-        }
-    });
-}
-
-/// More than half a second of audio that isn't digital silence (peak above about -52 dBFS).
-fn has_signal(raw: &crate::audio::RawAudio) -> bool {
-    raw.rate > 0
-        && raw.samples.len() as u64 * 1000 / raw.rate as u64 >= 600
-        && raw.samples.iter().any(|s| s.abs() > 0.0025)
-}
-
-fn stt_request(settings: &Settings, dictionary: &[store::DictionaryEntry]) -> SttRequest {
-    SttRequest {
-        language: settings.language.clone(),
-        languages: settings.languages.clone(),
-        model: settings.model.clone(),
-        vocabulary: text::vocabulary(dictionary),
-        // Set per recording, from `Captured::quiet`.
-        quiet: false,
-        raw: None,
-        preview: false,
-    }
-}
-
-/// A History item rewritten in another style.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Restyled {
-    pub text: String,
-    /// False when the AI is off (or the style skips it), so only local rules ran.
-    pub polished: bool,
-}
-
-/// Rewrite an old dictation in `style`, starting from what Whisper heard so
-/// earlier styling doesn't compound. Same pipeline as a live dictation, minus
-/// snippets and smart skip: the user asked for this one explicitly.
-pub async fn restyle(
-    source: &str,
-    style: Style,
-    settings: &Settings,
-    dictionary: &[store::DictionaryEntry],
-    polisher: &dyn Polisher,
-) -> AppResult<Restyled> {
-    let options = text::Options { voice_commands: settings.voice_commands, remove_fillers: settings.remove_fillers };
-    let cleaned = text::clean(source, &options);
-    if cleaned.is_empty() {
-        return Err(AppError::Other("there's no text to rewrite".into()));
-    }
-    let resolved = styles::configure(style, &settings.style_overrides);
-    let polished = polisher.enabled() && resolved.polish;
-    let text = if polished {
-        let reply = polisher
-            .run(llm::Request {
-                task: style.task(cleaned.clone()),
-                style_prompt: resolved.prompt,
-                vocabulary: text::vocabulary(dictionary),
-            })
-            .await?;
-        llm::prompts::vet_polish(&cleaned, &reply).map_err(|why| AppError::Polish(why.into()))?;
-        llm::facts::check(&cleaned, &reply, style.is_report())
-            .map_err(|slip| AppError::Polish(format!("{slip}, so the rewrite wasn't used")))?;
-        reply
-    } else {
-        cleaned
-    };
-    Ok(Restyled { text: style.finish(&text::apply_replacements(&text, dictionary)), polished })
-}
-
-// ---- the processing pipeline ------------------------------------------------------
-
-struct Job {
-    session: u64,
-    kind: Kind,
-    locked: bool,
-    target: Option<AppTarget>,
-    started_at: i64,
-    note: Option<NoteRun>,
-}
-
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
-    tokio::task::spawn_blocking(f).await.map_err(|e| AppError::Other(e.to_string()))?
-}
-
-/// The whole dictation as one recording, for a retry: its pieces and the last bit, as long as
-/// it is short enough and was recorded at one rate. `None` means it can't be kept.
-fn whole_recording(heard: &[Arc<RawAudio>], tail: Option<&Arc<RawAudio>>, too_long: bool) -> Option<Arc<RawAudio>> {
-    if too_long {
-        return None;
-    }
-    let parts: Vec<&Arc<RawAudio>> = heard.iter().chain(tail).collect();
-    let first = parts.first()?;
-    if parts.len() == 1 {
-        return Some(Arc::clone(first));
-    }
-    if parts.iter().any(|p| p.rate != first.rate) {
-        return None;
-    }
-    let samples = parts.iter().flat_map(|p| p.samples.iter().copied()).collect();
-    Some(Arc::new(RawAudio { samples, rate: first.rate }))
-}
-
-/// A recording as speech-to-text wants it, with the untouched audio kept for a hosted engine.
-fn captured_from(raw: Arc<RawAudio>) -> Captured {
-    let mut captured = dsp::prepare(&raw.samples, raw.rate);
-    captured.raw = Some(raw);
-    captured
-}
-
-/// `retry` is a recording kept from a failure: it is sent again as one piece, with nothing
-/// read from the recorder. On a speech-to-text failure `keep` gets the recording (if it is
-/// short enough), so "Try again" has something to send.
-/// Takes back the sentences "Type while I speak" put into the field, unless the delivery
-/// already replaced them (it does nothing then). Runs however `process` ends, even in a bug.
-struct TypedRun {
-    desktop: Arc<dyn Desktop>,
-    session: u64,
-    target: Option<AppTarget>,
-}
-
-impl Drop for TypedRun {
-    fn drop(&mut self) {
-        self.desktop.stream_retract(self.session, self.target.as_ref());
-    }
-}
-
-async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>, retry: Option<Retained>, keep: &mut Option<Retained>) {
-    let released = Instant::now();
-    let status = |phase: Phase| Status {
-        phase,
-        kind: job.kind,
-        locked: job.locked,
-        started_at: job.started_at,
-        app: job.target.as_ref().map(|t| t.name.clone()),
-        ..Status::default()
-    };
-    let fail = |error: AppError| {
-        tracing::warn!("Dictation failed: {error}");
-        deps.ui.status(&Status { message: Some(error.user_message()), ..status(Phase::Error) });
-    };
-    // A speech-to-text failure fails the whole dictation (never a pasted part of it) and keeps
-    // the recording in memory, so "Try again" can send it once more.
-    let give_up = |message: String, whole: Option<Arc<RawAudio>>, keep: &mut Option<Retained>| {
-        let can_retry = whole.is_some();
-        *keep = whole.map(|audio| Retained { audio, target: job.target.clone(), locked: job.locked, started_at: job.started_at });
-        deps.ui.status(&Status { message: Some(message), can_retry, ..status(Phase::Error) });
-    };
-
-    deps.ui.status(&status(Phase::Transcribing));
-    // A long dictation was already transcribed piece by piece while the user
-    // talked; wait for the piece in flight, then only the last bit is left. The
-    // mic is closed first: it must not stay open while that piece is finished.
-    let chunks = chunks.map(|task| {
-        let _ = task.stop.send(true);
-        task.chunks
-    });
-    let recorder = Arc::clone(&deps.recorder);
-    let stopped = match &retry {
-        Some(again) => Ok(captured_from(Arc::clone(&again.audio))),
-        None => blocking(move || recorder.stop()).await,
-    };
-    let (mut pieces, language, previous, heard, too_long, failure, typed) = match chunks {
-        Some(task) => {
-            let Chunks { texts, language, previous, heard, too_long, failure, typed, .. } = task.await.unwrap_or_default();
-            (texts, language, previous, heard, too_long, failure, typed)
-        }
-        None => (Vec::new(), None, None, Vec::new(), false, None, false),
-    };
-    // Sentences already typed into the field are corrected in place by the delivery below. Every other
-    // way out of here (an error, nothing worth keeping, a bug) ends with this taking them back.
-    let _typed = typed.then(|| TypedRun { desktop: Arc::clone(&deps.desktop), session: job.session, target: job.target.clone() });
-    let earlier = pieces.len();
-    let mut captured = match stopped {
-        Ok(captured) => captured,
-        Err(error) => return fail(error),
-    };
-    tracing::info!(
-        "Recording of {} ms: speech {}, quiet {}",
-        captured.duration_ms,
-        captured.has_speech,
-        captured.quiet
-    );
-    // A piece failed while recording and nothing was said after it: nothing more to try.
-    if let (Some(message), false) = (&failure, captured.has_speech) {
-        return give_up(message.clone(), whole_recording(&heard, captured.raw.as_ref(), too_long), keep);
-    }
-    // The device's own speech check is what loses quiet voices. A Hams server looks at the
-    // untouched recording with the better check, so give it anything with real signal.
-    if !captured.has_speech && pieces.is_empty() {
-        if let Some(raw) = captured.raw.clone().filter(|raw| has_signal(raw)) {
-            let stt = Arc::clone(&deps.stt);
-            if blocking(move || Ok(stt.judges_speech())).await.unwrap_or(false) {
-                tracing::info!("No speech found on the device; letting the server decide");
-                captured.samples = crate::audio::dsp::resample(&raw.samples, raw.rate, 16_000);
-                captured.has_speech = true;
-            }
-        }
-    }
-    if !captured.has_speech && pieces.is_empty() {
-        tracing::debug!("No speech detected; nothing to do");
-        // A deliberate hold with nothing heard is a problem the user can fix, so say
-        // so. A brief accidental press stays silent.
-        if captured.duration_ms >= HEARD_NOTHING_MS {
-            return deps.ui.status(&Status { message: Some(HEARD_NOTHING.into()), ..status(Phase::Error) });
-        }
-        return deps.ui.status(&Status::default());
-    }
-    let quiet = captured.quiet;
-    let captured_ms = captured.duration_ms;
-
-    let settings = deps.settings.get();
-    let dictionary = deps.store.dictionary().unwrap_or_default();
-    if captured.has_speech {
-        let mut request = stt_request(&settings, &dictionary);
-        request.quiet = captured.quiet;
-        request.raw = captured.raw.clone();
-        if let Some(language) = language {
-            request.language = language;
-        }
-        let (stt, samples) = (Arc::clone(&deps.stt), captured.samples);
-        let rejoin = previous
-            .zip(captured.raw.clone())
-            .filter(|_| captured_ms < SHORT_TAIL_MS)
-            .map(|(before, tail)| (before, tail, request.clone()));
-        match blocking(move || stt.transcribe(&samples, &request)).await {
-            Ok(last) => {
-                let last = last.trim();
-                if !last.is_empty() {
-                    pieces.push(last.to_string());
-                } else if let Some((before, tail, request)) = rejoin {
-                    let stt = Arc::clone(&deps.stt);
-                    if let Ok(Some(both)) = blocking(move || Ok(rejoin_last(stt.as_ref(), &before, &tail, request))).await {
-                        if let Some(piece) = pieces.last_mut() {
-                            *piece = both;
-                        }
-                    }
-                }
-            }
-            Err(error) => {
-                tracing::warn!("The end of a dictation couldn't be transcribed: {error}");
-                return give_up(error.user_message(), whole_recording(&heard, captured.raw.as_ref(), too_long), keep);
-            }
-        }
-    }
-    // A piece before this one failed: pasting the rest would hide a missing sentence.
-    if let Some(message) = failure {
-        return give_up(message, whole_recording(&heard, captured.raw.as_ref(), too_long), keep);
-    }
-    let mut raw = pieces.join(" ");
-    if stt::looks_invented(&raw, quiet) {
-        tracing::info!("Dropped a transcript Whisper likely made up from noise ({} chars)", raw.chars().count());
-        raw.clear();
-    }
-    let transcribed_in = released.elapsed();
-    let options = text::Options { voice_commands: settings.voice_commands, remove_fillers: settings.remove_fillers };
-    let cleaned = text::clean(&raw, &options);
-    if cleaned.is_empty() {
-        if captured_ms >= HEARD_NOTHING_MS {
-            return deps.ui.status(&Status { message: Some(HEARD_NOTHING.into()), ..status(Phase::Error) });
-        }
-        return deps.ui.status(&Status::default());
-    }
-
-    let resolved = styles::resolve(
-        job.target.as_ref().map(|t| (t.id.as_str(), t.name.as_str())),
-        settings.app_styles,
-        &settings.app_rules,
-        &settings.style_overrides,
-    );
-    let style = resolved.style;
-    let vocabulary = text::vocabulary(&dictionary);
-    let polisher = (deps.polisher)(&settings);
-
-    let (final_text, notice) = match job.kind {
-        Kind::Dictate => {
-            let snippets = deps.store.snippets().unwrap_or_default();
-            if let Some(expansion) = text::expand_snippet(&cleaned, &snippets) {
-                (expansion, None)
-            } else {
-                let long_enough = store::word_count(&cleaned) >= settings.ai.smart_skip_words as i64;
-                let (polished, notice) = if polisher.enabled() && resolved.polish && long_enough {
-                    deps.ui.status(&status(Phase::Polishing));
-                    let request = llm::Request {
-                        task: style.task(cleaned.clone()),
-                        style_prompt: resolved.prompt.clone(),
-                        vocabulary,
-                    };
-                    match polisher.run(request).await {
-                        // What you said goes to a model, so its reply is checked before it is typed.
-                        Ok(text) => match llm::prompts::vet_polish(&cleaned, &text) {
-                            Ok(()) => match llm::facts::check(&cleaned, &text, style.is_report()) {
-                                Ok(()) => (text, None),
-                                Err(slip) => {
-                                    // The slip quotes what was said, so only the fact of it is logged.
-                                    tracing::warn!("AI reply ignored: it changed a number or a \"not\"");
-                                    (cleaned.clone(), Some(format!("{slip}. Used your own words.")))
-                                }
-                            },
-                            Err(why) => {
-                                tracing::warn!("AI reply ignored: {why}");
-                                (cleaned.clone(), Some(format!("{why}. Pasted the plain transcript.")))
-                            }
-                        },
-                        Err(error) => (cleaned.clone(), Some(format!("{}. Pasted the plain transcript.", error.user_message()))),
-                    }
-                } else {
-                    (cleaned.clone(), None)
-                };
-                (style.finish(&text::apply_replacements(&polished, &dictionary)), notice)
-            }
-        }
-        // Voice notes are handled by `process_note`.
-        Kind::Note => return deps.ui.status(&Status::default()),
-        Kind::Command => {
-            if !polisher.enabled() {
-                return fail(AppError::Polish(
-                    "command mode needs an AI provider. Choose one in Settings → AI.".into(),
-                ));
-            }
-            deps.ui.status(&status(Phase::Polishing));
-            let desktop = Arc::clone(&deps.desktop);
-            let target = job.target.clone();
-            let allow_copy = style != Style::Code;
-            let selection = blocking(move || Ok(desktop.selected_text(target.as_ref(), allow_copy)))
-                .await
-                .unwrap_or(None);
-            let request = llm::Request {
-                task: Task::Edit { instruction: cleaned.clone(), selection },
-                style_prompt: resolved.prompt.clone(),
-                vocabulary,
-            };
-            match polisher.run(request).await {
-                Ok(text) => (text::apply_replacements(&text, &dictionary), None),
-                Err(error) => return fail(error),
-            }
-        }
-    };
-
-    // Whatever produced it, only text and line breaks are typed into the user's app.
-    let final_text = text::strip_controls(&final_text);
-    deps.ui.status(&status(Phase::Delivering));
-    let into_self = job.target.as_ref().is_some_and(|t| t.pid == deps.own_pid);
-    let private = job.target.as_ref().is_some_and(|t| t.private);
-    let mode = if into_self { DeliveryMode::CopyOnly } else { settings.delivery };
-    let (desktop, target, text_to_send) = (Arc::clone(&deps.desktop), job.target.clone(), final_text.clone());
-    // Focus may have moved to a password box while speaking: nothing is typed into one.
-    let delivered = blocking(move || {
-        let secure = !into_self && desktop.secure_field(target.as_ref());
-        let mode = if secure { DeliveryMode::CopyOnly } else { mode };
-        desktop.deliver(&text_to_send, target.as_ref(), mode).map(|how| (how, secure))
-    })
-    .await;
-    let secure = matches!(delivered, Ok((_, true)));
-    let delivered = delivered.map(|(how, _)| how);
-    tracing::info!(
-        "Dictation delivered {} ms after release (transcription {} ms, {earlier} pieces done while recording, {} words)",
-        released.elapsed().as_millis(),
-        transcribed_in.as_millis(),
-        store::word_count(&final_text)
-    );
-
-    if settings.learn_from_fields && !into_self && !private && matches!(delivered, Ok(Delivered::Pasted)) {
-        if let Some(target) = job.target.clone() {
-            spawn_field_learning(deps, target, final_text.clone());
-        }
-    }
-
-    let delivery = match &delivered {
-        Ok(Delivered::Pasted) => "pasted",
-        Ok(Delivered::Copied) => "copied",
-        Err(_) => "failed",
-    };
-    match delivered {
-        Ok(how) => {
-            // A command edits the selection. Copy-only delivery (the setting, or dictating into Hams
-            // itself) can't replace it, so say where the edit went instead of looking like it worked.
-            let message = secure.then(|| COPIED_FOR_PASSWORD.to_string()).or(notice).or_else(|| {
-                (job.kind == Kind::Command && how == Delivered::Copied)
-                    .then(|| "Copied. Paste it over your selection to apply the edit.".to_string())
-            });
-            deps.ui.status(&Status { text: Some(final_text.clone()), message, ..status(Phase::Done) })
-        }
-        Err(error) => deps.ui.status(&Status {
-            text: Some(final_text.clone()),
-            message: Some(if private { error.user_message() } else { format!("{} It's saved in History.", error.user_message()) }),
-            ..status(Phase::Error)
-        }),
-    }
-
-    // A private field, or "Don't keep history", asked for nothing to be remembered.
-    if private || deps.settings.get().keep_history_days == Some(0) {
-        return;
-    }
-    // Persist after delivery so disk I/O never delays the paste.
-    let store = Arc::clone(&deps.store);
-    let app = job.target.map(|t| t.name).unwrap_or_default();
-    let duration_ms = captured.duration_ms as i64;
-    let style_id = style.id();
-    // Dictations Hams wrote in the person's own voice, code, reports and commands say nothing new
-    // about how they write; a copy for a password box or a failed paste isn't theirs to learn from.
-    let learn = settings.learn_style
-        && !into_self
-        && !secure
-        && delivery != "failed"
-        && job.kind == Kind::Dictate
-        && !matches!(style, Style::Mine | Style::Code)
-        && !style.is_report();
-    let _ = blocking(move || {
-        let saved = store.add_history(&NewHistory {
-            text: &final_text,
-            raw: &raw,
-            app: &app,
-            style: style_id,
-            delivery,
-            duration_ms,
-        });
-        if learn && saved.is_ok() {
-            if let Err(e) = store.add_style_sample("spoken", &app, &final_text) {
-                tracing::warn!("Could not keep a message for My style: {e}");
-            }
-        }
-        saved
-    })
-    .await
-    .map_err(|e| tracing::error!("Could not save history: {e}"));
-    deps.ui.data_changed();
-}
-
-// ---- tests -----------------------------------------------------------------------
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audio::dsp::PieceRules;
+    use crate::audio::{Captured, RawAudio};
+    use crate::desktop::{AppTarget, Delivered, Desktop};
+    use crate::error::{AppError, AppResult};
+    use crate::input::{Binding, HotkeyAction};
+    use crate::llm::styles::Style;
+    use crate::llm::{self, Polisher, Task};
+    use crate::notes::{self, NoteOptions};
+    use crate::settings::{DeliveryMode, Settings, SettingsStore, SpeechEngine};
+    use crate::store::{self, Store};
+    use crate::stt::{CancelFn, SttRequest, Transcriber};
+    use crate::text;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::time::Duration;
+    
     use crate::settings::SpeechSettings;
     use futures_util::future::BoxFuture;
     use parking_lot::Mutex;
@@ -3672,5 +2610,74 @@ mod tests {
         h.send(Input::PasteLast);
         tokio::time::sleep(Duration::from_secs(1)).await;
         assert_eq!(h.desktop.delivered.lock().last().unwrap().1, DeliveryMode::CopyOnly);
+    }
+
+    /// Capitalizes "anna" and "ben", and keeps what it was asked to polish.
+    #[derive(Default)]
+    struct Recorded(Mutex<Vec<String>>);
+    impl Polisher for Recorded {
+        fn enabled(&self) -> bool {
+            true
+        }
+        fn run(&self, request: llm::Request) -> BoxFuture<'static, AppResult<String>> {
+            let llm::Task::Polish { transcript } = request.task else { panic!("only dictations here") };
+            let reply = transcript.replace("anna", "Anna").replace("ben", "Ben");
+            self.0.lock().push(transcript);
+            Box::pin(async move { Ok(reply) })
+        }
+    }
+
+    async fn polished_in_two(last: &str) -> (Vec<String>, Vec<String>) {
+        let polisher = Arc::new(Recorded::default());
+        let h = harness_with("unused", polisher.clone());
+        h.settings.save(Settings { pause_pieces: Some(true), ..Settings::default() }).unwrap();
+        *h.recorder.pauses.lock() = 1;
+        heard(&h, &["send the report to anna today.", last]);
+        h.press();
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        h.release();
+        settle().await;
+        let asked = polisher.0.lock().clone();
+        (asked, h.delivered())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_sentence_polished_while_talking_is_not_sent_again() {
+        let (asked, delivered) = polished_in_two("and then call ben after lunch.").await;
+        assert_eq!(asked, ["Send the report to anna today.", "and then call ben after lunch."]);
+        assert_eq!(delivered.len(), 1);
+        assert!(delivered[0].contains("Anna today. and then call Ben after lunch"), "{delivered:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_spoken_correction_gets_the_whole_text_polished_again() {
+        let (asked, _) = polished_in_two("no, send it to ben instead.").await;
+        assert_eq!(asked.last().map(String::as_str), Some("Send the report to anna today. no, send it to ben instead."));
+    }
+
+    #[test]
+    fn a_polish_is_reused_only_when_later_words_cannot_change_it() {
+        let options = text::Options { voice_commands: true, remove_fillers: true };
+        let done = |source: &str, polished: &str| Refined { source: source.into(), polished: polished.into() };
+        let first = done("meet on friday.", "Meet on Friday.");
+        let reuse = reusable(&first, "Meet on friday. Bring the file.", &options);
+        assert_eq!(reuse, Some(("Meet on Friday.".to_string(), "Bring the file.")));
+        assert_eq!(reusable(&first, "Meet on friday.", &options), Some(("Meet on Friday.".to_string(), "")));
+        for changed in ["Meet on friday. No, Thursday.", "Meet on friday. Actually make it noon.", "Bring the file.", "Meet on friday. Secondly the file."] {
+            assert_eq!(reusable(&first, changed, &options), None, "{changed}");
+        }
+        assert_eq!(reusable(&done("meet on", "Meet on."), "Meet on friday.", &options), None, "cut mid-sentence");
+        assert_eq!(reusable(&done("buy milk.", "- Milk"), "Buy milk. And eggs.", &options), None, "a list");
+        assert_eq!(reusable(&Refined::default(), "Anything.", &options), None);
+    }
+
+    #[test]
+    fn a_refused_piece_is_not_asked_for_twice() {
+        for (error, asked) in [(AppError::Refused("limit".into()), 1), (AppError::Model("missing".into()), 1), (AppError::Transcription("dropped".into()), 2)] {
+            let stt = FakeStt { text: "ok".into(), ..FakeStt::default() };
+            stt.queue.lock().push_back(Err(error));
+            let _ = transcribe_twice(&stt, &[0.0; 160], &SttRequest::default());
+            assert_eq!(stt.previews.lock().len(), asked);
+        }
     }
 }

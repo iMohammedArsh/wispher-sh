@@ -19,6 +19,7 @@ pub mod llm;
 pub mod mystyle;
 pub mod notes;
 pub mod paths;
+mod pipeline;
 pub mod rules;
 pub mod settings;
 pub mod store;

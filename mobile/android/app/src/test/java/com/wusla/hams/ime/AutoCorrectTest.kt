@@ -46,6 +46,30 @@ class AutoCorrectTest {
     }
 
     @Test
+    fun chat_shorthand_is_left_as_typed() {
+        val box = Box()
+        type(box, "sry sis pls bro tmrw u ur frnd ")
+        assertEquals("sry sis pls bro tmrw u ur frnd ", box.text.toString())
+    }
+
+    @Test
+    fun a_short_word_only_changes_when_its_letters_are_swapped() {
+        val box = Box()
+        type(box, "teh adn xqz ")
+        assertEquals("the and xqz ", box.text.toString())
+    }
+
+    @Test
+    fun a_word_you_put_back_is_handed_on_to_be_remembered() {
+        val remembered = mutableListOf<String>()
+        val remembering = AutoCorrect({ WordsTest.shipped }, learned = { remembered.add(it) })
+        val box = Box()
+        "teh ".forEach { remembering.key(it.toString(), box, true) }
+        remembering.backspace(box, learn = true)
+        assertEquals(listOf("teh"), remembered)
+    }
+
+    @Test
     fun a_private_box_teaches_nothing() {
         val box = Box()
         type(box, "teh ")
