@@ -5,6 +5,7 @@
   import { scrollLinked } from "../lib/scroll";
   import MacDemo from "./MacDemo.svelte";
   import Phone from "./Phone.svelte";
+  import SnowCap from "./SnowCap.svelte";
 
   let device = $state<"mac" | "android">("mac");
   const fillers = ["um", "uh", "you know", "scratch that", "erm", "like…"];
@@ -16,10 +17,6 @@
   </div>
 
   <div class="container hero-copy">
-    <p class="xmas-bit greet">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 4 7h2l-3 4h4v3h2v-3h4l-3-4h2z" /><path d="m8 0 .7 1.3L10 2 8.700 2.700 8 4l-.7-1.3L6 2l1.300-.7z" /></svg>
-      Merry Christmas from Hams
-    </p>
     <h1 id="hero-title">
       <span class="pop" style:--i="0">You</span> <span class="pop" style:--i="1">talk.</span><br />
       <span class="pop grad" style:--i="2">Hams</span> <span class="pop grad" style:--i="3">types.</span>
@@ -40,11 +37,13 @@
 
   <div class="container" use:scrollLinked={{ mode: "enter", end: 0.15 }}>
     <div class="stage">
+      <SnowCap />
       <div class="seg" class:right={device === "android"} role="group" aria-label="Which device to try">
         <button type="button" aria-pressed={device === "mac"} onclick={() => (device = "mac")}>Mac</button>
         <button type="button" aria-pressed={device === "android"} onclick={() => (device = "android")}>Android</button>
       </div>
       <p class="stage-note">A sample voice plays, not your microphone.</p>
+      <p class="xmas-bit snow-hint">Roll the snow on top of this card into a ball. Lift another onto it for a snowman.</p>
       {#if device === "mac"}
         <MacDemo />
       {:else}
