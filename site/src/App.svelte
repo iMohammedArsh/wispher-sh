@@ -13,8 +13,10 @@
   import Privacy from "./components/Privacy.svelte";
   import Race from "./components/Race.svelte";
   import TryIt from "./components/TryIt.svelte";
+  import Xmas from "./components/Xmas.svelte";
 </script>
 
+<Xmas />
 <LaunchBar />
 <Nav />
 <main id="main">

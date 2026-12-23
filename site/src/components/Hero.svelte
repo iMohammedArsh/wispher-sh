@@ -16,6 +16,10 @@
   </div>
 
   <div class="container hero-copy">
+    <p class="xmas-bit greet">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 4 7h2l-3 4h4v3h2v-3h4l-3-4h2z" /><path d="m8 0 .7 1.3L10 2 8.700 2.700 8 4l-.7-1.3L6 2l1.300-.7z" /></svg>
+      Merry Christmas from Hams
+    </p>
     <h1 id="hero-title">
       <span class="pop" style:--i="0">You</span> <span class="pop" style:--i="1">talk.</span><br />
       <span class="pop grad" style:--i="2">Hams</span> <span class="pop grad" style:--i="3">types.</span>
