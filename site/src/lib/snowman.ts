@@ -24,7 +24,7 @@ export function grown(r: number, distance: number, depth: number, biggest: numbe
 export function landing(balls: Placed[], x: number, r: number, ground: Ground): Spot {
   const tops = balls.filter((b) => !balls.some((o) => o.stack === b.stack && o.level > b.level));
   const under = tops.filter((b) => Math.abs(x - b.x) < b.r * 0.8 + r * 0.35).sort((a, b) => Math.abs(x - a.x) - Math.abs(x - b.x))[0];
-  if (under && under.level + 1 < HIGHEST && r <= under.r * 1.1) {
+  if (under && under.level + 1 < HIGHEST && r <= under.r * 1.3) {
     return { x: under.x, y: under.y - (under.r + r) * 0.8, level: under.level + 1, stack: under.stack };
   }
   const bases = balls.filter((b) => b.level === 0);

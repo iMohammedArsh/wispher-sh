@@ -43,7 +43,7 @@
         <button type="button" aria-pressed={device === "android"} onclick={() => (device = "android")}>Android</button>
       </div>
       <p class="stage-note">A sample voice plays, not your microphone.</p>
-      <p class="xmas-bit snow-hint">Roll the snow on top of this card into a ball. Lift another onto it for a snowman.</p>
+      <p class="xmas-bit snow-hint">Roll the snow on top of this card into a ball. Lift another onto it for a snowman who talks. Two close together will chat.</p>
       {#if device === "mac"}
         <MacDemo />
       {:else}

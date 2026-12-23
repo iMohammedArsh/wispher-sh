@@ -1,6 +1,7 @@
 <script lang="ts">
   // A pine garland across the top of the page with glass bulbs hanging from it. The bulbs are off until
   // the pointer (or a finger) touches them: a touched one lights, swings, stays on a moment and fades out.
+  // Each bulb lit also "types" the next word of a short message, the way Hams types what you say.
   import { animated } from "../lib/scroll";
 
   type Bulb = { x: number; y: number; colour: string; glow: HTMLCanvasElement; a: number; va: number; level: number; held: number };
@@ -9,8 +10,11 @@
   /** Seconds a bulb stays fully on after the last touch, and then takes to go out. */
   const HOLD = 3;
   const FADE = 2;
+  const MESSAGE = ["Happy", "holidays.", "You", "talk,", "Hams", "types."];
 
   let canvas: HTMLCanvasElement;
+  // Written from the effect below, never read there.
+  let typed = $state.raw(0);
 
   $effect(() => {
     const root = document.documentElement;
@@ -24,6 +28,14 @@
     let frame = 0;
     let last = 0;
     let lastX = 0;
+    let words = 0;
+    let forget: ReturnType<typeof setTimeout>;
+
+    const type = () => {
+      clearTimeout(forget);
+      typed = words = Math.min(MESSAGE.length, words + 1);
+      forget = setTimeout(() => (typed = words = 0), words === MESSAGE.length ? 9000 : 5000);
+    };
 
     const glows = COLOURS.map((colour) => {
       const c = document.createElement("canvas");
@@ -169,6 +181,7 @@
       for (const b of bulbs) {
         if (Math.abs(e.clientX - b.x) > 18 || Math.abs(y - b.y - 14) > 24) continue;
         if (animated()) b.va += Math.max(-6, Math.min(6, -dx * 0.3)) || 2.5;
+        if (b.held <= 0 && b.level === 0) type();
         b.held = HOLD;
         hit = true;
       }
@@ -183,6 +196,7 @@
     addEventListener("pointerdown", touch, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
+      clearTimeout(forget);
       removeEventListener("resize", size);
       removeEventListener("pointermove", touch);
       removeEventListener("pointerdown", touch);
@@ -191,3 +205,13 @@
 </script>
 
 <div class="lights" aria-hidden="true"><canvas bind:this={canvas}></canvas></div>
+{#if typed}
+  <div class="typed">
+    <p>{MESSAGE.slice(0, typed).join(" ")}<span class="caret" aria-hidden="true"></span></p>
+    {#if typed === MESSAGE.length}
+      <a href="#get">Get Hams</a>
+    {:else}
+      <span>Light more bulbs</span>
+    {/if}
+  </div>
+{/if}

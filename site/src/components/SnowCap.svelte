@@ -1,12 +1,15 @@
 <script lang="ts">
   // Snow on the top edge of the panel this sits in, to make a snowman from, the way you would outside.
   // Take a handful and roll it: the ball grows only as it rolls, clears a track, and is heavier the bigger
-  // it gets. Lift one onto another for a snowman. Drag a snowman to move it; click it to knock it down.
+  // it gets. Lift one onto another for a snowman, and he talks: what he says, and what Hams would write.
+  // Click him to hear more, drag him to move him, double-click to knock him down. Two standing close
+  // turn to each other and chat. The scarf means he has Hams.
   import { capColours, paintClumps, paintDrift, throwUp, type Clump } from "../lib/drift";
   import { brush, deposit, makePile, type Pile } from "../lib/pile";
   import { animated } from "../lib/scroll";
   import { grown, height, landing, resting, type Placed } from "../lib/snowman";
   import { snow } from "../lib/snow.svelte";
+  import { CHAT, LINES, type Line } from "../lib/talk";
 
   type Ball = Placed & {
     /** Where it is drawn; it eases and falls towards `x` and `y`. */
@@ -25,9 +28,16 @@
   const BELOW = 80;
   const HANDFUL = 9;
   const MOST = 14;
-  const BUSY = "a, button, input, textarea, select, summary, label, dialog, [role='button']";
+  const BUSY = "a, button, input, textarea, select, summary, label, dialog, [role='button'], .bubble";
+  /** How close two snowmen must stand to chat. */
+  const NEAR = 210;
+  /** The green of the Hams icon, for his scarf. */
+  const SCARF = "#149a6b";
 
   let canvas: HTMLCanvasElement;
+  type Bubble = { name: string; typed: boolean; line: Line; said: number; stage: "heard" | "cut" | "written"; x: number; y: number; width: number; tail: number };
+  // Only ever written from the effect below, never read there: reading it would restart the snow.
+  let bubble = $state.raw<Bubble>();
 
   $effect(() => {
     const root = document.documentElement;
@@ -49,6 +59,16 @@
     let last = 0;
     let seen = false;
     let colours = capColours();
+    // The snowman who is talking, the ones who have already introduced themselves, and his timers.
+    let talking = 0;
+    let next = 0;
+    let tapped = { stack: 0, at: 0 };
+    const spoken = new Set<number>();
+    /** Which way each snowman's nose points: at whoever he is chatting with. */
+    const facing = new Map<number, number>();
+    /** A newcomer to a chat, who hasn't got Hams yet, so no scarf. */
+    let bare = 0;
+    let timers: ReturnType<typeof setTimeout>[] = [];
     const scheme = matchMedia("(prefers-color-scheme: dark)");
 
     /** The panel's edge at `x`: flat, then following the rounded corner down. */
@@ -64,6 +84,107 @@
     const inside = (x: number, r: number) => Math.max(r + 6, Math.min(w - r - 6, x));
     const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
     const lumps = () => Array.from({ length: 11 }, () => 0.955 + Math.random() * 0.08);
+
+    const hush = () => {
+      timers.forEach(clearTimeout);
+      timers = [];
+      talking = 0;
+      bare = 0;
+      bubble = undefined;
+    };
+
+    const baseOf = (stack: number) => balls.find((b) => b.stack === stack && !b.level);
+    const headOf = (stack: number) => balls.filter((b) => b.stack === stack).sort((a, b) => b.level - a.level)[0];
+
+    /** The nearest other snowman, if one stands close enough to chat with. */
+    const friendOf = (stack: number) => {
+      const me = baseOf(stack);
+      if (!me) return undefined;
+      const others = balls.filter((b) => !b.level && b.stack !== stack && height(balls, b.stack) > 1 && Math.abs(b.x - me.x) < NEAR);
+      return others.sort((a, b) => Math.abs(a.x - me.x) - Math.abs(b.x - me.x))[0]?.stack;
+    };
+
+    /** Steps a snowman aside so that two don't stand inside each other. */
+    const makeRoom = (stack: number, friend: number) => {
+      const me = baseOf(stack)!;
+      const them = baseOf(friend)!;
+      const gap = (me.r + them.r) * 1.6;
+      if (Math.abs(me.x - them.x) >= gap) return;
+      const side = me.x < them.x ? -1 : 1;
+      let to = inside(them.x + side * gap, me.r);
+      if (Math.abs(to - them.x) < gap - 1) to = inside(them.x - side * gap, me.r);
+      const lift = resting(to, me.r, ground) - me.y;
+      for (const b of balls.filter((o) => o.stack === stack)) {
+        b.x = to;
+        b.y += lift;
+      }
+    };
+
+    /**
+     * Speech bubbles, one turn after another: the words as they are said over the speaker's head, the
+     * fillers struck out, then the clean text. What is typed by hand appears slowly and stays as it is.
+     */
+    const run = (turns: { stack: number; name: string; line: Line; typed?: boolean; getsHams?: boolean }[], newcomer = 0) => {
+      hush();
+      bare = newcomer;
+      const later = (ms: number, act: () => void) => timers.push(setTimeout(act, ms));
+      // Above the tallest of those talking, so a bubble never lands on the other one's face.
+      const top = Math.min(...turns.map((turn) => headOf(turn.stack).y - headOf(turn.stack).r)) - ABOVE - 14;
+      let t = 0;
+      turns.forEach(({ stack, name, line, typed = false, getsHams }, n) => {
+        const head = headOf(stack);
+        const width = Math.min(290, w - 16);
+        const left = Math.max(8, Math.min(w - width - 8, head.x - width / 2));
+        const at = { name, typed, line, x: left, y: top, width, tail: head.x - left };
+        const show = (stage: Bubble["stage"], said: number) => (bubble = { ...at, stage, said });
+        const all = line.heard.length;
+        if (animated()) {
+          later(t, () => {
+            talking = typed ? 0 : stack;
+            show("heard", 1);
+            wake();
+          });
+          for (let k = 2; k <= all; k++) later((t += typed ? 420 : 230), () => show("heard", k));
+          later((t += 600), () => {
+            talking = 0;
+            if (!typed) show("cut", all);
+          });
+          if (!typed) t += 1100;
+        }
+        later(t, () => {
+          show("written", all);
+          if (!getsHams) return;
+          bare = 0;
+          wake();
+        });
+        t += n === turns.length - 1 ? 9000 : animated() ? 1900 : 3500;
+      });
+      later(t, hush);
+      wake();
+    };
+
+    /** A snowman says something: to the one next to him if there is one, otherwise to whoever is reading. */
+    const speak = (stack: number) => {
+      const friend = friendOf(stack);
+      if (friend === undefined) {
+        facing.set(stack, 1);
+        return run([{ stack, name: "Snowman says", line: LINES[next++ % LINES.length] }]);
+      }
+      const [left, right] = [stack, friend].sort((a, b) => baseOf(a)!.x - baseOf(b)!.x);
+      facing.set(left, 1);
+      facing.set(right, -1);
+      // The one built later is the newcomer.
+      const pair = [Math.min(stack, friend), Math.max(stack, friend)];
+      const turns = CHAT.map((turn) => ({ ...turn, stack: pair[turn.who], name: turn.who ? (turn.typed ? "His friend types" : "His friend says") : "Snowman says" }));
+      run(turns, pair[1]);
+    };
+
+    /** He has just been built, or put down somewhere new. */
+    const arrive = (stack: number) => {
+      const friend = friendOf(stack);
+      if (friend !== undefined) makeRoom(stack, friend);
+      speak(stack);
+    };
 
     const circle = (x: number, y: number, r: number) => {
       ctx.beginPath();
@@ -127,15 +248,28 @@
       ctx.fillStyle = "#1c2624";
       if (top && b.level > 0) {
         for (const side of [-1, 1]) circle(x + side * r * 0.32, y - r * 0.22, r * 0.11);
-        for (const k of [-2, -1, 1, 2]) circle(x + k * r * 0.19, y + r * (0.52 - Math.abs(k) * 0.06), r * 0.065);
+        if (talking === b.stack) {
+          ctx.beginPath();
+          ctx.ellipse(x, y + r * 0.44, r * 0.17, r * (0.07 + Math.abs(Math.sin(performance.now() / 90)) * 0.13), 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else for (const k of [-2, -1, 1, 2]) circle(x + k * r * 0.19, y + r * (0.52 - Math.abs(k) * 0.06), r * 0.065);
         ctx.fillStyle = "#f08a24";
         ctx.beginPath();
         ctx.moveTo(x, y - r * 0.06);
-        ctx.lineTo(x + r * 0.95 * b.face, y + r * 0.12);
+        ctx.lineTo(x + r * 0.95 * b.face * (facing.get(b.stack) ?? 1), y + r * 0.12);
         ctx.lineTo(x, y + r * 0.22);
         ctx.fill();
+        ctx.strokeStyle = bare === b.stack ? "transparent" : SCARF;
+        ctx.lineCap = "round";
+        ctx.lineWidth = Math.max(3, r * 0.3);
+        ctx.beginPath();
+        ctx.moveTo(x - r * 0.68, y + r * 0.72);
+        ctx.quadraticCurveTo(x, y + r * 1.14, x + r * 0.68, y + r * 0.72);
+        ctx.moveTo(x + r * 0.34, y + r * 0.94);
+        ctx.lineTo(x + r * 0.56, y + r * 0.94 + r * 0.66 * b.face);
+        ctx.stroke();
       } else if (chest) {
-        for (const k of [-0.3, 0.08, 0.46]) circle(x, y + r * k, r * 0.08);
+        for (const k of [-0.12, 0.2, 0.52]) circle(x, y + r * k, r * 0.08);
         ctx.strokeStyle = "#7c5a3b";
         ctx.lineWidth = Math.max(2, r * 0.11);
         ctx.lineCap = "round";
@@ -254,11 +388,16 @@
         } else b.py += (b.y - b.py) * ease(14, dt);
         b.squash *= Math.exp(-9 * dt);
         const snowman = !falling && height(balls, b.stack) > 1;
-        b.face = snowman ? Math.min(1, b.face + dt * 1.8) : 0;
+        b.face = snowman ? Math.min(1, animated() ? b.face + dt * 1.8 : 1) : 0;
+        if (b.face === 1 && b.level && !spoken.has(b.stack)) {
+          spoken.add(b.stack);
+          arrive(b.stack);
+          busy = true;
+        }
         busy ||= falling || b.squash > 0.02 || Math.abs(b.x - b.px) > 0.3 || (snowman && b.face < 1);
       }
       paint(dt);
-      frame = busy || clumps.length ? requestAnimationFrame(step) : 0;
+      frame = busy || talking || clumps.length ? requestAnimationFrame(step) : 0;
     };
     const wake = () => {
       if (frame) return;
@@ -279,6 +418,7 @@
       balls = [];
       clumps = [];
       held = undefined;
+      hush();
       paint();
     };
 
@@ -317,6 +457,7 @@
       if (moving) {
         moving.far ||= Math.hypot(x - moving.startX, y - moving.startY) > 6;
         if (!moving.far) return;
+        if (timers.length) hush();
         const stack = balls.filter((b) => b.stack === moving!.stack).sort((a, b) => a.level - b.level);
         const to = inside(x - moving.grip, stack[0].r);
         const lift = resting(to, stack[0].r, ground) - stack[0].y;
@@ -332,14 +473,21 @@
 
     const up = () => {
       if (moving) {
-        if (!moving.far) {
-          // A click on a snowman knocks it back into snow.
+        const twice = tapped.stack === moving.stack && performance.now() - tapped.at < 350;
+        if (!moving.far) tapped = { stack: moving.stack, at: performance.now() };
+        if (!moving.far && !twice) speak(moving.stack);
+        else if (!moving.far) {
+          // A double click knocks him back into snow.
+          hush();
           for (const b of balls.filter((o) => o.stack === moving!.stack)) {
             for (let n = 0; n < 3; n++) throwUp(clumps, b.px, b.py, 60, (Math.random() - 0.5) * 30);
             deposit(pile, b.px, 9, b.r * 1.8);
           }
           balls = balls.filter((b) => b.stack !== moving!.stack);
-        }
+        } else if (friendOf(moving.stack) !== undefined) {
+          // Carried next to another: they chat.
+          arrive(moving.stack);
+        } else facing.set(moving.stack, 1);
         moving = undefined;
       } else if (held?.down) {
         held.down = false;
@@ -390,6 +538,7 @@
     return () => {
       cancelAnimationFrame(frame);
       clearInterval(fall);
+      hush();
       resize.disconnect();
       view.disconnect();
       root.style.userSelect = "";
@@ -404,3 +553,20 @@
 </script>
 
 <canvas class="xmas-bit cap" bind:this={canvas} aria-hidden="true"></canvas>
+{#if bubble}
+  <div class="bubble" style:left="{bubble.x}px" style:top="{bubble.y}px" style:width="{bubble.width}px" style:--tail="{bubble.tail}px">
+    <p class="bubble-label">{bubble.stage === "written" ? (bubble.typed ? "Typed with stick fingers" : "Hams writes") : bubble.name}</p>
+    <p class="bubble-text">
+      {#if bubble.stage === "written"}
+        {bubble.line.written}
+      {:else}
+        {#each bubble.line.heard.slice(0, bubble.said) as word, i (i)}
+          <span class:cut={word.cut && bubble.stage === "cut"}>{word.text}</span>{" "}
+        {/each}
+      {/if}
+    </p>
+    {#if bubble.stage === "written" && bubble.line.note}
+      <p class="bubble-foot"><span>{bubble.line.note}</span> <a href="#get">Get Hams</a></p>
+    {/if}
+  </div>
+{/if}
