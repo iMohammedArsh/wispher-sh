@@ -1,5 +1,7 @@
 package com.wusla.hams.ui.screens
 
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,6 +34,18 @@ import kotlinx.coroutines.withContext
 /** The biggest backup file this will open; a real one is a few megabytes. */
 private const val MAX_BACKUP_BYTES = 100L * 1024 * 1024
 
+/** Up to [most] bytes of [input]. `InputStream.readNBytes` does this only from Android 13. */
+internal fun readAtMost(input: InputStream, most: Int): ByteArray {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(64 * 1024)
+    while (out.size() < most) {
+        val read = input.read(buffer, 0, minOf(buffer.size, most - out.size()))
+        if (read < 0) break
+        out.write(buffer, 0, read)
+    }
+    return out.toByteArray()
+}
+
 /** Save everything you wrote to a file you keep, and put it back on this or a new phone. */
 @Composable
 fun BackupArea(model: AppModel) {
@@ -62,7 +76,7 @@ fun BackupArea(model: AppModel) {
             val text = runCatching {
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openInputStream(uri)?.use { input ->
-                        val bytes = input.readNBytes((MAX_BACKUP_BYTES + 1).toInt())
+                        val bytes = readAtMost(input, (MAX_BACKUP_BYTES + 1).toInt())
                         require(bytes.size <= MAX_BACKUP_BYTES) { "That file is too big to be a Hams backup." }
                         bytes.toString(Charsets.UTF_8)
                     } ?: error("Couldn't open the file.")

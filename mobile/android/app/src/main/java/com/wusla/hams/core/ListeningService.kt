@@ -157,7 +157,8 @@ class ListeningService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPublicVersion(publicVersion(title))
-            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        // Android 12 began holding such notices back unless told not to; older phones show them at once.
+        if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         status.app?.takeIf { it.isNotBlank() }?.let { b.setSubText(it) }
         if (recording && status.startedAt > 0) {
             if (Mic.paused.value) b.setShowWhen(false) else b.setWhen(status.startedAt).setUsesChronometer(true).setShowWhen(true)

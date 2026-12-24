@@ -825,13 +825,6 @@ class HamsKeyboardService :
         }
     }
 
-    /** Back to the user's typing keyboard. */
-    fun switchKeyboard() {
-        if (!switchToPreviousInputMethod()) {
-            if (!switchToNextInputMethod(false)) showPicker()
-        }
-    }
-
     fun showPicker() {
         getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
     }

@@ -75,6 +75,8 @@ fun HelpArea(model: AppModel, openGuide: () -> Unit) {
         Muted("Privacy policy: hams.wusla.co/privacy")
         Spacer(Modifier.height(10.dp))
         Muted("Typing corrections use word counts from Google Books Ngram (CC BY 3.0) and the SCOWL word lists, as put together by SymSpell.")
+        Spacer(Modifier.height(10.dp))
+        Muted("Word suggestions in other languages are made from FrequencyWords by Hermit Dave, counted from OpenSubtitles (CC BY-SA 4.0, creativecommons.org/licenses/by-sa/4.0). Hams kept only words in each language's own letters, seen at least three times, at most 30,000 a language.")
     }
 }
 
