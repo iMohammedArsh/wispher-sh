@@ -1,7 +1,7 @@
 // Sample data for `vite dev` in a plain browser (no Tauri). Never bundled in
 // production: ipc.ts only imports this behind `import.meta.env.DEV`.
 // Totals are computed from the rows, so the screens show figures that add up.
-import type { Account, DictionaryEntry, HistoryItem, ModelStatus, Note, NoteOptions, Project, Status, Settings, SettingsView, Snippet, Stats, StyleInfo, Suggestion } from "./ipc";
+import type { Account, DictionaryEntry, HistoryItem, ModelStatus, Note, NoteOptions, Project, Status, Settings, SettingsView, Snippet, Stats, StyleInfo, Suggestion, Wrap } from "./ipc";
 
 const DAY = 86_400_000;
 const now = Date.now();
@@ -36,7 +36,7 @@ const settings: Settings = {
   app_rules: [{ app: "Linear", style: "docs" }],
   learn_from_edits: true,
   learn_style: true,
-  style_study: false,
+  style_study: false, share_usage: null,
   learn_from_fields: false,
   keep_history_days: null,
   // main.html?hams shows Hams cloud polish; ?aioff shows polish off.
@@ -101,6 +101,21 @@ function stats(): Stats {
     current_streak: current,
     longest_streak: Math.max(current, 23),
     activity: activity.slice(0, 120),
+  };
+}
+
+function weeklyWrap(): Wrap {
+  const day = (back: number) => new Date(now - back * DAY).toLocaleDateString("en-CA");
+  return {
+    from: day(7),
+    to: day(1),
+    words: 3240,
+    dictations: 61,
+    styles: [{ name: "default", count: 31 }, { name: "messaging", count: 18 }, { name: "mine", count: 9 }, { name: "email", count: 3 }],
+    languages: [
+      { codes: ["en"], times: 49, words: ["meeting", "tomorrow", "deploy", "invoice", "lunch", "weekend"] },
+      { codes: ["ml"], times: 12, words: ["നാളെ", "ഓഫീസ്", "ശരി"] },
+    ],
   };
 }
 
@@ -277,13 +292,6 @@ function myStyleView() {
     guide: mineGuide,
     stats: { messages: mineReady ? 84 : 23, words: mineReady ? 1900 : 410, avg_words: 11, avg_sentence_words: 9, capital_start_pct: 12, final_period_pct: 8, exclaim_pct: 18, question_pct: 22, emoji_pct: 14, contraction_pct: 61, other_script_pct: 0, spoken_pct: 100, top_emoji: [], top_openers: ["hey"] },
     facts: ["Your messages are about 11 words long.", "You mostly start with a small letter.", "You rarely end with a full stop.", "You often start with \"hey\"."],
-    words: mineReady
-      ? {
-          week: [["tomorrow", 9], ["meeting", 7], ["sending", 5], ["deploy", 4], ["lunch", 3], ["tonight", 2]].map(([word, count]) => ({ word, count })),
-          month: [["meeting", 21], ["tomorrow", 17], ["deploy", 15], ["sending", 11], ["invoice", 8], ["lunch", 6], ["weekend", 5], ["tonight", 4]].map(([word, count]) => ({ word, count })),
-          fresh: ["lunch", "tonight"],
-        }
-      : { week: [], month: [], fresh: [] },
     studied_at: mineGuide ? Date.now() - 2 * DAY : null,
     new_messages: 6,
     readiness: mineReady
@@ -292,7 +300,7 @@ function myStyleView() {
   };
 }
 
-let view: SettingsView = { settings, has_api_key: true, platform: location.search.includes("windows") ? "windows" : "macos", hotkey_error: null, hotkey_mode: "active" };
+let view: SettingsView = { settings, has_api_key: true, platform: location.search.includes("windows") ? "windows" : "macos", hotkey_error: null, hotkey_mode: "active", usage_available: true };
 
 // Permissions start ungranted on a first run (`?empty`); the Allow buttons flip them.
 let access = !location.search.includes("empty");
@@ -335,6 +343,7 @@ export function mockCall(command: string, args: Record<string, unknown> = {}): u
     case "save_settings": view = { ...view, settings: args.settings as Settings }; return;
     case "get_status": return { phase: "idle", kind: "dictate", locked: false, started_at: 0, message: null, text: history[0]?.text ?? null, app: null, preview: false, meeting: false, system_audio: false, can_retry: false };
     case "stats": return stats();
+    case "weekly_wrap": return weeklyWrap();
     case "history": {
       const q = String(args.query ?? "").toLowerCase();
       const list = history.filter((h) => !q || h.text.toLowerCase().includes(q));

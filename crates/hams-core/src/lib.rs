@@ -7,6 +7,7 @@
 //! [`llm::Polisher`] and [`settings::SecretStore`].
 
 pub mod account;
+pub mod analytics;
 pub mod audio;
 pub mod cloud_usage;
 pub mod controller;

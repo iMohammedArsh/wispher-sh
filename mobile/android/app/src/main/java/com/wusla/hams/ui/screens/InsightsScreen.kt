@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,134 +12,132 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.wusla.hams.core.Counted
-import com.wusla.hams.core.InsightPeriod
+import com.wusla.hams.core.LanguageUse
+import com.wusla.hams.core.Wrap
 import com.wusla.hams.ui.AppModel
-import com.wusla.hams.ui.components.Chip
 import com.wusla.hams.ui.components.Muted
 import com.wusla.hams.ui.components.Panel
 import com.wusla.hams.ui.components.ScreenTitle
 import com.wusla.hams.ui.components.SectionTitle
-import com.wusla.hams.ui.components.bounceClick
 import com.wusla.hams.ui.theme.HamsType
 import com.wusla.hams.ui.theme.Tokens
 import java.text.NumberFormat
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
-/** What you use most: words, styles and apps, this week or all time. Counted on this phone. */
+/** The weekly wrap: the words said most, the languages and the styles. Counted on this phone. */
 @Composable
 fun InsightsArea(model: AppModel) {
-    ScreenTitle("Insights", "The words, styles and apps you use most. Counted on this phone; nothing is sent anywhere.")
-    InsightsBody(model, openCloud = null)
+    ScreenTitle("Your week", "What you said most last week, new every Saturday. Counted on this phone; your words are never sent for it.")
+    InsightsBody(model)
 }
 
-/** The numbers themselves: shown in You → Insights, and behind the line on Home. */
+/** Shown in You → Weekly wrap, and behind the line on Home. */
 @Composable
-fun InsightsBody(model: AppModel, openCloud: (() -> Unit)?) {
-    val c = Tokens.colors
-    var week by rememberSaveable { mutableStateOf(true) }
+fun InsightsBody(model: AppModel) {
     val data = model.insights ?: return Muted("Counting…")
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Chip("This week", { week = true }, selected = week)
-        Chip("All time", { week = false }, selected = !week)
-    }
-    Spacer(Modifier.height(16.dp))
-    val period = if (week) data.week else data.allTime
-    if (period.dictations == 0L) {
-        Panel {
-            Muted(if (week) "Nothing dictated in the last 7 days. Say a few things and they show up here." else "Nothing here yet. Dictate a few times and your words show up here.")
-        }
+    val wrap = data.wrap
+    if (!wrap.empty) {
+        WrapView(model, wrap)
         return
     }
-
-    val number = remember { NumberFormat.getIntegerInstance() }
-    Text(number.format(period.words), style = HamsType.display.copy(fontSize = 68.sp, lineHeight = 74.sp, letterSpacing = (-2.5).sp), color = c.text, maxLines = 1)
-    Text(if (week) "words spoken this week" else "words spoken", style = HamsType.written, color = c.muted)
-    if (week) {
-        trend(period.words, data.previousWeekWords)?.let {
-            Spacer(Modifier.height(6.dp))
-            Text(it, style = HamsType.small.copy(fontWeight = FontWeight.SemiBold), color = c.data)
-        }
-        Spacer(Modifier.height(20.dp))
-        WeekBars(data.weekDays)
-    }
-
+    // No wrap yet (a new install, or a week off): how much so far, and when one comes.
+    Total(data.weekWords, "words in the last 7 days")
     Spacer(Modifier.height(20.dp))
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(c.surface).padding(vertical = 16.dp),
-    ) {
-        Stat(number.format(period.dictations), "dictations", Modifier.weight(1f))
-        if (week) Stat("${period.activeDays} of 7", "days you spoke", Modifier.weight(1f))
-        model.cloudUsage?.takeIf { model.usesCloud }?.let { usage ->
-            Stat(
-                number.format(usage.tightest.first.left), "cloud words left",
-                Modifier.weight(1f).then(if (openCloud != null) Modifier.bounceClick(onClick = openCloud) else Modifier),
-            )
+    WeekBars(data.weekDays)
+    Spacer(Modifier.height(20.dp))
+    Panel {
+        Muted("Your wrap comes out on Saturday: the words you said most, your languages and your styles.")
+    }
+}
+
+@Composable
+private fun Total(words: Long, label: String) {
+    val c = Tokens.colors
+    val number = remember { NumberFormat.getIntegerInstance() }
+    Text(number.format(words), style = HamsType.display.copy(fontSize = 68.sp, lineHeight = 74.sp, letterSpacing = (-2.5).sp), color = c.text, maxLines = 1)
+    Text(label, style = HamsType.written, color = c.muted)
+}
+
+@Composable
+private fun WrapView(model: AppModel, wrap: Wrap) {
+    val c = Tokens.colors
+    Text("Last week · ${weekRange(wrap.from, wrap.to)}", style = HamsType.small.copy(fontWeight = FontWeight.SemiBold), color = c.data)
+    Spacer(Modifier.height(4.dp))
+    Total(wrap.words, "words spoken")
+
+    if (wrap.languages.isNotEmpty()) {
+        SectionTitle("Words you said most")
+        wrap.languages.forEach { language ->
+            LanguageCard(model, language)
+            Spacer(Modifier.height(10.dp))
         }
     }
-    period.busiestHour?.let {
-        Spacer(Modifier.height(12.dp))
-        Muted("You talk to Hams most around ${hourLabel(it)}.")
-    }
 
-    if (period.topApps.isNotEmpty()) {
-        SectionTitle("Where you talk")
-        period.topApps.forEach { app ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(app.name, style = HamsType.written, color = c.text, maxLines = 1, modifier = Modifier.weight(1f))
-                Text("${app.count}", style = HamsType.written.copy(fontWeight = FontWeight.Bold), color = c.text)
+    SectionTitle("Styles you used")
+    Panel(padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+        wrap.styleRows.forEach { style ->
+            val name = when (style.name) {
+                "mine" -> "My style"
+                else -> model.styles.firstOrNull { it.id == style.name }?.label ?: style.name.replaceFirstChar { it.uppercase() }
+            }
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    name, style = if (style.name == "mine") HamsType.written.copy(fontWeight = FontWeight.Bold) else HamsType.written,
+                    color = c.text, maxLines = 1, modifier = Modifier.weight(1f),
+                )
+                Text(timesLabel(style.count), style = HamsType.small.copy(fontWeight = FontWeight.SemiBold), color = c.muted)
             }
         }
     }
-
-    SectionTitle(if (week) "Words you said most this week" else "Words you say most")
-    Ranking(period.topWords, "Say a word a couple of times and it will show here.") { it }
-
-    SectionTitle("Styles you use most")
-    Ranking(period.topStyles, "No styles used yet.") { id ->
-        if (id.isEmpty()) "Plain" else model.styles.firstOrNull { it.id == id }?.label ?: id.replaceFirstChar { it.uppercase() }
-    }
 }
 
+/** One language: how often, and its words with the most used one large. */
 @Composable
-private fun Stat(value: String, label: String, modifier: Modifier) {
+private fun LanguageCard(model: AppModel, language: LanguageUse) {
     val c = Tokens.colors
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = HamsType.number.copy(fontSize = 24.sp), color = c.text, maxLines = 1)
-        Text(label, style = HamsType.small, color = c.muted)
+    Panel(padding = PaddingValues(18.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val name = language.codes.joinToString(" or ") { code -> model.lang(code)?.name ?: code }
+            Text(name, style = HamsType.label, color = c.text, modifier = Modifier.weight(1f))
+            Text(timesLabel(language.times), style = HamsType.small, color = c.muted)
+        }
+        Spacer(Modifier.height(8.dp))
+        val top = language.words.firstOrNull()
+        if (top == null) {
+            Muted("No word came up twice.")
+        } else {
+            Text(top, style = HamsType.title.copy(fontSize = 34.sp, lineHeight = 42.sp), color = c.data)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                language.words.drop(1).forEach { Text(it, style = HamsType.written, color = c.text) }
+            }
+        }
     }
 }
 
-/** "Up 12% on last week", or nothing when last week has nothing to compare with. */
-private fun trend(now: Long, before: Long): String? = when {
-    before <= 0L -> null
-    now == before -> "Same as last week"
-    now > before -> "Up ${((now - before) * 100 / before)}% on last week"
-    else -> "Down ${((before - now) * 100 / before)}% on last week"
+internal fun timesLabel(count: Long): String = when (count) {
+    0L -> "Not used"
+    1L -> "Once"
+    else -> "${NumberFormat.getIntegerInstance().format(count)} times"
 }
 
-private fun hourLabel(hour: Int): String = when {
-    hour == 0 -> "12 am"
-    hour < 12 -> "$hour am"
-    hour == 12 -> "12 pm"
-    else -> "${hour - 12} pm"
+/** "19 Dec – 25 Dec". */
+internal fun weekRange(from: String, to: String, locale: Locale = Locale.getDefault()): String {
+    val format = DateTimeFormatter.ofPattern("d MMM", locale)
+    fun day(iso: String) = runCatching { LocalDate.parse(iso).format(format) }.getOrDefault(iso)
+    return "${day(from)} – ${day(to)}"
 }
 
 /** Seven bars, oldest to today, each as tall as that day's words. */
@@ -159,32 +158,6 @@ private fun WeekBars(days: List<Pair<String, Long>>) {
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(name, maxLines = 1, style = HamsType.small, color = if (index == days.lastIndex) c.text else c.muted)
-            }
-        }
-    }
-}
-
-/** A ranked list: the name, a bar as long as its share of the top one, and the count. */
-@Composable
-private fun Ranking(items: List<Counted>, empty: String, label: (String) -> String) {
-    val c = Tokens.colors
-    Panel(padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-        if (items.isEmpty()) {
-            Muted(empty)
-            return@Panel
-        }
-        val top = items.first().count.coerceAtLeast(1L)
-        items.forEach { item ->
-            Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(label(item.name), style = HamsType.written, color = c.text, maxLines = 1, modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(12.dp))
-                    Text("${item.count}", style = HamsType.small.copy(fontWeight = FontWeight.SemiBold), color = c.muted)
-                }
-                Spacer(Modifier.height(5.dp))
-                Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(c.active)) {
-                    Box(Modifier.fillMaxWidth((item.count.toFloat() / top).coerceIn(0.04f, 1f)).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(c.data))
-                }
             }
         }
     }

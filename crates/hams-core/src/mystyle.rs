@@ -359,28 +359,7 @@ impl StyleStats {
     }
 }
 
-// ---- the words they use most -----------------------------------------------------------
-
-/// A word and how many times it was written.
-#[derive(Debug, Clone, Default, Serialize, PartialEq)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-pub struct WordCount {
-    pub word: String,
-    pub count: u32,
-}
-
-/// The words a person uses most, this week and this month, worked out on the device from the
-/// kept messages. It is never sent anywhere: not to the AI, not to the account.
-#[derive(Debug, Clone, Default, Serialize, PartialEq)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-pub struct WordInsights {
-    /// The last 7 days.
-    pub week: Vec<WordCount>,
-    /// Everything kept (at most 30 days).
-    pub month: Vec<WordCount>,
-    /// Words used more than once this week that were not there before: what's on their mind now.
-    pub fresh: Vec<String>,
-}
+// ---- their own words -----------------------------------------------------------
 
 /// Small words every sentence has. They say nothing about a person, so they are left out.
 const COMMON: &[&str] = &[
@@ -433,49 +412,6 @@ fn words_in(text: &str) -> Vec<String> {
             long_enough && !w.chars().any(|c| c.is_ascii_digit()) && !COMMON.contains(&w.as_str())
         })
         .collect()
-}
-
-fn ranked(counts: BTreeMap<String, u32>, max: usize) -> Vec<WordCount> {
-    let mut list: Vec<WordCount> =
-        counts.into_iter().filter(|(_, count)| *count >= 2).map(|(word, count)| WordCount { word, count }).collect();
-    list.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.word.cmp(&b.word)));
-    list.truncate(max);
-    list
-}
-
-pub fn word_insights(samples: &[Sample], now: i64) -> WordInsights {
-    const SHOWN: usize = 8;
-    const FRESH_SHOWN: usize = 5;
-    let week_start = now - 7 * DAY_MS;
-    let (mut week, mut month, mut before): (BTreeMap<String, u32>, BTreeMap<String, u32>, BTreeMap<String, u32>) =
-        Default::default();
-    let mut earlier_messages = 0;
-    for sample in samples {
-        let recent = sample.created_at > week_start;
-        if !recent {
-            earlier_messages += 1;
-        }
-        for word in words_in(&sample.text) {
-            *month.entry(word.clone()).or_default() += 1;
-            if recent {
-                *week.entry(word).or_default() += 1;
-            } else {
-                *before.entry(word).or_default() += 1;
-            }
-        }
-    }
-    // "New this week" only means something once there is a before to compare with.
-    let fresh = if earlier_messages >= 10 {
-        ranked(week.clone(), usize::MAX)
-            .into_iter()
-            .filter(|w| !before.contains_key(&w.word))
-            .take(FRESH_SHOWN)
-            .map(|w| w.word)
-            .collect()
-    } else {
-        Vec::new()
-    };
-    WordInsights { week: ranked(week, SHOWN), month: ranked(month, SHOWN), fresh }
 }
 
 // ---- what the AI is shown --------------------------------------------------------------
@@ -654,8 +590,6 @@ pub struct StyleView {
     pub stats: StyleStats,
     /// `stats` as sentences.
     pub facts: Vec<String>,
-    /// The words they use most. Stays on this device.
-    pub words: WordInsights,
     pub studied_at: Option<i64>,
     pub new_messages: u32,
     pub readiness: Readiness,
@@ -683,7 +617,6 @@ pub fn view(store: &Store, settings: &Settings, ai_ready: bool) -> AppResult<Sty
         can_study: settings.style_study && ai_ready && ready,
         guide,
         facts: live.facts(),
-        words: word_insights(&kept, now),
         stats: live,
         studied_at: profile.as_ref().map(|p| p.studied_at),
         new_messages,
@@ -842,51 +775,6 @@ mod tests {
 
     fn samples(texts: &[&str]) -> Vec<Sample> {
         texts.iter().map(|t| sample(t)).collect()
-    }
-
-    fn at(days_ago: i64, text: &str) -> Sample {
-        Sample { created_at: 100 * DAY_MS - days_ago * DAY_MS, source: "typed".into(), app: "chat".into(), text: text.into() }
-    }
-
-    #[test]
-    fn top_words_skip_small_words_links_and_numbers() {
-        let now = 100 * DAY_MS;
-        let kept = vec![
-            at(1, "the meeting is tomorrow, meeting at 9876543210 http://x.com/meeting"),
-            at(2, "Meeting notes are ready, sending notes now"),
-            at(3, "don't forget the notes"),
-        ];
-        let words = word_insights(&kept, now);
-        let list: Vec<(&str, u32)> = words.week.iter().map(|w| (w.word.as_str(), w.count)).collect();
-        // "meeting" x3 (the link's copy is masked), "notes" x3; "the", "don't" and the number are not words.
-        assert_eq!(list, vec![("meeting", 3), ("notes", 3)]);
-        assert_eq!(words.month, words.week);
-        assert!(words.fresh.is_empty(), "nothing earlier to compare with");
-    }
-
-    #[test]
-    fn week_and_month_are_counted_apart_and_new_words_are_found() {
-        let now = 100 * DAY_MS;
-        let mut kept = Vec::new();
-        for i in 0..12 {
-            kept.push(at(10 + i, "pushing the deploy again, deploy failed"));
-        }
-        kept.push(at(1, "wedding shopping saturday, wedding venue booked"));
-        kept.push(at(2, "deploy done, wedding cake sorted"));
-        let words = word_insights(&kept, now);
-        assert_eq!(words.week[0], WordCount { word: "wedding".into(), count: 3 });
-        assert!(words.week.iter().all(|w| w.word != "failed"), "older words stay out of the week");
-        assert_eq!(words.month[0].word, "deploy");
-        assert_eq!(words.fresh, vec!["wedding"], "deploy was there before, wedding was not");
-    }
-
-    #[test]
-    fn words_in_other_scripts_count_and_one_off_words_do_not() {
-        let now = 100 * DAY_MS;
-        let kept = vec![at(1, "ഇന്ന് ശരി ഇന്ന്"), at(1, "ഇന്ന് ok hello")];
-        let words = word_insights(&kept, now);
-        assert_eq!(words.week.len(), 1);
-        assert_eq!(words.week[0], WordCount { word: "ഇന്ന്".into(), count: 3 });
     }
 
     #[test]

@@ -26,5 +26,11 @@ Moved out of CLAUDE.md verbatim.
 ### Writing-style guide (My style, 2026-12-20)
 The one thing the account server holds that comes from what a person wrote: a short description of how they write (`style_profiles`: `guide` ≤ 1,000 characters of plain text, `stats` ≤ 2,000 characters of counts, `studied_at`, `updated_at`; migration `0003_style.sql`). It is written on a device after the person said yes, so that their other devices can write like them. The messages it was made from never leave the device except, with that yes, about 40 of them (addresses, links and long numbers hidden) to the person's own AI. Routes: `GET`/`PUT`/`DELETE /v1/me/style`, apps only (browser sessions get 403), 60 calls an hour, deleted with the account. Client: `AccountState::style_*` and `mystyle::sync` in `hams-core`. Privacy pages, the deletion page and Play's Data safety form must keep saying this.
 
-**Your words** (the top words this week and this month, and "new this week") are counted on the device from the kept messages (`mystyle::word_insights`, shown on both My style screens). They are not part of `StyleProfile`, so they are never studied, synced or sent anywhere; keep them out of it. Forget removes the messages and so the words. The `stats` on the account are the ones from the last study; the screens show live ones.
+The My style screens show what Hams noticed (`StyleStats::facts`), counted on the device. The words a person says most are in the weekly wrap (`hams-core/src/insights.rs`), not here. The `stats` on the account are the ones from the last study; the screens show live ones.
 
+
+## Anonymous usage counts (PostHog, 2026-12-24)
+
+`hams-core/src/analytics.rs`, one `POST` per event to PostHog's capture API (no SDK). Off until `Settings.share_usage` is `Some(true)`: Hams asks once, on its own screen right after the welcome one (people set up earlier are asked on Home), and the switch is in Your data (desktop) and Privacy (Android). Events are the `Event` enum (`app_started` with setup in fixed words, `dictation`, `dictation_failed`, `feature_used`, `setup_step`), which has no text field; a test lists every property sent. The id is random, kept under `usage_id`, deleted on a no and by Delete everything. `KEY` empty means nothing is asked or sent. Private fields are not counted.
+
+Before a release with a key: publish both privacy pages, update Play's Data safety form (app interactions and an ID, optional, not linked to identity), and turn on **Discard client IP data** in the PostHog project.

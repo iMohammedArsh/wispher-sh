@@ -10,6 +10,7 @@
   import LearnHams from "../components/LearnHams.svelte";
   import RewriteMenu from "../components/RewriteMenu.svelte";
   import TeachWord from "../components/TeachWord.svelte";
+  import WeeklyWrap from "../components/WeeklyWrap.svelte";
 
   let stats = $state.raw<Stats | null>(null);
   let recent = $state.raw<HistoryItem[]>([]);
@@ -108,6 +109,9 @@
     if (settings && (await app.save({ speech: { ...settings.speech, engine: "auto" } }))) dismissAuto();
   }
 
+  // Asked once, after the first dictation. Nothing is sent unless they say yes.
+  const usageOffer = $derived(!!app.view?.usage_available && !!last && settings?.share_usage == null);
+
   async function recheckPermissions() {
     await api.requestAccessibility().catch(() => {});
     setTimeout(() => void app.refreshPermissions(), 1500);
@@ -144,6 +148,14 @@
       <span class="grow">New: Automatic speech. Your Mac writes when it has a model for your languages. Otherwise the recording is sent to Hams cloud.</span>
       <button onclick={useAutomatic}>Use Automatic</button>
       <button class="ghost" onclick={dismissAuto}>Not now</button>
+    </div>
+  {/if}
+
+  {#if usageOffer && !oneKeyTip && !autoOffer}
+    <div class="notice tip">
+      <span class="grow">Help improve Hams? Send anonymous counts, such as how often you dictate and in which language. Never what you say or type.</span>
+      <button onclick={() => app.save({ share_usage: true })}>Share</button>
+      <button class="ghost" onclick={() => app.save({ share_usage: false })}>No thanks</button>
     </div>
   {/if}
 
@@ -239,6 +251,8 @@
       </ol>
     {/if}
   </section>
+
+  <WeeklyWrap />
 
   <!-- After the first dictation and a finished setup: what else Hams can do, ticked off as it is tried. -->
   {#if last && accessOk && micOk && modelReady}

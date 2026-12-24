@@ -97,7 +97,7 @@ private val BAR_CLEARANCE = 108.dp
 
 /**
  * Home is the words: what you said, small, and what Hams wrote, very large, with one wide
- * mic under it. One line above opens your numbers; "Earlier" opens everything said before.
+ * mic under it. One line above opens your week; "Earlier" opens everything said before.
  */
 @Composable
 fun HomeScreen(
@@ -112,7 +112,7 @@ fun HomeScreen(
     LaunchedEffect(Unit) { model.refreshCloudUsage() }
     when (page) {
         HomePage.Words -> WordsPage(model, setPage, requestMic, openSettings)
-        HomePage.Numbers -> NumbersPage(model, { openSettings("cloud") }) { setPage(HomePage.Words) }
+        HomePage.Numbers -> NumbersPage(model) { setPage(HomePage.Words) }
         HomePage.History -> HistoryPage(model) { setPage(HomePage.Words) }
     }
 }
@@ -205,6 +205,10 @@ private fun WordsPage(
                 // Setup is done and there has been a first dictation: what else Hams can do.
                 if (setup.complete && model.recent.isNotEmpty() && !listening) LearnHams(model, openSettings, Modifier.padding(bottom = 12.dp))
                 if (model.myStyle?.offer == true && !listening) StyleReadyCard(openSettings, Modifier.padding(bottom = 12.dp))
+                // Asked once, after the first dictation. Nothing is sent unless they say yes.
+                if (model.usageAvailable && model.settings?.shareUsage == null && model.recent.isNotEmpty() && !listening) {
+                    UsageOfferCard(model, Modifier.padding(bottom = 12.dp))
+                }
             }
         }
 
@@ -250,16 +254,31 @@ private fun Header(model: AppModel, openSettings: (String) -> Unit) {
     }
 }
 
+@Composable
+private fun UsageOfferCard(model: AppModel, modifier: Modifier) {
+    val c = Tokens.colors
+    Panel(modifier, color = c.dataSoft, padding = PaddingValues(16.dp)) {
+        Text("Help improve Hams?", style = HamsType.section, color = c.text)
+        Spacer(Modifier.height(4.dp))
+        Muted("Send anonymous counts, such as how often you dictate and in which language. Never what you say or type.")
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+            Action("Share") { model.save { edit { put("share_usage", true) } } }
+            Action("No thanks") { model.save { edit { put("share_usage", false) } } }
+        }
+    }
+}
+
 /** One line: the words of the last seven days, with a bar for each. Tap for the rest. */
 @Composable
 private fun NumbersLine(model: AppModel, open: () -> Unit) {
     val c = Tokens.colors
     val insights = model.insights ?: return
-    val words = UsageWords.count(insights.week.words.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+    val words = UsageWords.count(insights.weekWords.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
     val busiest = (insights.weekDays.maxOfOrNull { it.second } ?: 0L).coerceAtLeast(1L)
     Row(
         Modifier.fillMaxWidth().padding(top = 16.dp).height(84.dp).clip(RoundedCornerShape(24.dp)).background(c.surface)
-            .semantics(mergeDescendants = true) { contentDescription = "$words words this week. Open your numbers" }
+            .semantics(mergeDescendants = true) { contentDescription = "$words words this week. Open your week" }
             .bounceClick(onClick = open).padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -446,9 +465,9 @@ private fun LockHint(listening: Boolean, locked: Boolean, drag: VoiceDrag, modif
     }
 }
 
-/** Behind "Your numbers": back, then the counts. */
+/** Behind the numbers line: back, then the week. */
 @Composable
-private fun NumbersPage(model: AppModel, openCloud: () -> Unit, back: () -> Unit) {
+private fun NumbersPage(model: AppModel, back: () -> Unit) {
     val c = Tokens.colors
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -457,10 +476,10 @@ private fun NumbersPage(model: AppModel, openCloud: () -> Unit, back: () -> Unit
         Row(verticalAlignment = Alignment.CenterVertically) {
             RoundIcon(R.drawable.ic_back, back, description = "Back to home", size = 48.dp, container = c.surface)
             Spacer(Modifier.width(12.dp))
-            Text("Your numbers", style = HamsType.heading, color = c.text)
+            Text("Your week", style = HamsType.heading, color = c.text)
         }
         Spacer(Modifier.height(20.dp))
-        InsightsBody(model, openCloud)
+        InsightsBody(model)
     }
 }
 

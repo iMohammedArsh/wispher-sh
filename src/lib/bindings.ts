@@ -121,6 +121,11 @@ export type CloudUsage_Serialize = {
 	fetched_at: number,
 };
 
+export type Counted = {
+	name: string,
+	count: number,
+};
+
 export type DeliveryMode = 
 /**  Paste, then put the user's previous clipboard back. */
 "paste_restore" | 
@@ -182,6 +187,18 @@ export type HotkeyMode =
 export type Kind = "dictate" | "command" | 
 /**  A long voice note: transcribed in chunks, summarised, saved to Notes, never pasted. */
 "note";
+
+export type LanguageUse = {
+	/**
+	 *  The language code. More than one when they share their letters (English and Malay),
+	 *  so the text can't tell them apart.
+	 */
+	codes: string[],
+	/**  Dictations in it. */
+	times: number,
+	/**  The words said most in it, most first. Little words ("the", "and") are left out. */
+	words: string[],
+};
 
 /**  Microphone permission as the OS reports it, without opening the mic. */
 export type MicPermission = "granted" | "denied" | 
@@ -321,6 +338,8 @@ export type SettingsView_Deserialize = {
 	platform: Platform,
 	hotkey_error?: string | null,
 	hotkey_mode: HotkeyMode,
+	/**  This build can send anonymous usage counts, so it is worth asking. */
+	usage_available: boolean,
 };
 
 export type SettingsView_Serialize = {
@@ -329,6 +348,8 @@ export type SettingsView_Serialize = {
 	platform: Platform,
 	hotkey_error: string | null,
 	hotkey_mode: HotkeyMode,
+	/**  This build can send anonymous usage counts, so it is worth asking. */
+	usage_available: boolean,
 };
 
 export type Settings_Deserialize = {
@@ -388,6 +409,11 @@ export type Settings_Deserialize = {
 	 *  while, to write their style guide. Off until they say yes.
 	 */
 	style_study?: boolean,
+	/**
+	 *  Send anonymous usage counts (see `analytics`). `None` until the person answers; nothing
+	 *  is sent unless it is `Some(true)`.
+	 */
+	share_usage?: boolean | null,
 	/**  Opt-in: re-read the field Hams pasted into and learn from corrections made there. */
 	learn_from_fields?: boolean,
 	/**
@@ -458,6 +484,11 @@ export type Settings_Serialize = {
 	 *  while, to write their style guide. Off until they say yes.
 	 */
 	style_study: boolean,
+	/**
+	 *  Send anonymous usage counts (see `analytics`). `None` until the person answers; nothing
+	 *  is sent unless it is `Some(true)`.
+	 */
+	share_usage: boolean | null,
 	/**  Opt-in: re-read the field Hams pasted into and learn from corrections made there. */
 	learn_from_fields: boolean,
 	/**
@@ -731,8 +762,6 @@ export type StyleView_Deserialize = {
 	stats: StyleStats_Deserialize,
 	/**  `stats` as sentences. */
 	facts: string[],
-	/**  The words they use most. Stays on this device. */
-	words: WordInsights,
 	studied_at?: number | null,
 	new_messages: number,
 	readiness: Readiness,
@@ -760,8 +789,6 @@ export type StyleView_Serialize = {
 	stats: StyleStats_Serialize,
 	/**  `stats` as sentences. */
 	facts: string[],
-	/**  The words they use most. Stays on this device. */
-	words: WordInsights,
 	studied_at: number | null,
 	new_messages: number,
 	readiness: Readiness,
@@ -792,21 +819,17 @@ export type UpdateProgress_Serialize = {
 	total: number | null,
 };
 
-/**  A word and how many times it was written. */
-export type WordCount = {
-	word: string,
-	count: number,
-};
-
-/**
- *  The words a person uses most, this week and this month, worked out on the device from the
- *  kept messages. It is never sent anywhere: not to the AI, not to the account.
- */
-export type WordInsights = {
-	/**  The last 7 days. */
-	week: WordCount[],
-	/**  Everything kept (at most 30 days). */
-	month: WordCount[],
-	/**  Words used more than once this week that were not there before: what's on their mind now. */
-	fresh: string[],
+/**  The week that just ended, Saturday to Friday. */
+export type Wrap = {
+	/**  First and last local date covered. */
+	from: string,
+	to: string,
+	words: number,
+	dictations: number,
+	/**
+	 *  Styles by times used, most first. The name is the style id; "mine" is My style,
+	 *  counting the keyboard's Mine button too.
+	 */
+	styles: Counted[],
+	languages: LanguageUse[],
 };

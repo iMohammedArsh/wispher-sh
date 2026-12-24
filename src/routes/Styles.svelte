@@ -17,10 +17,6 @@
   let trying = $state(false);
   /** How far Hams has got with learning how the person writes. */
   let mine = $state<StyleView | null>(null);
-  let wordSpan = $state<"week" | "month">("week");
-  // Show the month when the week has nothing repeated yet.
-  const topWords = $derived(mine ? (mine.words[wordSpan].length ? mine.words[wordSpan] : mine.words.month) : []);
-  const topCount = $derived(Math.max(1, ...topWords.map((w) => w.count)));
   let studying = $state(false);
   let mineError = $state("");
 
@@ -253,25 +249,8 @@
                   <div><button onclick={() => app.openSettings("ai")}>Set up AI first</button></div>
                 {/if}
               {/if}
-              {#if mine.words.month.length || mine.facts.length}
+              {#if mine.facts.length}
                 <div class="insights">
-                  {#if mine.words.month.length}
-                    <div class="spread">
-                      <strong>Your words</strong>
-                      <span class="seg" role="group" aria-label="Period">
-                        <button class="small" class:on={wordSpan === "week"} aria-pressed={wordSpan === "week"} onclick={() => (wordSpan = "week")}>This week</button>
-                        <button class="small" class:on={wordSpan === "month"} aria-pressed={wordSpan === "month"} onclick={() => (wordSpan = "month")}>This month</button>
-                      </span>
-                    </div>
-                    <ol class="words">
-                      {#each topWords as w (w.word)}
-                        <li><span class="w">{w.word}</span><span class="bar"><i style="width: {(w.count / topCount) * 100}%"></i></span><span class="n num">{w.count}</span></li>
-                      {/each}
-                    </ol>
-                    {#if mine.words.fresh.length}
-                      <p class="small muted">New this week: {mine.words.fresh.join(", ")}</p>
-                    {/if}
-                  {/if}
                   {#each mine.facts as fact (fact)}<p class="small muted fact">{fact}</p>{/each}
                   <p class="small muted">Worked out on this computer from your messages. It never leaves it.</p>
                 </div>
@@ -392,15 +371,6 @@
   .progress i { display: block; height: 100%; background: var(--text); border-radius: 999px; }
   .forget { gap: 12px; }
   .insights { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--rule); padding-top: 12px; }
-  .seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 999px; }
-  .seg button { border: none; background: transparent; border-radius: 999px; height: 24px; padding: 0 10px; color: var(--muted); }
-  .seg button.on { background: var(--active); color: var(--text); }
-  .words { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-  .words li { display: grid; grid-template-columns: 110px minmax(0, 1fr) 28px; align-items: center; gap: 10px; font-size: 13px; }
-  .words .w { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .words .bar { height: 6px; border-radius: 999px; background: var(--active); overflow: hidden; }
-  .words .bar i { display: block; height: 100%; background: var(--text); border-radius: 999px; }
-  .words .n { text-align: right; color: var(--muted); }
   .fact { margin: 0; }
   textarea { font-size: 13px; }
   .try { display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--rule); padding-top: 16px; }

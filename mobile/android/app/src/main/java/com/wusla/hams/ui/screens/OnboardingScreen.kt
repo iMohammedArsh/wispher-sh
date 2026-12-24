@@ -74,10 +74,13 @@ import com.wusla.hams.ui.showKeyboardPicker
 import com.wusla.hams.ui.theme.HamsType
 import com.wusla.hams.ui.theme.Tokens
 
-private enum class Step { Welcome, Language, Keyboard, Select, Mic, Model, Try }
+private enum class Step(val counted: String?) {
+    Welcome(null), Share(null), Language("language"), Keyboard("keyboard"), Select("keyboard_choose"),
+    Mic("microphone"), Model("speech"), Try("try"),
+}
 
 /**
- * First run, one thing per screen: hello, the languages you speak, turn on
+ * First run, one thing per screen: hello, the usage-counts question, the languages you speak, turn on
  * the keyboard, switch to it, allow the mic, get the speech pack that suits
  * your languages, then dictate and see what Hams wrote. Steps that are already
  * done are skipped; coming back from Android settings moves on by itself.
@@ -91,12 +94,20 @@ fun OnboardingScreen(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, o
     TryFieldLifecycle()
 
     fun nextAfter(current: Step): Step = when {
+        current < Step.Share && model.usageAvailable && model.settings?.shareUsage == null -> Step.Share
         current < Step.Language && model.settings?.languages.isNullOrEmpty() -> Step.Language
         current < Step.Keyboard && !setup.keyboardEnabled -> Step.Keyboard
         current < Step.Select && !setup.keyboardSelected -> Step.Select
         current < Step.Mic && !setup.micAllowed -> Step.Mic
         current < Step.Model && !setup.speechReady -> Step.Model
         else -> Step.Try
+    }
+
+    // Which screens people reach, so we can see where setup loses them. Sent only after a yes.
+    LaunchedEffect(step) { step.counted?.let(model::setupStep) }
+    fun finish(how: String) {
+        model.setupStep(how)
+        onDone()
     }
 
     // A step got done (often in Android settings): move on.
@@ -120,9 +131,11 @@ fun OnboardingScreen(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, o
             .padding(horizontal = 24.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-            Dots(step.ordinal, Step.entries.size, Modifier.weight(1f))
+            val dots = Step.entries.filter { it != Step.Share || model.usageAvailable }
+            Dots(dots.indexOf(step), dots.size, Modifier.weight(1f))
             // Skipping with things missing leaves a keyboard that can't type: say so first.
-            if (step != Step.Try) LinkButton("Skip", { if (setup.complete) onDone() else confirmSkip = true }, color = c.muted)
+            // The question has its own two answers, so no Skip beside them.
+            if (step != Step.Try && step != Step.Share) LinkButton("Skip", { if (setup.complete) finish("skipped") else confirmSkip = true }, color = c.muted)
         }
 
         AnimatedContent(
@@ -140,6 +153,16 @@ fun OnboardingScreen(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, o
                     title = "Talk, and it's written.",
                     body = "Hold the green button and speak like you normally would. Hams takes out the ums, fixes the punctuation and types it for you. It can all run on this phone, so your voice never has to leave it.",
                 ) { PrimaryButton("Get started", { step = nextAfter(Step.Welcome) }, Modifier.fillMaxWidth()) }
+
+                Step.Share -> Page(
+                    visual = { Art(Drawings.hello) },
+                    title = "Help improve Hams?",
+                    body = "Share anonymous counts, so we can see where Hams works and where people get stuck: which setup screen you reach, how often you dictate and in which language, and which features you use.\n\nNever your voice, what you say or type, or your email. You can change this under You, Privacy.",
+                ) {
+                    QuietButton("Share", { model.answerUsage(true) { step = nextAfter(Step.Share) } }, Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp))
+                    QuietButton("No thanks", { model.answerUsage(false) { step = nextAfter(Step.Share) } }, Modifier.fillMaxWidth())
+                }
 
                 Step.Language -> LanguagePage(model) { step = nextAfter(Step.Language) }
 
@@ -199,11 +222,11 @@ fun OnboardingScreen(model: AppModel, requestMic: ((Boolean) -> Unit) -> Unit, o
 
                 Step.Model -> ModelPage(model)
 
-                Step.Try -> TryPage(model, onDone)
+                Step.Try -> TryPage(model) { finish("done") }
             }
         }
     }
-    if (confirmSkip) SkipDialog(onSkip = onDone, onStay = { confirmSkip = false })
+    if (confirmSkip) SkipDialog(onSkip = { finish("skipped") }, onStay = { confirmSkip = false })
 }
 
 @Composable

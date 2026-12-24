@@ -83,7 +83,7 @@ fun YouIndex(model: AppModel, setArea: (String) -> Unit) {
             "My style", if (model.myStyle?.guide != null) "Learned" else if (model.myStyle?.ready == true) "Ready" else "",
             { setArea("mystyle") }, "Hams learns how you write, so it can write like you", icon = R.drawable.ic_wand,
         )
-        ValueRow("Insights", "", { setArea("insights") }, "Your most used words and styles, by week", icon = R.drawable.ic_sparkle)
+        ValueRow("Weekly wrap", "", { setArea("insights") }, "Last week's top words, languages and styles", icon = R.drawable.ic_sparkle)
         ValueRow("Backup", "", { setArea("backup") }, "Save your dictations and streak to a file, or restore them", icon = R.drawable.ic_shield)
     }
 

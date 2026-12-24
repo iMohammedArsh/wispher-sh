@@ -17,7 +17,7 @@ mod updater;
 
 // The engine lives in hams-core (shared with the mobile apps); re-exported so
 // desktop code keeps using `crate::controller`, `crate::settings` and so on.
-pub(crate) use hams_core::{notes, account, cloud_usage, controller, error, input, llm, mystyle, paths, rules, settings, store, stt, text};
+pub(crate) use hams_core::{notes, account, cloud_usage, controller, error, input, insights, llm, mystyle, paths, rules, settings, store, stt, text};
 
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
@@ -175,6 +175,14 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
+    // Anonymous usage counts, only if they said yes.
+    {
+        let state = app.state::<AppState>();
+        hams_core::analytics::set_app_version(&app.package_info().version.to_string());
+        let settings = state.settings.get();
+        hams_core::analytics::track(&settings, &state.store, hams_core::analytics::Event::app_started(&settings));
+    }
+
     // The writing style (My style) follows the person between devices: a minute after start, then
     // every few hours, send what changed here and take what changed elsewhere.
     {
@@ -307,6 +315,8 @@ pub fn run() {
             commands::history_delete,
             commands::history_clear,
             commands::stats,
+            commands::weekly_wrap,
+            commands::setup_step,
             commands::dictionary,
             commands::dictionary_upsert,
             commands::dictionary_delete,

@@ -23,6 +23,7 @@ export type Settings = Rust.Settings_Serialize;
 export type SettingsView = Rust.SettingsView_Serialize;
 export type HistoryItem = Rust.HistoryItem;
 export type Stats = Rust.Stats;
+export type Wrap = Rust.Wrap;
 export type Note = Rust.Note_Serialize;
 export type NoteOptions = Rust.NoteOptions_Serialize;
 export type Project = Rust.Project;
@@ -105,6 +106,8 @@ export const api = {
   historyDelete: (id: number) => call<void>("history_delete", { id }),
   historyClear: () => call<void>("history_clear"),
   stats: () => call<Stats>("stats"),
+  weeklyWrap: () => call<Wrap>("weekly_wrap"),
+  setupStep: (step: string) => call<void>("setup_step", { step }),
   dictionary: () => call<DictionaryEntry[]>("dictionary"),
   dictionaryUpsert: (term: string, replacement: string | null) =>
     call<void>("dictionary_upsert", { term, replacement }),

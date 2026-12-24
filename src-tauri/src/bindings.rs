@@ -14,6 +14,7 @@ use crate::accounts::AccountStatus;
 use crate::cloud_usage::CloudUsage;
 use crate::commands::{ModelProgress, RestyleResult, SettingsView, SpeechProbe, SpeechStatus, StyleInfo};
 use crate::controller::Status;
+use crate::insights::Wrap;
 use crate::mystyle::StyleView;
 use crate::notes::NoteOptions;
 use crate::platform::Permissions;
@@ -31,6 +32,7 @@ fn generate() -> String {
         .register::<Status>()
         .register::<HistoryItem>()
         .register::<Stats>()
+        .register::<Wrap>()
         .register::<Note>()
         .register::<NoteOptions>()
         .register::<Project>()

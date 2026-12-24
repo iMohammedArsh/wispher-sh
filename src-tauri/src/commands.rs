@@ -7,6 +7,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
 use crate::controller::{Input, Status};
+use crate::insights::Wrap;
+use hams_core::analytics::{self, Event, Feature};
 use crate::error::{AppError, AppResult};
 use crate::llm::styles::Style;
 use crate::llm::{self, LlmClient, Polisher, Task};
@@ -27,6 +29,8 @@ pub struct SettingsView {
     platform: Platform,
     hotkey_error: Option<String>,
     hotkey_mode: platform::HotkeyMode,
+    /// This build can send anonymous usage counts, so it is worth asking.
+    usage_available: bool,
 }
 
 #[derive(Serialize)]
@@ -47,6 +51,7 @@ pub fn get_settings(state: State<AppState>) -> SettingsView {
         platform: if cfg!(target_os = "macos") { Platform::Macos } else { Platform::Windows },
         hotkey_error: state.hotkey_error.lock().clone(),
         hotkey_mode: platform::hotkey_mode(),
+        usage_available: hams_core::analytics::configured(),
     }
 }
 
@@ -306,6 +311,7 @@ pub async fn history_restyle(state: State<'_, AppState>, id: i64, style: Style) 
     let polisher = state.polisher_for(&settings);
     let restyled = crate::controller::restyle(&source, style, &settings, &dictionary, polisher.as_ref()).await?;
     state.store.restyle_history(id, &restyled.text, style.id())?;
+    analytics::track(&settings, &state.store, Event::Used(Feature::Rewrite));
     Ok(RestyleResult { text: restyled.text, polished: restyled.polished })
 }
 
@@ -340,13 +346,29 @@ pub fn stats(state: State<AppState>) -> AppResult<Stats> {
 }
 
 #[tauri::command]
+pub fn weekly_wrap(state: State<AppState>) -> AppResult<Wrap> {
+    let spoken = hams_core::insights::spoken(&state.settings.get());
+    Ok(state.store.insights(&spoken)?.wrap)
+}
+
+/// A setup screen was reached. Counted only if they said yes to usage counts.
+#[tauri::command]
+pub fn setup_step(state: State<AppState>, step: String) {
+    if let Some(event) = Event::setup(&step) {
+        analytics::track(&state.settings.get(), &state.store, event);
+    }
+}
+
+#[tauri::command]
 pub fn dictionary(state: State<AppState>) -> AppResult<Vec<DictionaryEntry>> {
     state.store.dictionary()
 }
 
 #[tauri::command]
 pub fn dictionary_upsert(state: State<AppState>, term: String, replacement: Option<String>) -> AppResult<()> {
-    state.store.upsert_dictionary(&term, replacement.as_deref(), "user")
+    state.store.upsert_dictionary(&term, replacement.as_deref(), "user")?;
+    analytics::track(&state.settings.get(), &state.store, Event::Used(Feature::WordSaved));
+    Ok(())
 }
 
 #[tauri::command]
@@ -371,7 +393,9 @@ pub fn snippets(state: State<AppState>) -> AppResult<Vec<Snippet>> {
 
 #[tauri::command]
 pub fn snippet_upsert(state: State<AppState>, trigger: String, expansion: String) -> AppResult<()> {
-    state.store.upsert_snippet(&trigger, &expansion)
+    state.store.upsert_snippet(&trigger, &expansion)?;
+    analytics::track(&state.settings.get(), &state.store, Event::Used(Feature::SnippetSaved));
+    Ok(())
 }
 
 #[tauri::command]
@@ -608,6 +632,7 @@ pub async fn study_style(app: AppHandle, state: State<'_, AppState>) -> AppResul
     }
     let polisher = state.polisher_for(&state.settings.get());
     mystyle::study(&state.store, &state.settings, polisher.as_ref()).await?;
+    analytics::track(&state.settings.get(), &state.store, Event::Used(Feature::MyStyleMade));
     let _ = app.emit("data-changed", ());
     // Send it to the account now; the next sync does it if this can't.
     if let Err(error) = mystyle::sync(&state.store, &state.settings, &state.account).await {

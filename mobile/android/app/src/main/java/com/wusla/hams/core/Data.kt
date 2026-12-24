@@ -60,24 +60,33 @@ data class Stats(
 
 data class Counted(val name: String, val count: Long)
 
-/** Everything counted over one stretch of time (this week, or all time). */
-data class InsightPeriod(
+/** Dictations in one language, or in several that share their letters, and the words said most. */
+data class LanguageUse(val codes: List<String>, val times: Long, val words: List<String>)
+
+/** The week that just ended, Saturday to Friday. */
+data class Wrap(
+    /** Local dates "YYYY-MM-DD". */
+    val from: String,
+    val to: String,
     val words: Long,
     val dictations: Long,
-    val activeDays: Long,
-    val topWords: List<Counted>,
-    val topStyles: List<Counted>,
-    val topApps: List<Counted>,
-    /** Local hour 0–23 with the most dictations. */
-    val busiestHour: Int?,
-)
+    /** Style id and times used; "mine" is My style, the keyboard's Mine button included. */
+    val styles: List<Counted>,
+    val languages: List<LanguageUse>,
+) {
+    val empty get() = dictations == 0L && styles.isEmpty()
+
+    /** My style first, listed even when it wasn't used. */
+    val styleRows: List<Counted>
+        get() = listOf(styles.firstOrNull { it.name == "mine" } ?: Counted("mine", 0)) + styles.filter { it.name != "mine" }
+}
 
 data class Insights(
-    val week: InsightPeriod,
-    val previousWeekWords: Long,
-    /** The last seven days, oldest first: local date "YYYY-MM-DD" → words. */
+    /** Words written in the last seven days, today included. */
+    val weekWords: Long,
+    /** Those seven days, oldest first: local date "YYYY-MM-DD" → words. */
     val weekDays: List<Pair<String, Long>>,
-    val allTime: InsightPeriod,
+    val wrap: Wrap,
 )
 
 /** What a restored backup added. */
@@ -146,19 +155,22 @@ object Parse {
     private fun counted(array: JSONArray?): List<Counted> =
         array?.map { Counted(it.getString("name"), it.getLong("count")) } ?: emptyList()
 
-    private fun period(o: JSONObject) = InsightPeriod(
-        o.optLong("words"), o.optLong("dictations"), o.optLong("active_days"),
-        counted(o.optJSONArray("top_words")), counted(o.optJSONArray("top_styles")), counted(o.optJSONArray("top_apps")),
-        if (o.isNull("busiest_hour")) null else o.optInt("busiest_hour"),
+    private fun strings(array: JSONArray?): List<String> =
+        (0 until (array?.length() ?: 0)).map { array!!.getString(it) }
+
+    private fun wrap(o: JSONObject) = Wrap(
+        o.optString("from"), o.optString("to"), o.optLong("words"), o.optLong("dictations"),
+        counted(o.optJSONArray("styles")),
+        o.optJSONArray("languages")?.map { LanguageUse(strings(it.optJSONArray("codes")), it.optLong("times"), strings(it.optJSONArray("words"))) }
+            ?: emptyList(),
     )
 
     fun insights(json: String): Insights = JSONObject(json).let {
         val days = it.optJSONArray("week_days")
         Insights(
-            period(it.getJSONObject("week")),
-            it.optLong("previous_week_words"),
+            it.optLong("week_words"),
             (0 until (days?.length() ?: 0)).mapNotNull { i -> days?.optJSONArray(i)?.let { d -> d.optString(0) to d.optLong(1) } },
-            period(it.getJSONObject("all_time")),
+            wrap(it.getJSONObject("wrap")),
         )
     }
 
@@ -242,6 +254,8 @@ class SettingsDoc(val json: JSONObject, val hasApiKey: Boolean) {
     val keepHistoryDays: Int? get() = if (json.isNull("keep_history_days")) null else json.optInt("keep_history_days")
     val doubleTapLock get() = json.optBoolean("double_tap_lock", true)
     val onboardingDone get() = json.optBoolean("onboarding_done", false)
+    /** Anonymous usage counts: null until the person answers. */
+    val shareUsage: Boolean? get() = if (json.isNull("share_usage")) null else json.optBoolean("share_usage")
     val ai: JSONObject get() = json.optJSONObject("ai") ?: JSONObject()
     val aiProvider get() = ai.optString("provider", "off")
     val aiModel get() = ai.optString("model")

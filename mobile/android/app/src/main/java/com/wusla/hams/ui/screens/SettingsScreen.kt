@@ -5,6 +5,7 @@ import androidx.compose.ui.platform.LocalContext
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -405,6 +406,17 @@ private fun PrivacyArea(model: AppModel) {
     Spacer(Modifier.height(12.dp))
     Panel {
         Muted("Full policy: hams.wusla.co/privacy")
+    }
+    val s = model.settings
+    if (s != null && model.usageAvailable) {
+        Spacer(Modifier.height(12.dp))
+        Panel(padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
+            SwitchRow(
+                "Share anonymous usage counts",
+                "Which setup screens you reached, that you dictated, roughly how long, the style, languages, speech engine and which features you use. Never what you said or typed, and not linked to your account.",
+                s.shareUsage == true, { v -> model.save { edit { put("share_usage", v) } } },
+            )
+        }
     }
     YourDataSection(model)
 }

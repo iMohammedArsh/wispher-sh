@@ -70,7 +70,7 @@
         { id: "output", label: "Output", sub: "What happens to the text once it's written." },
         { id: "ai", label: "AI polish", sub: "Optional. Fixes grammar, follows each app's style, edits selected text and summarises notes. Only text is sent, never audio." },
         { id: "learning", label: "Learning", sub: "Hams learns your words from corrections. It only suggests; you approve each one in Dictionary." },
-        { id: "privacy", label: "Your data", sub: "How long History is kept, a copy of what Hams holds, and deleting it all. All of it is on this computer only." },
+        { id: "privacy", label: "Your data", sub: "How long History is kept, a copy of what Hams holds, and deleting it all. What you dictate is kept on this computer only." },
         { id: "updates", label: "Updates", sub: "New versions are signed, and Hams checks the signature before installing anything." },
         { id: "health", label: "Health", sub: "Whether everything Hams needs is working, with a fix for each thing that isn't." },
       ] satisfies { id: SettingsArea; label: string; sub: string }[]
@@ -707,6 +707,11 @@
         {/if}
 
       {:else if area.id === "privacy"}
+        {#if app.view?.usage_available}
+          <div class="panel">
+            {@render toggle("Share anonymous usage counts", "Which setup screens you reached, that you dictated, roughly how long, the style, languages, speech engine and which features you use. Never what you say or type, and not linked to your account.", s.share_usage === true, (v) => app.save({ share_usage: v }))}
+          </div>
+        {/if}
         <div class="panel">
           <label class="field">
             <span>Keep History</span>

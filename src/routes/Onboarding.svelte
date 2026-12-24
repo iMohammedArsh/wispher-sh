@@ -18,11 +18,15 @@
 
   const s = $derived(app.settings);
   const permissions = $derived(app.permissions);
-  const steps = $derived(
-    permissions?.applicable === false
-      ? ["Welcome", "Speech", "Try it"]
-      : ["Welcome", "Permissions", "Speech", "Try it"],
-  );
+  // Decided once: answering must not take the step away and shift the ones after it.
+  const askUsage = untrack(() => !!app.view?.usage_available && app.settings?.share_usage == null);
+  const steps = $derived([
+    "Welcome",
+    ...(askUsage ? ["Sharing"] : []),
+    ...(permissions?.applicable === false ? [] : ["Permissions"]),
+    "Speech",
+    "Try it",
+  ]);
   const cloud = $derived(s?.speech.engine === "cloud");
   const automatic = $derived(s?.speech.engine === "auto");
   const ready = $derived(speechReady(s, models));
@@ -37,6 +41,16 @@
   }
   const current = $derived(steps[step]);
   const chosen = $derived(models.find((m) => m.id === s?.model));
+
+  // Which screens people reach, so we can see where setup loses them. Sent only after a yes.
+  const STEP_NAMES: Record<string, string> = { Permissions: "permissions", Speech: "speech", "Try it": "try" };
+  $effect(() => {
+    const name = STEP_NAMES[current];
+    if (name) void api.setupStep(name).catch(() => {});
+  });
+  async function answerUsage(share: boolean) {
+    if (await app.save({ share_usage: share })) step++;
+  }
 
   // The test dictation: the first one made after reaching the last step.
   let tryFrom = 0;
@@ -121,6 +135,7 @@
   async function finish() {
     markAutoEngineSeen();
     await app.save({ onboarding_done: true });
+    void api.setupStep("done").catch(() => {});
     app.route = "home";
   }
 </script>
@@ -156,6 +171,14 @@
       {/if}
       <p class="small muted">Speech can be recognised on this computer, so it works offline and stays private.{#if downloading} Hams is already getting it ready.{/if}</p>
       <div class="actions"><button class="primary" onclick={saveSpoken}>Get started</button></div>
+    {:else if current === "Sharing"}
+      <h1>Help improve Hams?</h1>
+      <p>Share anonymous counts, so we can see where Hams works and where people get stuck: which setup screen you reach, how often you dictate and in which language, and which features you use.</p>
+      <p class="small muted">Never your voice, what you say or type, or your email. You can change this any time in Settings → Your data.</p>
+      <div class="actions">
+        <button onclick={() => answerUsage(false)}>No thanks</button>
+        <button onclick={() => answerUsage(true)}>Share</button>
+      </div>
     {:else if current === "Permissions"}
       <h1>{mac ? "Two quick permissions" : "Your microphone"}</h1>
       {#if mac}

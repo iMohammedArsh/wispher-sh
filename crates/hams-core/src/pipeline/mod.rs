@@ -11,6 +11,7 @@ pub(crate) use polish::{polish_rest, reusable};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
+use crate::analytics::{self, Event, Feature};
 use crate::audio::dsp::{self};
 use crate::audio::{Captured, RawAudio};
 use crate::error::{AppError, AppResult};
@@ -156,6 +157,8 @@ pub(crate) async fn process_note(deps: &Deps, job: Job, note: ChunkTask) {
     .await;
     match saved {
         Ok(()) => {
+            let made = if run.options.meeting { Feature::MeetingNote } else { Feature::VoiceNote };
+            analytics::track(&deps.settings.get(), &deps.store, Event::Used(made));
             deps.ui.status(&Status { text: Some(title), message: notice, ..status(Phase::Done) });
             deps.ui.data_changed();
         }
@@ -297,11 +300,13 @@ pub(crate) async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>, re
     };
     let fail = |error: AppError| {
         tracing::warn!("Dictation failed: {error}");
+        analytics::track(&deps.settings.get(), &deps.store, Event::DictationFailed { stage: "other" });
         deps.ui.status(&Status { message: Some(error.user_message()), ..status(Phase::Error) });
     };
     // A speech-to-text failure fails the whole dictation (never a pasted part of it) and keeps
     // the recording in memory, so "Try again" can send it once more.
     let give_up = |message: String, whole: Option<Arc<RawAudio>>, keep: &mut Option<Retained>| {
+        analytics::track(&deps.settings.get(), &deps.store, Event::DictationFailed { stage: "speech" });
         let can_retry = whole.is_some();
         *keep = whole.map(|audio| Retained { audio, target: job.target.clone(), locked: job.locked, started_at: job.started_at });
         deps.ui.status(&Status { message: Some(message), can_retry, ..status(Phase::Error) });
@@ -566,6 +571,19 @@ pub(crate) async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>, re
         Ok(Delivered::Copied) => "copied",
         Err(_) => "failed",
     };
+    if !private {
+        let counted = Event::Dictation {
+            words: store::word_count(&final_text),
+            duration_ms: captured.duration_ms,
+            style,
+            engine: deps.stt.last_engine().unwrap_or("unknown"),
+            polished: polish_kind != "none",
+            delivery,
+            hands_free: job.locked,
+            command: job.kind == Kind::Command,
+        };
+        analytics::track(&settings, &deps.store, counted);
+    }
     match delivered {
         Ok(how) => {
             // A command edits the selection. Copy-only delivery (the setting, or dictating into Hams

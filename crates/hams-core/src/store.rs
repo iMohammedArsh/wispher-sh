@@ -116,6 +116,14 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX style_samples_created ON style_samples(created_at DESC);
     "#,
+    // v5: a style used outside a dictation (the keyboard's Mine button), for the weekly wrap.
+    // Only when and which style; no text.
+    r#"
+    CREATE TABLE style_uses (
+        created_at INTEGER NOT NULL,
+        style      TEXT    NOT NULL
+    );
+    "#,
 ];
 
 pub fn now_ms() -> i64 {
@@ -415,7 +423,9 @@ impl Store {
         } else {
             "DELETE FROM history"
         };
-        self.conn.lock().execute(sql, [])?;
+        let conn = self.conn.lock();
+        conn.execute(sql, [])?;
+        conn.execute("DELETE FROM style_uses", [])?;
         Ok(())
     }
 
@@ -827,6 +837,7 @@ impl Store {
         let removed = conn.execute("DELETE FROM history WHERE pinned = 0 AND created_at < ?1", [cutoff])?;
         // Kept messages follow the same retention as dictations.
         conn.execute("DELETE FROM style_samples WHERE created_at < ?1", [cutoff])?;
+        conn.execute("DELETE FROM style_uses WHERE created_at < ?1", [cutoff])?;
         Ok(removed)
     }
 
@@ -889,36 +900,35 @@ impl Store {
         Ok(out)
     }
 
-    /// What the person uses most (words, styles, apps), this week and for all time.
-    /// Counted from the newest 20 000 dictations; imported rows are left out like in `stats`.
-    pub fn insights(&self) -> AppResult<crate::insights::Insights> {
+    /// Note a style used outside a dictation, so the weekly wrap counts it.
+    pub fn add_style_use(&self, style: &str) -> AppResult<()> {
+        self.conn.lock().execute("INSERT INTO style_uses(created_at, style) VALUES (?1, ?2)", params![now_ms(), style])?;
+        Ok(())
+    }
+
+    /// This week's words and the weekly wrap. `spoken` are the person's languages
+    /// ([`crate::insights::spoken`]). Counted from the newest 20 000 dictations; imported
+    /// rows are left out like in `stats`.
+    pub fn insights(&self, spoken: &[String]) -> AppResult<crate::insights::Insights> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
-            "SELECT date(created_at/1000,'unixepoch','localtime'),
-                    CAST(strftime('%H', created_at/1000,'unixepoch','localtime') AS INTEGER),
-                    text, style, app, words
+            "SELECT date(created_at/1000,'unixepoch','localtime'), text, style, words
              FROM history WHERE delivery != 'imported' ORDER BY created_at DESC LIMIT 20000",
         )?;
         let rows: Vec<crate::insights::Row> = stmt
             .query_map([], |r| {
-                Ok(crate::insights::Row {
-                    day: r.get(0)?,
-                    hour: r.get::<_, i64>(1)?.clamp(0, 23) as u8,
-                    text: r.get(2)?,
-                    style: r.get(3)?,
-                    app: r.get(4)?,
-                    words: r.get(5)?,
-                })
+                Ok(crate::insights::Row { day: r.get(0)?, text: r.get(1)?, style: r.get(2)?, words: r.get(3)? })
             })?
             .collect::<Result<_, _>>()?;
-        drop(stmt);
+        let mut stmt_uses = conn.prepare("SELECT date(created_at/1000,'unixepoch','localtime'), style FROM style_uses")?;
+        let uses: Vec<(String, String)> = stmt_uses.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
         // Local dates for today and the 13 days before, oldest first.
         let mut dates = Vec::with_capacity(14);
         for back in (0..14).rev() {
             dates.push(conn.query_row("SELECT date('now','localtime', ?1)", [format!("-{back} days")], |r| r.get::<_, String>(0))?);
         }
-        let (previous, week) = dates.split_at(7);
-        Ok(crate::insights::compute(&rows, week, previous))
+        let weekday: i64 = conn.query_row("SELECT CAST(strftime('%w','now','localtime') AS INTEGER)", [], |r| r.get(0))?;
+        Ok(crate::insights::compute(&rows, &uses, spoken, &dates, weekday.clamp(0, 6) as usize))
     }
 
     /// A copy of everything the person made, as one JSON file they can keep and restore
@@ -1044,8 +1054,8 @@ impl Store {
             "BEGIN;
              DELETE FROM history; DELETE FROM notes; DELETE FROM projects;
              DELETE FROM dictionary; DELETE FROM snippets; DELETE FROM suggestions;
-             DELETE FROM style_samples;
-             DELETE FROM kv WHERE key IN ('note_options', 'style_profile', 'style_since', 'style_synced', 'style_dirty');
+             DELETE FROM style_samples; DELETE FROM style_uses;
+             DELETE FROM kv WHERE key IN ('note_options', 'style_profile', 'style_since', 'style_synced', 'style_dirty', 'usage_id');
              COMMIT;",
         )?;
         conn.execute_batch("INSERT INTO history_fts(history_fts) VALUES('rebuild'); INSERT INTO notes_fts(notes_fts) VALUES('rebuild');")?;
@@ -1526,18 +1536,28 @@ mod tests {
     }
 
     #[test]
-    fn insights_count_this_weeks_words_from_the_store() {
+    fn insights_count_this_weeks_words_and_the_wrap_from_the_store() {
         let store = Store::open_in_memory().unwrap();
-        let day = 86_400_000;
-        let now = now_ms();
-        store.add_history_at(&NewHistory { text: "budget review budget", style: "formal", app: "Mail", ..Default::default() }, now).unwrap();
-        store.add_history_at(&NewHistory { text: "budget review old", style: "formal", ..Default::default() }, now - 20 * day).unwrap();
-        let out = store.insights().unwrap();
-        assert_eq!(out.week.dictations, 1);
-        assert_eq!(out.week.top_words[0].name, "budget");
-        assert_eq!(out.all_time.dictations, 2);
-        assert_eq!(out.week_days.len(), 7);
-        assert_eq!(out.week_days.last().unwrap().1, 3);
-        assert_eq!(out.week.top_styles[0].name, "formal");
+        let (now, day) = (now_ms(), 86_400_000);
+        store.add_history_at(&NewHistory { text: "budget review budget", style: "email", ..Default::default() }, now).unwrap();
+        store.add_history_at(&NewHistory { text: "budget review old", ..Default::default() }, now - 20 * day).unwrap();
+        // Somewhere inside the wrapped week, whatever day the test runs on.
+        let out = store.insights(&[]).unwrap();
+        let back = (1..=13).find(|n| {
+            let date: String = store.conn.lock().query_row("SELECT date('now','localtime', ?1)", [format!("-{n} days")], |r| r.get(0)).unwrap();
+            date == out.wrap.to
+        });
+        store.add_history_at(&NewHistory { text: "launch plan launch", style: "mine", ..Default::default() }, now - back.unwrap() * day).unwrap();
+
+        let out = store.insights(&[]).unwrap();
+        assert!(out.week_words >= 3);
+        assert_eq!(out.wrap.dictations, 1);
+        assert_eq!(out.wrap.languages[0].words, vec!["launch"]);
+        assert_eq!(out.wrap.styles[0].name, "mine");
+
+        store.add_style_use("mine").unwrap();
+        store.clear_history(false).unwrap();
+        let count: i64 = store.conn.lock().query_row("SELECT COUNT(*) FROM style_uses", [], |r| r.get(0)).unwrap();
+        assert_eq!(count, 0, "clearing history forgets the style uses too");
     }
 }

@@ -83,6 +83,8 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
         private set
     /** Words, days and apps counted on this phone, for Home's numbers. */
     var insights by mutableStateOf<Insights?>(null)
+    /** This build can send anonymous usage counts, so it is worth asking. */
+    var usageAvailable by mutableStateOf(false)
         private set
     /** How far Hams has got with learning how the person writes. */
     var myStyle by mutableStateOf<MyStyle?>(null)
@@ -159,6 +161,7 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
             io { Parse.models(modelsJson()) }.onSuccess { models = it }
             io { Parse.stats(statsJson()) }.onSuccess { stats = it }
             io { Parse.insights(insightsJson()) }.onSuccess { insights = it }
+            io { usageAvailable() }.onSuccess { usageAvailable = it }
             io { MyStyle.parse(myStyleJson()) }.onSuccess { myStyle = it }
             io { rulesVersion().toLong() }.onSuccess { rulesVersion = it }
             // Read each time: "My style" joins the list once Hams has learned one.
@@ -192,6 +195,20 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
             io { saveSettingsJson(next.json.toString()) }
                 .onFailure { message = it.message; reload() }
         }
+    }
+
+    /** Keep the answer to the usage-counts question, then move on, so the next count sees it. */
+    fun answerUsage(share: Boolean, then: () -> Unit) {
+        val next = settings?.edit { put("share_usage", share) } ?: return then()
+        settings = next
+        scope.launch {
+            io { saveSettingsJson(next.json.toString()) }.onFailure { message = it.message; reload() }
+            then()
+        }
+    }
+
+    fun setupStep(step: String) {
+        scope.launch { io { setupStep(step) } }
     }
 
     /** Hams cloud on (nothing to download) or off (this phone). */

@@ -16,6 +16,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use serde::Serialize;
 
+use hams_core::analytics;
 use hams_core::account::{self, AccountError, AccountState, ThisDevice};
 use hams_core::audio::push::MicControl;
 use hams_core::audio::PushRecorder;
@@ -595,7 +596,23 @@ impl HamsEngine {
     pub fn new(data_dir: String, host: Arc<dyn Host>, vault: Arc<dyn SecretVault>, device: DeviceDetails) -> Result<Arc<Self>> {
         logging::init(Arc::clone(&host));
         tracing::info!("Hams engine {} starting in {data_dir}", env!("CARGO_PKG_VERSION"));
-        Self::build(&data_dir, host, vault, transcriber(), device).map(Arc::new)
+        analytics::set_app_version(&device.app_version);
+        let engine = Self::build(&data_dir, host, vault, transcriber(), device).map(Arc::new)?;
+        let settings = engine.settings.get();
+        analytics::track(&settings, &engine.store, analytics::Event::app_started(&settings));
+        Ok(engine)
+    }
+
+    /// A setup screen was reached. Counted only if they said yes to usage counts.
+    pub fn setup_step(&self, step: String) {
+        if let Some(event) = analytics::Event::setup(&step) {
+            analytics::track(&self.settings.get(), &self.store, event);
+        }
+    }
+
+    /// Whether this build can send anonymous usage counts, so the app knows whether to ask.
+    pub fn usage_available(&self) -> bool {
+        analytics::configured()
     }
 
     // ---- account -----------------------------------------------------------------------
@@ -828,6 +845,18 @@ impl HamsEngine {
             return Err(failed("The box changed, so your words were copied."));
         }
         *self.rewritten.lock() = Some(Rewritten { token: field.token, before: original, after: new });
+        let feature = match action {
+            BoxAction::Mine => analytics::Feature::Mine,
+            BoxAction::Polite => analytics::Feature::Polite,
+            BoxAction::Fix => analytics::Feature::Fix,
+        };
+        analytics::track(&settings, &self.store, analytics::Event::Used(feature));
+        // For the weekly wrap: that My style was used, never what was written.
+        if matches!(action, BoxAction::Mine) && settings.keep_history_days != Some(0) {
+            if let Err(e) = self.store.add_style_use(Style::Mine.id()) {
+                tracing::warn!("Could not count a use of My style: {e}");
+            }
+        }
         // The last dictation is no longer what sits there.
         *self.last.lock() = None;
         Ok(true)
@@ -889,6 +918,7 @@ impl HamsEngine {
         }
         *self.last.lock() = Some(LastCommit { token: last.token, text: joined, private: false });
         self.store.restyle_history(item.id, &restyled.text, style.id())?;
+        analytics::track(&settings, &self.store, analytics::Event::Used(analytics::Feature::Rewrite));
         self.host.on_data_changed();
         Ok(restyled.text)
     }
@@ -1158,6 +1188,7 @@ impl HamsEngine {
         let restyled =
             self.runtime.block_on(controller::restyle(&source, style, &settings, &dictionary, polisher.as_ref()))?;
         self.store.restyle_history(id, &restyled.text, style.id())?;
+        analytics::track(&settings, &self.store, analytics::Event::Used(analytics::Feature::Rewrite));
         self.host.on_data_changed();
         json(&serde_json::json!({ "text": restyled.text, "polished": restyled.polished }))
     }
@@ -1208,9 +1239,9 @@ impl HamsEngine {
         json(&restored)
     }
 
-    /// JSON `Insights`: the words, styles and apps used most, this week and for all time.
+    /// JSON `Insights`: this week's words, and the weekly wrap.
     pub fn insights_json(&self) -> Result<String> {
-        json(&self.store.insights()?)
+        json(&self.store.insights(&hams_core::insights::spoken(&self.settings.get()))?)
     }
 
     /// Today's date as `YYYY-MM-DD`, for the export's file name.
@@ -1323,6 +1354,7 @@ impl HamsEngine {
         }
         let polisher = make_polisher(&self.secrets, &self.settings.get());
         self.runtime.block_on(hams_core::mystyle::study(&self.store, &self.settings, polisher.as_ref()))?;
+        analytics::track(&self.settings.get(), &self.store, analytics::Event::Used(analytics::Feature::MyStyleMade));
         self.host.on_data_changed();
         // Send it to the account now; the next sync does it if this can't.
         if let Err(error) = self.runtime.block_on(hams_core::mystyle::sync(&self.store, &self.settings, &self.account)) {
@@ -1367,6 +1399,7 @@ impl HamsEngine {
     pub fn dictionary_upsert(&self, term: String, replacement: Option<String>) -> Result<()> {
         let replacement = replacement.filter(|r| !r.trim().is_empty());
         self.store.upsert_dictionary(term.trim(), replacement.as_deref().map(str::trim), "user")?;
+        analytics::track(&self.settings.get(), &self.store, analytics::Event::Used(analytics::Feature::WordSaved));
         self.host.on_data_changed();
         Ok(())
     }
@@ -1393,6 +1426,7 @@ impl HamsEngine {
 
     pub fn snippet_upsert(&self, trigger: String, expansion: String) -> Result<()> {
         self.store.upsert_snippet(trigger.trim(), expansion.trim())?;
+        analytics::track(&self.settings.get(), &self.store, analytics::Event::Used(analytics::Feature::SnippetSaved));
         self.host.on_data_changed();
         Ok(())
     }

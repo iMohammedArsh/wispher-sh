@@ -92,6 +92,51 @@ fn script_of(c: char) -> Option<Script> {
     })
 }
 
+/// Which of the speaker's languages `text` was written in, told from its letters. More than
+/// one when those languages share a script. Empty when there are no letters to go by.
+pub(crate) fn languages_of(text: &str, spoken: &[String]) -> Vec<String> {
+    let mut counts: Vec<(Script, usize, char)> = Vec::new();
+    for c in text.chars() {
+        let Some(script) = script_of(c) else { continue };
+        match counts.iter_mut().find(|(s, ..)| *s == script) {
+            Some((_, n, _)) => *n += 1,
+            None => counts.push((script, 1, c)),
+        }
+    }
+    let Some(&(main, _, sample)) = counts.iter().max_by_key(|(_, n, _)| *n) else {
+        return Vec::new();
+    };
+    let written_in = |code: &str| {
+        SCRIPTS.iter().any(|(c, s)| *c == code && *s == main) || (main == Script::Latin && LATIN.contains(&code))
+    };
+    let mine: Vec<String> = spoken.iter().filter(|l| written_in(l)).cloned().collect();
+    if !mine.is_empty() {
+        return mine;
+    }
+    // Not a language they listed: name the usual one for these letters.
+    let usual = match main {
+        Script::Latin => "en",
+        Script::Devanagari => "hi",
+        Script::Bengali => "bn",
+        Script::Gurmukhi => "pa",
+        Script::Gujarati => "gu",
+        Script::Tamil => "ta",
+        Script::Telugu => "te",
+        Script::Kannada => "kn",
+        Script::Malayalam => "ml",
+        Script::Sinhala => "si",
+        Script::Arabic => "ar",
+        Script::Cyrillic => "ru",
+        Script::Thai => "th",
+        Script::Cjk => match sample as u32 {
+            0xAC00..=0xD7AF => "ko",
+            0x3040..=0x30FF => "ja",
+            _ => "zh",
+        },
+    };
+    vec![usual.to_string()]
+}
+
 /// The languages the user wants this audio written in: the fixed one, else the list.
 fn wanted(request: &SttRequest) -> Vec<&str> {
     let fixed = request.language.trim();

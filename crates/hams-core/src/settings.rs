@@ -183,6 +183,9 @@ pub struct Settings {
     /// The person agreed that Hams may show a handful of their messages to their AI, once in a
     /// while, to write their style guide. Off until they say yes.
     pub style_study: bool,
+    /// Send anonymous usage counts (see `analytics`). `None` until the person answers; nothing
+    /// is sent unless it is `Some(true)`.
+    pub share_usage: Option<bool>,
     /// Opt-in: re-read the field Hams pasted into and learn from corrections made there.
     pub learn_from_fields: bool,
     /// How long dictations stay in History: `None` keeps them, `Some(0)` saves none, `Some(n)`
@@ -222,6 +225,7 @@ impl Default for Settings {
             learn_from_edits: true,
             learn_style: true,
             style_study: false,
+            share_usage: None,
             learn_from_fields: false,
             keep_history_days: None,
             ai: AiSettings::default(),

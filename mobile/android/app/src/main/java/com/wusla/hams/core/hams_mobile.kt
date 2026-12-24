@@ -967,6 +967,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_settings_json(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_setup_step(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_snippet_delete(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_snippet_upsert(
@@ -1008,6 +1010,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hams_mobile_checksum_method_hamsengine_undo_last(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_undo_rewrite(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_usage_available(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_uses_cloud(
     ): Int
@@ -1216,6 +1220,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_settings_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_hams_mobile_fn_method_hamsengine_setup_step(`ptr`: Long,`step`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_snippet_delete(`ptr`: Long,`id`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_snippet_upsert(`ptr`: Long,`trigger`: RustBuffer.ByValue,`expansion`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1257,6 +1263,8 @@ internal object UniffiLib {
     external fun uniffi_hams_mobile_fn_method_hamsengine_undo_last(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_undo_rewrite(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
+    external fun uniffi_hams_mobile_fn_method_hamsengine_usage_available(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_uses_cloud(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
@@ -1548,7 +1556,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_history_update() and 0xFFFF) != 47507) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_insights_json() and 0xFFFF) != 20557) {
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_insights_json() and 0xFFFF) != 14039) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_is_recording() and 0xFFFF) != 51647) {
@@ -1635,6 +1643,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_settings_json() and 0xFFFF) != 62790) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_setup_step() and 0xFFFF) != 58810) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_snippet_delete() and 0xFFFF) != 29627) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1696,6 +1707,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_undo_rewrite() and 0xFFFF) != 33585) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_usage_available() and 0xFFFF) != 22617) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_uses_cloud() and 0xFFFF) != 60834) {
@@ -2782,7 +2796,7 @@ public interface HamsEngineInterface {
     fun `historyUpdate`(`id`: kotlin.Long, `text`: kotlin.String): kotlin.UInt
     
     /**
-     * JSON `Insights`: the words, styles and apps used most, this week and for all time.
+     * JSON `Insights`: this week's words, and the weekly wrap.
      */
     fun `insightsJson`(): kotlin.String
     
@@ -2945,6 +2959,11 @@ public interface HamsEngineInterface {
      */
     fun `settingsJson`(): kotlin.String
     
+    /**
+     * A setup screen was reached. Counted only if they said yes to usage counts.
+     */
+    fun `setupStep`(`step`: kotlin.String)
+    
     fun `snippetDelete`(`id`: kotlin.Long)
     
     fun `snippetUpsert`(`trigger`: kotlin.String, `expansion`: kotlin.String)
@@ -3048,6 +3067,11 @@ public interface HamsEngineInterface {
      * Put back what Fix or Polite replaced, if their words are still right before the cursor.
      */
     fun `undoRewrite`(): kotlin.Boolean
+    
+    /**
+     * Whether this build can send anonymous usage counts, so the app knows whether to ask.
+     */
+    fun `usageAvailable`(): kotlin.Boolean
     
     /**
      * Whether dictation here uses Hams cloud (its speech, or its AI polish), so the app shows
@@ -3788,7 +3812,7 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 
     
     /**
-     * JSON `Insights`: the words, styles and apps used most, this week and for all time.
+     * JSON `Insights`: this week's words, and the weekly wrap.
      */
     @Throws(HamsException::class)override fun `insightsJson`(): kotlin.String {
             return FfiConverterString.lift(
@@ -4290,6 +4314,22 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
     
 
     
+    /**
+     * A setup screen was reached. Counted only if they said yes to usage counts.
+     */override fun `setupStep`(`step`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_setup_step(
+        it,
+        
+        FfiConverterString.lower(`step`),_status)
+}
+    }
+    
+    
+
+    
     @Throws(HamsException::class)override fun `snippetDelete`(`id`: kotlin.Long)
         = 
     callWithHandle {
@@ -4634,6 +4674,22 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
     callWithHandle {
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_undo_rewrite(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Whether this build can send anonymous usage counts, so the app knows whether to ask.
+     */override fun `usageAvailable`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_usage_available(
         it,
         _status)
 }
