@@ -42,6 +42,11 @@ ipad 5000000
 android 20000000
 selfie 5000000
 emoji 5000000
+emojis 2000000
+hahaha
+rofl
+tada
+namaste
 login 8000000
 signup 3000000
 otp 5000000

@@ -171,6 +171,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     // Which of Fix, Polite and Mine changed the box last: that button now reads Undo.
     var changed by remember(editor.field) { mutableStateOf<BoxAction?>(null) }
     var saved by remember { mutableStateOf<List<Snippet>?>(null) }
+    var emojiOpen by remember(editor.field) { mutableStateOf(false) }
     val presses = remember { Presses() }
     var notice by remember { mutableStateOf<String?>(null) }
     // The last dictation failed in speech-to-text and the recording is still here to send again.
@@ -314,7 +315,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     var floating by remember { mutableStateOf(false) }
     var lingering by remember { mutableStateOf(false) }
     val reduced = rememberReducedMotion()
-    val panelOpen = picker || saved != null
+    val panelOpen = picker || saved != null || emojiOpen
     LaunchedEffect(status.phase, editor.kind, panelOpen) {
         when (status.phase) {
             Phase.RECORDING ->
@@ -370,7 +371,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                 choices = if (typing && editor.corrects && englishLetters) choicesFor(typed, offer) else emptyList(),
                 onChoice = {
                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    service.pick(it)
+                    if (it.emoji) service.swapForEmoji(it.word) else service.pick(it.word)
                     edited()
                 },
                 onPaste = {
@@ -417,7 +418,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                             // The guess is English; other letters and the number page are left as they are.
                             odds = oddsOf,
                             // Undo is for the last dictation, which is no longer the last thing in the box.
-                            onType = { service.key(it, englishLetters); edited() },
+                            onType = { service.key(it, englishLetters, letters.stop); edited() },
                             onBackspace = { presses.flush(); service.backspace(); edited() },
                             onDeleteWord = { service.deleteWord(); edited() },
                             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -440,6 +441,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                             onLongLanguage = { picker = true },
                             onTyped = ::edited,
                             onNotice = ::say,
+                            onEmoji = { presses.flush(); emojiOpen = true },
                         )
                     } else {
                         MicPad(
@@ -538,6 +540,15 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                 onClose = { saved = null },
             )
         }
+        if (emojiOpen) {
+            EmojiPanel(
+                recent = { service.recentEmoji() },
+                onPick = { service.typeEmoji(it); edited() },
+                onBackspace = { service.backspace(); edited() },
+                onDeleteWord = { service.deleteWord(); edited() },
+                onClose = { emojiOpen = false },
+            )
+        }
     }
 }
 
@@ -566,7 +577,7 @@ private fun Strip(
     clip: ClipOffer?,
     /** The words offered for the one being typed; they take the buttons' place meanwhile. */
     choices: List<Choice>,
-    onChoice: (String) -> Unit,
+    onChoice: (Choice) -> Unit,
     onPaste: () -> Unit,
     onDismissClip: () -> Unit,
     packTip: Boolean,
@@ -633,22 +644,28 @@ private fun Strip(
     }
 }
 
-/** A word offered above the keys. [fix] marks the one Space would put in by itself. */
-private data class Choice(val word: String, val fix: Boolean)
+/**
+ * A word offered above the keys. [fix] marks the one Space would put in by itself, [emoji] one
+ * that takes its word's place.
+ */
+private data class Choice(val word: String, val fix: Boolean, val emoji: Boolean = false)
 
 /** What was typed, then what Space would make of it, then ways to finish it; between words, what may come next. */
-private fun choicesFor(typed: String, offer: HamsKeyboardService.Offer): List<Choice> =
-    if (typed.isEmpty()) {
+private fun choicesFor(typed: String, offer: HamsKeyboardService.Offer): List<Choice> {
+    val words = if (typed.isEmpty()) {
         offer.next.map { Choice(it, false) }
     } else {
         (listOf(Choice(typed, false)) + listOfNotNull(offer.fix?.let { Choice(it, true) }) + offer.endings.map { Choice(it, false) })
             .distinctBy { it.word }
-            .take(3)
     }
+    // The emoji for the word takes the last of the three places.
+    val emoji = offer.emoji?.let { Choice(it, fix = false, emoji = true) } ?: return words.take(3)
+    return words.take(2) + emoji
+}
 
 /** Three words to tap, the way a typing keyboard offers them. */
 @Composable
-private fun ChoiceRow(choices: List<Choice>, onChoice: (String) -> Unit, modifier: Modifier) {
+private fun ChoiceRow(choices: List<Choice>, onChoice: (Choice) -> Unit, modifier: Modifier) {
     val c = Tokens.colors
     Row(modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
         choices.forEachIndexed { index, choice ->
@@ -660,7 +677,7 @@ private fun ChoiceRow(choices: List<Choice>, onChoice: (String) -> Unit, modifie
                     .padding(horizontal = 3.dp)
                     .clip(RoundedCornerShape(50))
                     .background(if (choice.fix) c.active else Color.Transparent)
-                    .clickable { onChoice(choice.word) }
+                    .clickable { onChoice(choice) }
                     .padding(horizontal = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1354,6 +1371,7 @@ private fun TypingRow(
     onLongLanguage: () -> Unit,
     onTyped: () -> Unit,
     onNotice: (String) -> Unit,
+    onEmoji: () -> Unit,
 ) {
     // In an email or web address the comma's place holds what those need.
     val comma = when (editor.kind) {
@@ -1363,7 +1381,7 @@ private fun TypingRow(
     }
     val stop = if (KeyboardMode.wantsLatin(editor.kind)) "." else layout.stop
     fun type(text: String) {
-        service.key(text, english)
+        service.key(text, english, layout.stop)
         onTyped()
     }
     Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -1374,8 +1392,9 @@ private fun TypingRow(
         } else {
             Key(language, Modifier.weight(1f), alt = true, description = "Dictation language: $language. Tap to change it.", onLongPress = onLongLanguage, onTap = onLanguage)
         }
+        Key("", Modifier.weight(0.9f), alt = true, icon = R.drawable.ic_emoji, description = "Emoji", presses = presses, onTap = onEmoji)
         Key(comma, Modifier.weight(0.9f), presses = presses) { type(comma) }
-        SpaceKey(presses, service, editor, ready, working, layout.name, Modifier.weight(3.4f), onSpace = { type(" ") }, onNotice = onNotice)
+        SpaceKey(presses, service, editor, ready, working, layout.name, Modifier.weight(3f), onSpace = { type(" ") }, onNotice = onNotice)
         Key(stop, Modifier.weight(0.9f), presses = presses) { type(stop) }
         EnterKey(service, editor, Modifier.weight(1.3f), presses, english)
     }

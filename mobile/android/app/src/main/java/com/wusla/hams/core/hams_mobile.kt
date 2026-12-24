@@ -883,6 +883,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_edit_style_guide(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_emoji_names_json(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_erase_everything(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_export_data(
@@ -1136,6 +1138,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_edit_style_guide(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_emoji_names_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_erase_everything(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_export_data(`ptr`: Long,`json`: Byte,uniffi_out_err: UniffiRustCallStatus, 
@@ -1515,6 +1519,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_edit_style_guide() and 0xFFFF) != 54001) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_emoji_names_json() and 0xFFFF) != 43953) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_erase_everything() and 0xFFFF) != 32608) {
@@ -2734,6 +2741,12 @@ public interface HamsEngineInterface {
     fun `editStyleGuide`(`text`: kotlin.String)
     
     /**
+     * JSON object, spoken or typed name → emoji, from the rules in force. The keyboard
+     * offers these while typing.
+     */
+    fun `emojiNamesJson`(): kotlin.String
+    
+    /**
      * "Delete everything on this phone": history, notes, words, snippets, saved keys and
      * downloaded speech packs. Settings and the account stay.
      */
@@ -3587,6 +3600,24 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 }
     }
     
+    
+
+    
+    /**
+     * JSON object, spoken or typed name → emoji, from the rules in force. The keyboard
+     * offers these while typing.
+     */
+    @Throws(HamsException::class)override fun `emojiNamesJson`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_emoji_names_json(
+        it,
+        _status)
+}
+    }
+    )
+    }
     
 
     

@@ -75,6 +75,9 @@ pub struct TextRules {
 pub struct EmojiRule {
     pub emoji: String,
     pub names: Vec<String>,
+    /// Names added later. They are apart so that apps from before them ignore them:
+    /// "love" without the check in `text/emoji.rs` would turn "I love emojis" into "I ❤️".
+    pub more_names: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -248,7 +251,8 @@ impl Rules {
                 return Err("emoji: an entry has no emoji or a very long one".into());
             }
             check_phrases("emoji names", &rule.names)?;
-            for name in &rule.names {
+            check_phrases("emoji names", &rule.more_names)?;
+            for name in rule.names.iter().chain(&rule.more_names) {
                 if emoji_names.insert(name.to_lowercase(), rule.emoji.clone()).is_some() {
                     return Err(format!("emoji names: \"{name}\" is listed twice"));
                 }

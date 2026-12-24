@@ -106,6 +106,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     implementation("androidx.savedstate:savedstate-ktx:1.4.0")
+    // Google's own emoji panel (categories, skin tones, only what this phone can draw).
+    implementation("androidx.emoji2:emoji2-emojipicker:1.6.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     // UniFFI's generated Kotlin talks to the .so through JNA.
     implementation("net.java.dev.jna:jna:5.17.0@aar")

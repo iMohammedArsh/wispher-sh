@@ -1260,6 +1260,12 @@ impl HamsEngine {
         Ok(forgot?)
     }
 
+    /// JSON object, spoken or typed name → emoji, from the rules in force. The keyboard
+    /// offers these while typing.
+    pub fn emoji_names_json(&self) -> Result<String> {
+        json(&rules::current().emoji_names)
+    }
+
     /// The version of the writing rules in force (emoji names, voice commands, prompts).
     pub fn rules_version(&self) -> u64 {
         rules::version()

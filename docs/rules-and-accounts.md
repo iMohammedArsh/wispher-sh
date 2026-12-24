@@ -4,6 +4,8 @@ Moved out of CLAUDE.md verbatim.
 
 ## Rules file (text changes without an app update)
 
+Emoji names added since a release go in `more_names`, which older apps ignore (the phone keyboard also reads the list to suggest emoji as you type).
+
 `rules/rules.json` holds the lists and texts that decide how Hams writes: emoji names, voice-command phrases, fillers, word corrections for everyone, invented subtitle phrases, which apps get which style, and the style and AI prompts. It is compiled into every app (`hams-core/src/rules.rs`), the site's `clean.ts` reads it, and `scripts/publish-rules.sh` sends it to installed apps (`GET api.wusla.co/v1/rules`; desktop, phones and `hams-server` check 5 s after launch and every 6 h, no restart needed).
 - **To change a word list or prompt, edit that file.** Don't put such tables back into Rust. New *behaviour* is still code and needs a release (Play forbids downloading code; this file is data).
 - Publish: `scripts/publish-rules.sh` (asks first), then commit the file: it stamps the new `version`. `--local` targets the dev Worker. Roll back by publishing the older content again.

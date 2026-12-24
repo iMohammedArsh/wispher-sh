@@ -165,6 +165,8 @@ class HamsKeyboardService :
         scope.launch {
             Hams.ready.first { it }
             refreshEngineState()
+            // The first box may have come before the engine was up.
+            refreshLearning()
             // Names and words added under Words are spelled right by definition.
             Hams.dataVersion.collect {
                 io { Parse.dictionary(dictionaryJson()) }.onSuccess { entries ->
@@ -179,6 +181,8 @@ class HamsKeyboardService :
         const val KEPT_WORDS = "kept_words"
         private const val MOST_WORDS_KEPT = 500
         const val FIX_SPELLING = "fix_spelling"
+        const val RECENT_EMOJI = "recent_emoji"
+        private const val MOST_RECENT_EMOJI = 40
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -410,7 +414,8 @@ class HamsKeyboardService :
     // Spelling: the word being typed is followed so it can be fixed when it ends.
 
     @Volatile private var words: Words? = null
-    private val auto = AutoCorrect({ words }, { mine + yours + written }, { fixing }, ::remember)
+    @Volatile private var emoji: EmojiNames? = null
+    private val auto = AutoCorrect({ words }, { mine + yours + written }, { fixing }, ::remember, emoji = { emoji })
     @Volatile private var mine: Set<String> = emptySet()
     @Volatile private var written: Set<String> = emptySet()
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
@@ -452,6 +457,8 @@ class HamsKeyboardService :
     private fun refreshLearning() {
         scope.launch(Dispatchers.IO) {
             learning = Hams.engineOrNull?.let { runCatching { SettingsDoc.parse(it.settingsJson()).learnStyle }.getOrDefault(false) } ?: false
+            // Read again with each new box: the rules can change while the keyboard runs.
+            Hams.engineOrNull?.let { engine -> runCatching { EmojiNames.parse(engine.emojiNamesJson()) }.onSuccess { emoji = it } }
             // What My style has seen the person write again and again is how they spell it.
             written = Hams.engineOrNull?.let { runCatching { it.styleWords().toSet() }.getOrNull() }.orEmpty()
         }
@@ -495,6 +502,8 @@ class HamsKeyboardService :
         val next: List<String>,
         /** The chance of each letter a to z being next, or null when nothing is known. */
         val odds: FloatArray?,
+        /** The emoji the word under way, or the one just finished, stands for. */
+        val emoji: String? = null,
     ) {
         companion object {
             val NONE = Offer(null, emptyList(), emptyList(), null)
@@ -510,19 +519,25 @@ class HamsKeyboardService :
     /** What the word under way would become, ways to finish it, and what may follow. Safe off the main thread. */
     fun offer(word: String, sentenceStart: Boolean, previous: String?): Offer {
         val list = words ?: return Offer.NONE
-        if (word.isEmpty()) return Offer(null, emptyList(), list.next(previous, 3), list.letterOdds("", previous))
+        if (word.isEmpty()) {
+            return Offer(null, emptyList(), list.next(previous, 3), list.letterOdds("", previous), previous?.let { emoji?.of(it) })
+        }
         val fix = if (!fixing || auto.leaves(word)) null else list.correct(word, sentenceStart, mine, previous)
         // Your own words first, then what shorthand stands for, then the usual endings.
         val own = yours.filter { it.length > word.length && it.startsWith(word.lowercase()) }.sorted().take(1)
         val endings = (own + listOfNotNull(list.meaning(word)) + list.complete(word, 3, previous)).distinct().take(3)
-        return Offer(fix, endings, emptyList(), list.letterOdds(word, previous))
+        return Offer(fix, endings, emptyList(), list.letterOdds(word, previous), emoji?.of(word))
     }
 
     val typedOpensSentence: Boolean get() = auto.sentenceStart
 
-    /** A key on the keyboard. [english] is whether its letters are English ones. */
-    fun key(text: String, english: Boolean) {
-        auto.key(text, box, english && _editor.value.corrects)
+    /**
+     * A key on the keyboard. [english] is whether its letters are English ones, and [stop] the
+     * full stop of the language on the keys.
+     */
+    fun key(text: String, english: Boolean, stop: String = ".") {
+        val words = _editor.value.corrects
+        auto.key(text, box, english && words, stop.takeIf { words })
         _typed.value = auto.word
         // A new word: guessing may help again.
         if (auto.word.isEmpty()) exactTouches = false
@@ -534,7 +549,24 @@ class HamsKeyboardService :
         _typed.value = auto.word
     }
 
-    /** Text put in whole: a saved snippet. */
+    /** An emoji tapped above the keys, in place of its word. */
+    fun swapForEmoji(emoji: String) {
+        auto.swap(emoji, box)
+        _typed.value = auto.word
+    }
+
+    /** The emoji panel's recent ones, newest first. Kept on this phone only. */
+    fun recentEmoji(): List<String> = prefs.getString(RECENT_EMOJI, "").orEmpty().split(' ').filter { it.isNotEmpty() }
+
+    /** Put an emoji from the panel in the box. Private boxes leave no trace in the recent ones. */
+    fun typeEmoji(emoji: String) {
+        type(emoji)
+        if (field.private || field.kind == FieldKind.PASSWORD) return
+        val recent = (listOf(emoji) + recentEmoji()).distinct().take(MOST_RECENT_EMOJI)
+        prefs.edit().putString(RECENT_EMOJI, recent.joinToString(" ")).apply()
+    }
+
+    /** Text put in whole: a saved snippet, an emoji. */
     fun type(text: String) {
         forgetWord()
         currentInputConnection?.commitText(text, 1)

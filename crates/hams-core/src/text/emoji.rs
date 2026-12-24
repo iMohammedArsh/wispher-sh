@@ -17,6 +17,21 @@ fn repeat(count: &str) -> usize {
     }
 }
 
+/// "I love emojis" is a sentence about emoji, not a request for a heart. The phone
+/// keyboard has the same rule for typing (`ime/Emoji.kt`): change both.
+const LOVES: [&str; 17] = [
+    "i", "we", "you", "they", "people", "to", "do", "does", "not", "don't", "dont", "really", "also", "absolutely",
+    "totally", "still", "would",
+];
+
+fn about_emoji(name: &str, before: &str, phrase: &str, counted: bool) -> bool {
+    if name != "love" || counted {
+        return false;
+    }
+    let previous = before.split_whitespace().next_back().unwrap_or_default().to_lowercase().replace('’', "'");
+    LOVES.contains(&previous.as_str()) || phrase.to_lowercase().trim_end_matches([',', '.']).ends_with('s')
+}
+
 /// Replace every "<name> emoji" with the emoji.
 pub fn apply(text: &str, rules: &Compiled) -> String {
     let Some(pattern) = &rules.emoji else { return text.to_string() };
@@ -34,6 +49,9 @@ pub fn apply(text: &str, rules: &Compiled) -> String {
         let Some(emoji) = rules.emoji_names.get(&name).or_else(|| rules.emoji_names.get(&name.replace(' ', "-"))) else {
             continue;
         };
+        if about_emoji(&name, &text[..whole.start()], whole.as_str(), found.name("count").is_some()) {
+            continue;
+        }
         out.push_str(&text[last..whole.start()]);
         last = whole.end();
 
@@ -99,6 +117,16 @@ mod tests {
         assert_eq!(apply("three fire emojis"), "🔥🔥🔥");
         assert_eq!(apply("Nice, 2 clap emojis"), "Nice 👏👏");
         assert_eq!(apply("100 emoji"), "💯");
+    }
+
+    #[test]
+    fn love_is_a_heart_unless_the_sentence_is_about_emoji() {
+        assert_eq!(apply("love emoji"), "❤️");
+        assert_eq!(apply("See you soon love emoji"), "See you soon ❤️");
+        assert_eq!(apply("two love emojis"), "❤️❤️");
+        for text in ["I love emoji.", "I love emojis", "My kids love emojis.", "I really love emoji", "We don’t love emoji"] {
+            assert_eq!(apply(text), text);
+        }
     }
 
     #[test]
