@@ -861,6 +861,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_ai_ready(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_apply_rewrite(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_backup_json(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_can_undo(
@@ -928,6 +930,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hams_mobile_checksum_method_hamsengine_my_style_json(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_press(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_preview_rewrite(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_push_audio(
     ): Int
@@ -1116,6 +1120,8 @@ internal object UniffiLib {
     ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_ai_ready(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    external fun uniffi_hams_mobile_fn_method_hamsengine_apply_rewrite(`ptr`: Long,`action`: RustBuffer.ByValue,`sentence`: RustBuffer.ByValue,`rewritten`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_backup_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_can_undo(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1184,6 +1190,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_press(`ptr`: Long,`pad`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_preview_rewrite(`ptr`: Long,`action`: RustBuffer.ByValue,`sentence`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_push_audio(`ptr`: Long,`frames`: RustBuffer.ByValue,`sampleRate`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_push_audio_i16(`ptr`: Long,`frames`: RustBuffer.ByValue,`sampleRate`: Int,uniffi_out_err: UniffiRustCallStatus, 
@@ -1488,6 +1496,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_ai_ready() and 0xFFFF) != 6867) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_apply_rewrite() and 0xFFFF) != 36158) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_backup_json() and 0xFFFF) != 62341) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1588,6 +1599,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_press() and 0xFFFF) != 13682) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_preview_rewrite() and 0xFFFF) != 4430) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_push_audio() and 0xFFFF) != 56762) {
@@ -2692,6 +2706,11 @@ public interface HamsEngineInterface {
     fun `aiReady`(): kotlin.Boolean
     
     /**
+     * Put the version they looked at and tapped in place of their sentence.
+     */
+    fun `applyRewrite`(`action`: BoxAction, `sentence`: kotlin.String, `rewritten`: kotlin.String)
+    
+    /**
      * A copy of the dictations, notes, words and snippets as one file the person keeps, with
      * the text of the file as the result. The streak and stats come back by themselves after a
      * restore (they are counted from the dictations). Settings, keys and the account are not in it.
@@ -2851,6 +2870,12 @@ public interface HamsEngineInterface {
      * The mic pad went down. Hold to talk; tap twice quickly for hands-free.
      */
     fun `press`(`pad`: Pad)
+    
+    /**
+     * Blocking (calls the AI). The AI's version of the sentence that ends at the cursor, for the
+     * person to look at before anything changes. Nothing when the AI would leave it as it is.
+     */
+    fun `previewRewrite`(`action`: BoxAction, `sentence`: kotlin.String): kotlin.String?
     
     /**
      * Mono audio in -1..1 from the microphone, while recording.
@@ -3422,6 +3447,25 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 
     
     /**
+     * Put the version they looked at and tapped in place of their sentence.
+     */
+    @Throws(HamsException::class)override fun `applyRewrite`(`action`: BoxAction, `sentence`: kotlin.String, `rewritten`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_apply_rewrite(
+        it,
+        
+        FfiConverterTypeBoxAction.lower(`action`),
+        FfiConverterString.lower(`sentence`),
+        FfiConverterString.lower(`rewritten`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * A copy of the dictations, notes, words and snippets as one file the person keeps, with
      * the text of the file as the result. The streak and stats come back by themselves after a
      * restore (they are counted from the dictations). Settings, keys and the account are not in it.
@@ -3985,6 +4029,26 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 }
     }
     
+    
+
+    
+    /**
+     * Blocking (calls the AI). The AI's version of the sentence that ends at the cursor, for the
+     * person to look at before anything changes. Nothing when the AI would leave it as it is.
+     */
+    @Throws(HamsException::class)override fun `previewRewrite`(`action`: BoxAction, `sentence`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_preview_rewrite(
+        it,
+        
+        FfiConverterTypeBoxAction.lower(`action`),
+        FfiConverterString.lower(`sentence`),_status)
+}
+    }
+    )
+    }
     
 
     

@@ -482,6 +482,48 @@ fn fix_changes_the_words_in_the_box_and_undo_puts_them_back() {
 }
 
 #[test]
+fn a_preview_changes_nothing_until_it_is_tapped() {
+    let host = FakeHost::new(FieldKind::Text);
+    let engine = engine_with_ai(&host, "Can you send me the address?");
+    *host.text.lock() = "Hi Sam. can u send me the adress ".into();
+    let sentence = "can u send me the adress ".to_string();
+
+    let new = engine.preview_rewrite(BoxAction::Fix, sentence.clone()).unwrap().unwrap();
+    assert_eq!(new, "Can you send me the address? ");
+    assert_eq!(*host.text.lock(), "Hi Sam. can u send me the adress ", "only shown");
+
+    engine.apply_rewrite(BoxAction::Fix, sentence, new).unwrap();
+    assert_eq!(*host.text.lock(), "Hi Sam. Can you send me the address? ", "only that sentence");
+    assert!(engine.undo_rewrite());
+    assert_eq!(*host.text.lock(), "Hi Sam. can u send me the adress ");
+}
+
+#[test]
+fn a_preview_is_not_put_in_once_the_text_has_moved_on() {
+    let host = FakeHost::new(FieldKind::Text);
+    let engine = engine_with_ai(&host, "Hello there.");
+    *host.text.lock() = "helo ther".into();
+    let new = engine.preview_rewrite(BoxAction::Fix, "helo ther".into()).unwrap().unwrap();
+    host.text.lock().push_str(" friend");
+
+    assert!(engine.apply_rewrite(BoxAction::Fix, "helo ther".into(), new).is_err());
+    assert_eq!(*host.text.lock(), "helo ther friend");
+    let refused = engine.preview_rewrite(BoxAction::Fix, "helo ther".into()).unwrap_err().to_string();
+    assert!(refused.contains("text changed"), "{refused}");
+}
+
+#[test]
+fn a_password_box_gets_no_preview() {
+    let host = FakeHost::new(FieldKind::Password);
+    let engine = engine_with_ai(&host, "Secret.");
+    *host.text.lock() = "my secret words here".into();
+    let refused = engine.preview_rewrite(BoxAction::Fix, "my secret words here".into()).unwrap_err().to_string();
+    assert!(refused.contains("private"), "{refused}");
+    assert!(engine.apply_rewrite(BoxAction::Fix, "my secret words here".into(), "Secret.".into()).is_err());
+    assert_eq!(*host.text.lock(), "my secret words here");
+}
+
+#[test]
 fn undo_after_fix_leaves_text_typed_since_alone() {
     let host = FakeHost::new(FieldKind::Text);
     let engine = engine_with_ai(&host, "Hello there.");

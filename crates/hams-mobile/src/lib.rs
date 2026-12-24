@@ -588,6 +588,76 @@ pub struct HamsEngine {
     cloud_url: String,
 }
 
+impl HamsEngine {
+    /// The box, if Fix, Polite and Mine may work in it now.
+    fn may_rewrite(&self) -> Result<FieldInfo> {
+        if self.account.account().is_none() {
+            return Err(failed(controller::SIGN_IN_FIRST));
+        }
+        let field = self.host.field();
+        if field.kind == FieldKind::Password || field.private {
+            return Err(failed("Fix and Polite are off in private fields."));
+        }
+        if !self.ai_ready() {
+            return Err(failed("Set up AI in Hams first."));
+        }
+        Ok(field)
+    }
+
+    fn ends_the_box(&self, text: &str) -> bool {
+        self.host.text_before_cursor(utf16_len(text)) == text
+    }
+
+    /// `original` as the AI would have it, with the spaces around it kept.
+    fn ai_version(&self, action: BoxAction, original: &str) -> Result<String> {
+        let settings = self.settings.get();
+        let polisher = make_polisher(&self.secrets, &settings);
+        let core = original.trim();
+        let dictionary = self.store.dictionary()?;
+        let style_prompt = match action {
+            BoxAction::Mine => hams_core::mystyle::guide(&settings)
+                .ok_or_else(|| failed("Hams hasn't learned your style yet."))?,
+            _ => String::new(),
+        };
+        let request = llm::Request {
+            task: Task::Edit { instruction: action.instruction().into(), selection: Some(core.to_string()) },
+            style_prompt,
+            vocabulary: hams_core::text::vocabulary(&dictionary),
+        };
+        let reply = self.runtime.block_on(polisher.run(request))?;
+        let reply = reply.trim();
+        llm::prompts::vet_polish(core, reply).map_err(|why| failed(format!("Nothing was changed: {why}.")))?;
+        llm::facts::check(core, reply, false).map_err(|slip| failed(format!("{slip}, so nothing was changed.")))?;
+        let feature = match action {
+            BoxAction::Mine => analytics::Feature::Mine,
+            BoxAction::Polite => analytics::Feature::Polite,
+            BoxAction::Fix => analytics::Feature::Fix,
+        };
+        analytics::track(&settings, &self.store, analytics::Event::Used(feature));
+        let lead = &original[..original.len() - original.trim_start().len()];
+        let trail = &original[original.trim_end().len()..];
+        Ok(format!("{lead}{}{trail}", hams_core::text::apply_replacements(reply, &dictionary)))
+    }
+
+    /// Type `new` where `before` was just taken out (or selected), and remember both for Undo.
+    fn put_rewrite(&self, action: BoxAction, token: u64, before: String, new: String) -> Result<()> {
+        if !self.host.commit(token, new.clone()) {
+            self.host.copy(before);
+            return Err(failed("The box changed, so your words were copied."));
+        }
+        *self.rewritten.lock() = Some(Rewritten { token, before, after: new });
+        // For the weekly wrap: that My style was used, never what was written.
+        if matches!(action, BoxAction::Mine) && self.settings.get().keep_history_days != Some(0) {
+            if let Err(e) = self.store.add_style_use(Style::Mine.id()) {
+                tracing::warn!("Could not count a use of My style: {e}");
+            }
+        }
+        // The last dictation is no longer what sits there.
+        *self.last.lock() = None;
+        Ok(())
+    }
+}
+
 #[uniffi::export]
 impl HamsEngine {
     /// Open (or create) the database in `data_dir` and start the engine.
@@ -787,48 +857,18 @@ impl HamsEngine {
     /// text, or else everything before the cursor. False when there was nothing to change.
     /// The words are sent to the AI only for this, and are kept nowhere but for Undo.
     pub fn rewrite_box(&self, action: BoxAction) -> Result<bool> {
-        if self.account.account().is_none() {
-            return Err(failed(controller::SIGN_IN_FIRST));
-        }
-        let field = self.host.field();
-        if field.kind == FieldKind::Password || field.private {
-            return Err(failed("Fix and Polite are off in private fields."));
-        }
-        let settings = self.settings.get();
-        let polisher = make_polisher(&self.secrets, &settings);
-        if !self.ai_ready() {
-            return Err(failed("Set up AI in Hams first."));
-        }
+        let field = self.may_rewrite()?;
         let selection = self.host.selected_text();
         let selected = !selection.is_empty();
         let read = || if selected { self.host.selected_text() } else { self.host.text_before_cursor(BOX_MAX + 1) };
         let original = if selected { selection } else { read() };
-        let core = original.trim();
-        if core.is_empty() {
+        if original.trim().is_empty() {
             return Err(failed("Type or say something first."));
         }
         if utf16_len(&original) > BOX_MAX {
             return Err(failed("That's too long to change at once. Select part of it."));
         }
-        let dictionary = self.store.dictionary()?;
-        let style_prompt = match action {
-            BoxAction::Mine => hams_core::mystyle::guide(&settings)
-                .ok_or_else(|| failed("Hams hasn't learned your style yet."))?,
-            _ => String::new(),
-        };
-        let request = llm::Request {
-            task: Task::Edit { instruction: action.instruction().into(), selection: Some(core.to_string()) },
-            style_prompt,
-            vocabulary: hams_core::text::vocabulary(&dictionary),
-        };
-        let reply = self.runtime.block_on(polisher.run(request))?;
-        let reply = reply.trim();
-        llm::prompts::vet_polish(core, reply).map_err(|why| failed(format!("Nothing was changed: {why}.")))?;
-        llm::facts::check(core, reply, false).map_err(|slip| failed(format!("{slip}, so nothing was changed.")))?;
-
-        let lead = &original[..original.len() - original.trim_start().len()];
-        let trail = &original[original.trim_end().len()..];
-        let new = format!("{lead}{}{trail}", hams_core::text::apply_replacements(reply, &dictionary));
+        let new = self.ai_version(action, &original)?;
         if new == original {
             return Ok(false);
         }
@@ -840,26 +880,38 @@ impl HamsEngine {
         if !selected && !self.host.delete_before_cursor(field.token, utf16_len(&original)) {
             return Err(failed("This box can't be changed."));
         }
-        if !self.host.commit(field.token, new.clone()) {
-            self.host.copy(original);
-            return Err(failed("The box changed, so your words were copied."));
-        }
-        *self.rewritten.lock() = Some(Rewritten { token: field.token, before: original, after: new });
-        let feature = match action {
-            BoxAction::Mine => analytics::Feature::Mine,
-            BoxAction::Polite => analytics::Feature::Polite,
-            BoxAction::Fix => analytics::Feature::Fix,
-        };
-        analytics::track(&settings, &self.store, analytics::Event::Used(feature));
-        // For the weekly wrap: that My style was used, never what was written.
-        if matches!(action, BoxAction::Mine) && settings.keep_history_days != Some(0) {
-            if let Err(e) = self.store.add_style_use(Style::Mine.id()) {
-                tracing::warn!("Could not count a use of My style: {e}");
-            }
-        }
-        // The last dictation is no longer what sits there.
-        *self.last.lock() = None;
+        self.put_rewrite(action, field.token, original, new)?;
         Ok(true)
+    }
+
+    /// Blocking (calls the AI). The AI's version of the sentence that ends at the cursor, for the
+    /// person to look at before anything changes. Nothing when the AI would leave it as it is.
+    pub fn preview_rewrite(&self, action: BoxAction, sentence: String) -> Result<Option<String>> {
+        let field = self.may_rewrite()?;
+        // Only what really is in the box goes to the AI.
+        if sentence.trim().is_empty() || utf16_len(&sentence) > BOX_MAX || !self.ends_the_box(&sentence) {
+            return Err(failed("The text changed, so nothing was done."));
+        }
+        let new = self.ai_version(action, &sentence)?;
+        if self.host.field().token != field.token || !self.ends_the_box(&sentence) {
+            return Err(failed("The text changed, so nothing was done."));
+        }
+        Ok((new != sentence).then_some(new))
+    }
+
+    /// Put the version they looked at and tapped in place of their sentence.
+    pub fn apply_rewrite(&self, action: BoxAction, sentence: String, rewritten: String) -> Result<()> {
+        let field = self.host.field();
+        if field.kind == FieldKind::Password || field.private {
+            return Err(failed("Fix and Polite are off in private fields."));
+        }
+        if sentence.is_empty() || !self.host.selected_text().is_empty() || !self.ends_the_box(&sentence) {
+            return Err(failed("The text changed, so nothing was done."));
+        }
+        if !self.host.delete_before_cursor(field.token, utf16_len(&sentence)) {
+            return Err(failed("This box can't be changed."));
+        }
+        self.put_rewrite(action, field.token, sentence, rewritten)
     }
 
     /// Put back what Fix or Polite replaced, if their words are still right before the cursor.

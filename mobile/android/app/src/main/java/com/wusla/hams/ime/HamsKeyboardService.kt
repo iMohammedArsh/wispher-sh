@@ -331,6 +331,7 @@ class HamsKeyboardService :
             fieldKey = key
             field = FieldInfo(nextToken++.toULong(), pkg, appLabel(pkg), FieldKinds.kindOf(info.inputType), private)
             forgetWord()
+            _keyed.value = false
             main.removeCallbacks(lookAtBox)
             catcher.forget()
             refreshLearning()
@@ -482,6 +483,7 @@ class HamsKeyboardService :
         val ic = currentInputConnection
         if (token.toULong() != field.token || ic == null) return@onMain false
         forgetWord()
+        _keyed.value = false
         ic.beginBatchEdit()
         val ok = ic.commitText(text, 1)
         ic.endBatchEdit()
@@ -603,6 +605,13 @@ class HamsKeyboardService :
     /** The word under way, for the choices above the keys. Held in memory only. */
     val typed: StateFlow<String> = _typed.asStateFlow()
 
+    private val _keyed = MutableStateFlow(false)
+    /** The last words came from the keys, not from talking or pasting. */
+    val keyed: StateFlow<Boolean> = _keyed.asStateFlow()
+
+    /** The sentence just typed, if there is one to rewrite. Reads the text box: main thread. */
+    fun typedSentence(): String? = MyWay.sentence(box.before(MyWay.READ), box.after(8))
+
     private val box = object : TextBox {
         override fun before(most: Int): String = currentInputConnection?.getTextBeforeCursor(most, 0)?.toString().orEmpty()
 
@@ -723,6 +732,7 @@ class HamsKeyboardService :
      */
     fun key(text: String, english: Boolean, stop: String = ".") {
         val words = _editor.value.suggests
+        _keyed.value = true
         auto.key(text, box, english && words, stop.takeIf { words })
         _typed.value = auto.whole
         // Typing past the chip puts it away here; the clipboard panel still has the copy.
@@ -739,12 +749,14 @@ class HamsKeyboardService :
 
     /** A word tapped above the keys: it takes the place of the one being typed, or follows the last one. */
     fun pick(word: String) {
+        _keyed.value = true
         if (auto.word.isEmpty()) auto.suggest(word, box) else auto.pick(word, box, learn = !field.private)
         _typed.value = auto.whole
     }
 
     /** An emoji tapped above the keys, in place of its word, or of the [asked] "… emoji". */
     fun swapForEmoji(emoji: String, asked: Int = 0) {
+        _keyed.value = true
         if (asked > 0) auto.swapPhrase(emoji, asked, box) else auto.swap(emoji, box)
         _typed.value = auto.whole
     }
@@ -754,15 +766,17 @@ class HamsKeyboardService :
 
     /** Put an emoji from the panel in the box. Private boxes leave no trace in the recent ones. */
     fun typeEmoji(emoji: String) {
-        type(emoji)
+        forgetWord()
+        currentInputConnection?.commitText(emoji, 1)
         if (field.private || field.kind == FieldKind.PASSWORD) return
         val recent = (listOf(emoji) + recentEmoji()).distinct().take(MOST_RECENT_EMOJI)
         prefs.edit().putString(RECENT_EMOJI, recent.joinToString(" ")).apply()
     }
 
-    /** Text put in whole: a saved snippet, an emoji. */
+    /** Text put in whole: a saved snippet, something pasted. */
     fun type(text: String) {
         forgetWord()
+        _keyed.value = false
         currentInputConnection?.commitText(text, 1)
     }
 

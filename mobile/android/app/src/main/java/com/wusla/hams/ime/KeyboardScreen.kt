@@ -174,6 +174,12 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     // Which of Fix, Polite and Mine changed the box last: that button now reads Undo.
     var changed by remember(editor.field) { mutableStateOf<BoxAction?>(null) }
     var saved by remember { mutableStateOf<List<Snippet>?>(null) }
+    var aiReady by remember { mutableStateOf(false) }
+    val account by Hams.account.collectAsState()
+    val keyed by service.keyed.collectAsState()
+    // The sentence "My way" is offered for, and the AI's version of it once asked for.
+    var sentence by remember(editor.field) { mutableStateOf<String?>(null) }
+    var preview by remember(editor.field) { mutableStateOf<Preview?>(null) }
     var emojiOpen by remember(editor.field) { mutableStateOf(false) }
     var clipboardOpen by remember(editor.field) { mutableStateOf(false) }
     val clips by service.clips.collectAsState()
@@ -201,6 +207,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
             canUndo = undoable
         }
         io { hasStyle() }.onSuccess { hasStyle = it }
+        io { aiReady() }.onSuccess { aiReady = it }
         io { SettingsDoc.parse(settingsJson()) }.onSuccess {
             language = it.language
             languages = it.languages
@@ -321,6 +328,55 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     val guess by rememberUpdatedState(if (englishLetters && editor.suggests && !numbers) offer.odds else null)
     val oddsOf = remember { { if (service.exactTouches) null else guess } }
 
+    // A pause after typing a sentence brings up "My way". Nothing is sent until it is tapped.
+    val mayRewrite = typing && !numbers && keyed && aiReady && account != null && !recording &&
+        editor.suggests && !editor.private && !editor.hasSelection && KeyboardMode.micShown(editor.kind)
+    LaunchedEffect(typed, editor.cursor, editor.field, mayRewrite) {
+        sentence = null
+        preview = null
+        if (mayRewrite) {
+            delay(MyWay.PAUSE_MS)
+            sentence = service.typedSentence()
+        }
+    }
+    // In the person's own style once Hams knows it; until then only the mistakes are fixed.
+    val myWay = if (hasStyle) BoxAction.MINE else BoxAction.FIX
+
+    fun askMyWay() {
+        val asked = sentence ?: return
+        val action = myWay
+        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        scope.launch {
+            busy = action
+            val answer = io { previewRewrite(action, asked) }
+            busy = null
+            // Typed on while the AI worked: the answer is for words that have moved on.
+            if (sentence != asked) return@launch
+            answer
+                .onSuccess {
+                    if (it == null) {
+                        sentence = null
+                        say("Nothing to change.")
+                    } else {
+                        preview = Preview(action, asked, it)
+                    }
+                }
+                .onFailure { say(it.message ?: "That didn't work.") }
+        }
+    }
+
+    fun usePreview() {
+        val shownNow = preview ?: return
+        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        preview = null
+        sentence = null
+        scope.launch {
+            io { applyRewrite(shownNow.action, shownNow.sentence, shownNow.rewritten) }
+                .onSuccess { changed = shownNow.action; canUndo = false }
+                .onFailure { say(it.message ?: "That didn't work.") }
+        }
+    }
+
     // While Hams listens and writes, the keyboard folds into the floating voice bar, so the app
     // behind keeps the screen. `floating` remembers that this dictation began in the bar.
     var floating by remember { mutableStateOf(false) }
@@ -380,7 +436,15 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                 kind = status.kind,
                 clip = clip,
                 // A fresh copy comes before guesses at the next word.
-                choices = if (typing && editor.suggests && followed && !(clip != null && typed.isEmpty())) choicesFor(typed, offer) else emptyList(),
+                // Straight after a rewrite the buttons stay, so Undo is there to tap.
+                choices = if (typing && editor.suggests && followed && changed == null && !(clip != null && typed.isEmpty())) choicesFor(typed, offer) else emptyList(),
+                // Not while the row is all emoji because one was asked for.
+                myWay = if (sentence != null && offer.asked == 0) if (hasStyle) "✨ My way" else "✨ Fix" else null,
+                myWayBusy = busy == myWay,
+                onMyWay = ::askMyWay,
+                preview = preview?.rewritten?.trim(),
+                onUsePreview = ::usePreview,
+                onDismissPreview = { preview = null; sentence = null },
                 betweenWords = typed.isEmpty(),
                 onChoice = {
                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -606,6 +670,14 @@ private fun Strip(
     clip: ClipOffer?,
     /** The words offered for the one being typed; they take the buttons' place meanwhile. */
     choices: List<Choice>,
+    /** The label of the button for the sentence just typed, or null. */
+    myWay: String?,
+    myWayBusy: Boolean,
+    onMyWay: () -> Unit,
+    /** The AI's version of that sentence, shown before anything is replaced. */
+    preview: String?,
+    onUsePreview: () -> Unit,
+    onDismissPreview: () -> Unit,
     /** No word is under way, so the clipboard keeps its place beside the choices. */
     betweenWords: Boolean,
     onChoice: (Choice) -> Unit,
@@ -624,7 +696,7 @@ private fun Strip(
     val c = Tokens.colors
     Row(modifier.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         // Always in the same place, so the mic is one tap away from the letters.
-        if (showSwitch && !recording) {
+        if (showSwitch && !recording && preview == null) {
             ModeSwitch(typing, onTyping, onPickKeyboard)
             Spacer(Modifier.width(8.dp))
         }
@@ -639,9 +711,14 @@ private fun Strip(
                     StripChip("Try again", onClick = onRetry)
                 }
             }
+            preview != null -> PreviewCard(preview, onUsePreview, onDismissPreview, Modifier.weight(1f))
             choices.isNotEmpty() -> {
-                ChoiceRow(choices, onChoice, Modifier.weight(1f))
-                if (betweenWords && showActions) {
+                // The button takes a word's room.
+                ChoiceRow(if (myWay != null) fewer(choices) else choices, onChoice, Modifier.weight(1f))
+                if (myWay != null) {
+                    Spacer(Modifier.width(6.dp))
+                    ActionChip(myWay, undo = false, working = myWayBusy, enabled = busy == null, main = true, onClick = onMyWay)
+                } else if (betweenWords && showActions) {
                     Spacer(Modifier.width(6.dp))
                     ClipboardButton(onClipboard)
                 }
@@ -659,9 +736,11 @@ private fun Strip(
                     when {
                         packTip -> PackTip(packTipEnglishOnly, onPackTip, onDismissPackTip)
                         showActions -> {
+                            // Beside the old Fix, which changes the whole box, this one says what it changes.
+                            if (myWay != null) ActionChip(if (myWay == "✨ Fix") "✨ Fix sentence" else myWay, undo = false, working = myWayBusy, enabled = busy == null, main = true, onClick = onMyWay)
                             if (canUndo) UndoDictation(onUndo)
                             if (showRewrites) {
-                                ActionChip("Fix", changed == BoxAction.FIX, busy == BoxAction.FIX, busy == null, main = true) { onAction(BoxAction.FIX) }
+                                ActionChip("Fix", changed == BoxAction.FIX, busy == BoxAction.FIX, busy == null, main = myWay == null) { onAction(BoxAction.FIX) }
                                 ActionChip("Polite", changed == BoxAction.POLITE, busy == BoxAction.POLITE, busy == null) { onAction(BoxAction.POLITE) }
                                 if (hasStyle) ActionChip("Mine", changed == BoxAction.MINE, busy == BoxAction.MINE, busy == null) { onAction(BoxAction.MINE) }
                             }
@@ -689,11 +768,50 @@ private fun Strip(
     }
 }
 
+/** The AI's version of a typed sentence, waiting to be tapped. */
+private data class Preview(val action: BoxAction, val sentence: String, val rewritten: String)
+
 /**
  * A word offered above the keys. [fix] marks the one Space would put in by itself, [emoji] one
  * that takes its word's place, or the place of the [asked] characters of "… emoji".
  */
 private data class Choice(val word: String, val fix: Boolean, val emoji: Boolean = false, val asked: Int = 0)
+
+/** Two places: the first word, or what was typed and its fix, with an emoji if there is one. */
+private fun fewer(choices: List<Choice>): List<Choice> {
+    val emoji = choices.firstOrNull { it.emoji }
+    return if (emoji == null) choices.take(2) else choices.filterNot { it.emoji }.take(1) + emoji
+}
+
+/** A sentence as the AI would write it: tap it to use it. A long one scrolls. */
+@Composable
+private fun PreviewCard(text: String, onUse: () -> Unit, onDismiss: () -> Unit, modifier: Modifier) {
+    val c = Tokens.colors
+    Row(modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(12.dp))
+                .background(c.active)
+                .clickable(onClickLabel = "Replace your sentence", onClick = onUse)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 10.dp, vertical = 2.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text("✨ $text", style = HamsType.small, color = c.text)
+        }
+        Spacer(Modifier.width(6.dp))
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .semantics { contentDescription = "Keep your own words" }
+                .clickable(onClick = onDismiss),
+            contentAlignment = Alignment.Center,
+        ) { Text("✕", style = HamsType.body, color = c.text) }
+    }
+}
 
 /** What was typed, then what Space would make of it, then ways to finish it; between words, what may come next. */
 private fun choicesFor(typed: String, offer: HamsKeyboardService.Offer): List<Choice> {
