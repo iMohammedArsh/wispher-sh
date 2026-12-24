@@ -318,7 +318,7 @@ private fun AiArea(model: AppModel) {
         io { defaultAiModel(s.aiProvider) }.onSuccess { defaultModel = it }
     }
 
-    ScreenTitle("AI polish", "Off by default. When on, the cleaned-up text (never audio) is sent to the provider you choose, with your own key.")
+    ScreenTitle("AI polish", "Off by default. When on, the cleaned-up text (never audio) is sent to the one you choose. Hams cloud needs no key; the others use your own.")
     Panel {
         Text("Provider", style = HamsType.bodyStrong, color = c.text)
         Spacer(Modifier.height(8.dp))
@@ -355,10 +355,16 @@ private fun AiArea(model: AppModel) {
                 Field(baseUrl, { baseUrl = it }, "Server URL", placeholder = "http://192.168.1.10:11434/v1")
             }
             Spacer(Modifier.height(12.dp))
-            Field(aiModel, { aiModel = it }, "Model", placeholder = defaultModel.ifEmpty { "Recommended" })
-            Spacer(Modifier.height(8.dp))
+            // Hams cloud chooses its own model.
+            if (provider.first != "hams") {
+                Field(aiModel, { aiModel = it }, "Model", placeholder = defaultModel.ifEmpty { "Recommended" })
+                Spacer(Modifier.height(8.dp))
+            } else {
+                Muted("Nothing to set up. There is a daily limit.")
+                Spacer(Modifier.height(8.dp))
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QuietButton("Save", { model.save { editAi { put("model", aiModel.trim()); put("base_url", baseUrl.trim()) } } })
+                if (provider.first != "hams") QuietButton("Save", { model.save { editAi { put("model", aiModel.trim()); put("base_url", baseUrl.trim()) } } })
                 QuietButton(if (testing) "Testing…" else "Test", {
                     testing = true
                     testResult = null

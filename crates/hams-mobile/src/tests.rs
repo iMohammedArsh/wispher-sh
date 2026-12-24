@@ -934,3 +934,101 @@ fn a_field_that_changed_is_not_streamed_into() {
     assert!(!field.stream_piece(1, Some(&target), "hello"));
     assert!(host.text.lock().is_empty());
 }
+
+/// A stand-in for Hams cloud that keeps every request it gets.
+fn cloud_that_keeps_requests(reply: &str) -> (String, Arc<Mutex<Vec<String>>>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&seen);
+    let body = serde_json::json!({ "choices": [{ "message": { "content": reply } }] }).to_string();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut request = Vec::new();
+            let mut buf = [0u8; 4096];
+            while let Ok(n) = stream.read(&mut buf) {
+                request.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&request).to_string();
+                let whole = text.find("\r\n\r\n").is_some_and(|head| {
+                    let length = text[..head].lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok()));
+                    request.len() >= head + 4 + length.unwrap_or(0)
+                });
+                if n == 0 || whole {
+                    break;
+                }
+            }
+            kept.lock().push(String::from_utf8_lossy(&request).to_string());
+            let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
+        }
+    });
+    (url, seen)
+}
+
+/// A signed-in engine whose Hams cloud is the stand-in, with no AI of the person's own.
+fn engine_with_cloud(host: &Arc<FakeHost>, url: &str) -> Arc<HamsEngine> {
+    let dir = temp_dir();
+    sign_in(&dir);
+    let vault = Arc::new(FakeVault::default());
+    vault.set("hams-session".into(), "session-token".into());
+    let details = DeviceDetails { test_cloud: Some(url.into()), ..device() };
+    let engine = Arc::new(HamsEngine::build(&dir, host.clone(), vault, Arc::new(FakeWhisper("hello there")), details).unwrap());
+    *host.engine.lock() = Some(Arc::downgrade(&engine));
+    engine
+}
+
+fn change_settings(engine: &HamsEngine, change: impl FnOnce(&mut serde_json::Value)) {
+    let mut view: serde_json::Value = serde_json::from_str(&engine.settings_json().unwrap()).unwrap();
+    change(&mut view["settings"]);
+    engine.save_settings_json(view["settings"].to_string()).unwrap();
+}
+
+#[test]
+fn with_no_ai_of_their_own_nothing_goes_to_hams_cloud_before_a_yes() {
+    let host = FakeHost::new(FieldKind::Text);
+    let (url, seen) = cloud_that_keeps_requests("Can you send me the address?");
+    let engine = engine_with_cloud(&host, &url);
+    *host.text.lock() = "can u send me the adress".into();
+
+    assert!(!engine.ai_ready());
+    let style: serde_json::Value = serde_json::from_str(&engine.my_style_json().unwrap()).unwrap();
+    assert_eq!(style["ai_ready"], true, "the yes button is offered with no key to type");
+    assert!(engine.rewrite_box(BoxAction::Fix).unwrap_err().to_string().contains("Set up AI"));
+    assert!(seen.lock().is_empty());
+}
+
+#[test]
+fn after_a_yes_the_buttons_use_hams_cloud_and_dictations_still_stay() {
+    let host = FakeHost::new(FieldKind::Text);
+    let (url, seen) = cloud_that_keeps_requests("Can you send me the address?");
+    let engine = engine_with_cloud(&host, &url);
+    engine.use_hams_for_style().unwrap();
+    change_settings(&engine, |s| s["style_study"] = true.into());
+
+    hold_and_speak(&engine, &host);
+    host.wait_for(Phase::Done);
+    assert!(seen.lock().is_empty(), "with AI off a dictation is never sent");
+
+    *host.text.lock() = "can u send me the adress".into();
+    assert!(engine.ai_ready());
+    assert!(engine.rewrite_box(BoxAction::Fix).unwrap());
+    let request = seen.lock().join("").to_ascii_lowercase();
+    assert!(request.starts_with("post /v1/chat/completions "), "{request}");
+    assert!(request.contains("authorization: bearer session-token"));
+
+    engine.forget_style().unwrap();
+    assert!(!engine.ai_ready(), "forgetting the style takes the yes back");
+}
+
+#[test]
+fn hams_cloud_picked_as_the_ai_is_sent_the_sign_in() {
+    let host = FakeHost::new(FieldKind::Text);
+    let (url, seen) = cloud_that_keeps_requests("Hello there.");
+    let engine = engine_with_cloud(&host, &url);
+    change_settings(&engine, |s| s["ai"]["provider"] = "hams".into());
+    *host.text.lock() = "helo ther".into();
+
+    assert!(engine.rewrite_box(BoxAction::Fix).unwrap());
+    assert!(seen.lock()[0].to_ascii_lowercase().contains("authorization: bearer session-token"));
+}

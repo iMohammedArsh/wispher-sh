@@ -1019,6 +1019,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_usage_available(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_use_hams_for_style(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_uses_cloud(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_warm_up(
@@ -1278,6 +1280,8 @@ internal object UniffiLib {
     ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_usage_available(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    external fun uniffi_hams_mobile_fn_method_hamsengine_use_hams_for_style(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_uses_cloud(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_warm_up(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1731,6 +1735,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_usage_available() and 0xFFFF) != 22617) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_use_hams_for_style() and 0xFFFF) != 61994) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_uses_cloud() and 0xFFFF) != 60834) {
@@ -3110,6 +3117,11 @@ public interface HamsEngineInterface {
      * Whether this build can send anonymous usage counts, so the app knows whether to ask.
      */
     fun `usageAvailable`(): kotlin.Boolean
+    
+    /**
+     * The person said yes to Hams cloud for My style, and for the buttons that write with it.
+     */
+    fun `useHamsForStyle`()
     
     /**
      * Whether dictation here uses Hams cloud (its speech, or its AI polish), so the app shows
@@ -4791,6 +4803,22 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
     }
     )
     }
+    
+
+    
+    /**
+     * The person said yes to Hams cloud for My style, and for the buttons that write with it.
+     */
+    @Throws(HamsException::class)override fun `useHamsForStyle`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_use_hams_for_style(
+        it,
+        _status)
+}
+    }
+    
     
 
     

@@ -484,10 +484,18 @@ impl Desktop for PhoneField {
     }
 }
 
-fn make_polisher(secrets: &SecretCache, settings: &Settings) -> Arc<dyn Polisher> {
-    let key = if settings.ai.provider.needs_key() { secrets.get(settings.ai.provider) } else { None };
-    Arc::new(Arc::new(LlmClient::new(settings.ai.clone(), key)))
+fn make_polisher(secrets: &SecretCache, settings: &Settings, cloud_url: &str) -> Arc<dyn Polisher> {
+    // Hams cloud takes the account's sign-in as its key; it is sent to Hams' own address only.
+    let key = match settings.ai.provider {
+        AiProvider::Hams => secrets.get_account(account::SESSION_ACCOUNT),
+        provider if provider.needs_key() => secrets.get(provider),
+        _ => None,
+    };
+    Arc::new(Arc::new(LlmClient::new(settings.ai.clone(), key).with_cloud_url(cloud_url.to_string())))
 }
+
+/// Set when the person said yes to Hams cloud writing My style, having no AI of their own.
+const STYLE_WITH_HAMS_KEY: &str = "style_with_hams";
 
 #[cfg(feature = "local-stt")]
 fn transcriber() -> Arc<dyn Transcriber> {
@@ -608,10 +616,23 @@ impl HamsEngine {
         self.host.text_before_cursor(utf16_len(text)) == text
     }
 
+    /// The settings for what the person asks for by name: My style, Mine, Fix, Polite and ✨.
+    /// Their own AI when they set one up. With none, Hams cloud, once they said yes to it for
+    /// My style. Dictations are not affected: with AI off they are never sent.
+    fn writing_settings(&self) -> Settings {
+        let mut settings = self.settings.get();
+        let agreed = settings.style_study && self.store.get_json::<bool>(STYLE_WITH_HAMS_KEY).ok().flatten() == Some(true);
+        if settings.ai.provider == AiProvider::Off && agreed {
+            settings.ai.provider = AiProvider::Hams;
+            settings.ai.model = String::new();
+        }
+        settings
+    }
+
     /// `original` as the AI would have it, with the spaces around it kept.
     fn ai_version(&self, action: BoxAction, original: &str) -> Result<String> {
-        let settings = self.settings.get();
-        let polisher = make_polisher(&self.secrets, &settings);
+        let settings = self.writing_settings();
+        let polisher = make_polisher(&self.secrets, &settings, &self.cloud_url);
         let core = original.trim();
         let dictionary = self.store.dictionary()?;
         let style_prompt = match action {
@@ -849,7 +870,7 @@ impl HamsEngine {
 
     /// Whether an AI is set up, so Fix and Polite can work.
     pub fn ai_ready(&self) -> bool {
-        let provider = self.settings.get().ai.provider;
+        let provider = self.writing_settings().ai.provider;
         provider != AiProvider::Off && (!provider.needs_key() || self.secrets.has(provider))
     }
 
@@ -950,7 +971,7 @@ impl HamsEngine {
             .ok_or_else(|| failed("There's nothing to rewrite yet."))?;
         let settings = self.settings.get();
         let dictionary = self.store.dictionary()?;
-        let polisher = make_polisher(&self.secrets, &settings);
+        let polisher = make_polisher(&self.secrets, &settings, &self.cloud_url);
         let restyled = self
             .runtime
             .block_on(controller::restyle(&item.raw, style, &settings, &dictionary, polisher.as_ref()))?;
@@ -1190,7 +1211,7 @@ impl HamsEngine {
 
     /// Blocking (network). Send a sample sentence through the configured provider.
     pub fn test_ai(&self) -> Result<String> {
-        let polisher = make_polisher(&self.secrets, &self.settings.get());
+        let polisher = make_polisher(&self.secrets, &self.settings.get(), &self.cloud_url);
         if !polisher.enabled() {
             return Err(failed("Choose an AI provider first."));
         }
@@ -1236,7 +1257,7 @@ impl HamsEngine {
         let source = self.store.history_source(id)?.ok_or_else(|| failed("That dictation is gone."))?;
         let settings = self.settings.get();
         let dictionary = self.store.dictionary()?;
-        let polisher = make_polisher(&self.secrets, &settings);
+        let polisher = make_polisher(&self.secrets, &settings, &self.cloud_url);
         let restyled =
             self.runtime.block_on(controller::restyle(&source, style, &settings, &dictionary, polisher.as_ref()))?;
         self.store.restyle_history(id, &restyled.text, style.id())?;
@@ -1363,7 +1384,16 @@ impl HamsEngine {
 
     /// JSON `StyleView`: how far the learning is, the guide and the numbers, and what to offer.
     pub fn my_style_json(&self) -> Result<String> {
-        json(&hams_core::mystyle::view(&self.store, &self.settings.get(), self.ai_ready())?)
+        // With no AI set up, Hams cloud can still be asked: that is what the yes button does.
+        let settings = self.settings.get();
+        let can_ask = self.ai_ready() || (settings.ai.provider == AiProvider::Off && !settings.style_study);
+        json(&hams_core::mystyle::view(&self.store, &settings, can_ask)?)
+    }
+
+    /// The person said yes to Hams cloud for My style, and for the buttons that write with it.
+    pub fn use_hams_for_style(&self) -> Result<()> {
+        self.store.set_json(STYLE_WITH_HAMS_KEY, &true)?;
+        Ok(())
     }
 
     /// For the test copy of the app only (it calls this when its package is the ".test" one):
@@ -1410,7 +1440,7 @@ impl HamsEngine {
         if self.account.account().is_none() {
             return Err(failed(controller::SIGN_IN_FIRST));
         }
-        let polisher = make_polisher(&self.secrets, &self.settings.get());
+        let polisher = make_polisher(&self.secrets, &self.writing_settings(), &self.cloud_url);
         self.runtime.block_on(hams_core::mystyle::study(&self.store, &self.settings, polisher.as_ref()))?;
         analytics::track(&self.settings.get(), &self.store, analytics::Event::Used(analytics::Feature::MyStyleMade));
         self.host.on_data_changed();
@@ -1442,6 +1472,7 @@ impl HamsEngine {
     /// guide, here and (at the next sync) with the account.
     pub fn forget_style(&self) -> Result<()> {
         hams_core::mystyle::forget(&self.store, &self.settings)?;
+        self.store.set_json(STYLE_WITH_HAMS_KEY, &false)?;
         self.host.on_data_changed();
         Ok(())
     }
@@ -1519,7 +1550,7 @@ impl HamsEngine {
         let style = style_from(&style)?;
         let settings = self.settings.get();
         let dictionary = self.store.dictionary()?;
-        let polisher = make_polisher(&self.secrets, &settings);
+        let polisher = make_polisher(&self.secrets, &settings, &self.cloud_url);
         let restyled =
             self.runtime.block_on(controller::restyle(&text, style, &settings, &dictionary, polisher.as_ref()))?;
         json(&serde_json::json!({ "text": restyled.text, "polished": restyled.polished }))
@@ -1680,7 +1711,8 @@ impl HamsEngine {
             desktop: Arc::new(PhoneField { host: Arc::clone(&host), last: Arc::clone(&last), streamed: Mutex::new(None), retracted: std::sync::atomic::AtomicU64::new(0) }),
             polisher: {
                 let secrets = Arc::clone(&secrets);
-                Arc::new(move |settings| make_polisher(&secrets, settings))
+                let cloud_url = cloud_url.clone();
+                Arc::new(move |settings| make_polisher(&secrets, settings, &cloud_url))
             },
             ui: Arc::new(HostUi(Arc::clone(&host))),
             store: Arc::clone(&store),

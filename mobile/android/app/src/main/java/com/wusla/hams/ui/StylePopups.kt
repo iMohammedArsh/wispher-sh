@@ -40,7 +40,6 @@ import com.wusla.hams.ui.components.LinkButton
 import com.wusla.hams.ui.components.Muted
 import com.wusla.hams.ui.components.Panel
 import com.wusla.hams.ui.components.PrimaryButton
-import com.wusla.hams.ui.screens.providerName
 import com.wusla.hams.ui.screens.styleConsent
 import com.wusla.hams.ui.theme.HamsType
 import com.wusla.hams.ui.theme.Tokens
@@ -172,7 +171,7 @@ private fun StyleReadyPopup(model: AppModel, onLater: () -> Unit, openArea: (Str
                     }
                 }
                 Spacer(Modifier.height(14.dp))
-                Text(styleConsent(providerName(s.aiProvider)), style = HamsType.small, color = c.muted)
+                Text(styleConsent(s.aiProvider), style = HamsType.small, color = c.muted)
                 error?.let {
                     Spacer(Modifier.height(8.dp))
                     Text(it, style = HamsType.small, color = c.negative)
@@ -183,7 +182,10 @@ private fun StyleReadyPopup(model: AppModel, onLater: () -> Unit, openArea: (Str
                         scope.launch {
                             working = true
                             error = null
-                            io { saveSettingsJson(s.edit { put("style_study", true) }.json.toString()) }
+                            io {
+                                if (s.aiProvider == "off") useHamsForStyle()
+                                saveSettingsJson(s.edit { put("style_study", true) }.json.toString())
+                            }
                             io { studyStyle() }
                                 .onSuccess {
                                     model.message = "Done. Look for Mine on your keyboard."

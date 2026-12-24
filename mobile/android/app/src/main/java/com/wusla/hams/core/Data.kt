@@ -281,6 +281,7 @@ class SettingsDoc(val json: JSONObject, val hasApiKey: Boolean) {
 /** AI providers the engine knows, as (id, label, needs a key). */
 val AI_PROVIDERS = listOf(
     Triple("off", "Off (local clean-up only)", false),
+    Triple("hams", "Hams cloud (free, no key)", false),
     Triple("gemini", "Google Gemini", true),
     Triple("anthropic", "Anthropic Claude", true),
     Triple("open_ai", "OpenAI", true),
