@@ -43,6 +43,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -155,10 +156,12 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     var before by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(typed, editor.cursor, editor.field) {
         val opens = service.typedOpensSentence
-        // The word before changes only when a word ends; reading it costs a call to the app.
-        if (typed.length <= 1) before = service.contextWord()
+        val returned = service.typedReturned
+        // The word before changes only when a word ends or the cursor goes to another; reading it costs a call to the app.
+        if (typed.length <= 1 || returned) before = service.contextWord()
         val previous = before
-        offer = withContext(Dispatchers.Default) { service.offer(typed, opens, previous) }
+        val ask = service.emojiAsk(typed, previous)
+        offer = withContext(Dispatchers.Default) { service.offer(typed, opens, previous, ask, returned) }
     }
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -172,6 +175,9 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     var changed by remember(editor.field) { mutableStateOf<BoxAction?>(null) }
     var saved by remember { mutableStateOf<List<Snippet>?>(null) }
     var emojiOpen by remember(editor.field) { mutableStateOf(false) }
+    var clipboardOpen by remember(editor.field) { mutableStateOf(false) }
+    val clips by service.clips.collectAsState()
+    val keepsCopies by service.keepsCopies.collectAsState()
     val presses = remember { Presses() }
     var notice by remember { mutableStateOf<String?>(null) }
     // The last dictation failed in speech-to-text and the recording is still here to send again.
@@ -304,10 +310,15 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     val englishLayout = remember { service.layout("qwerty") }
     val symbolLayout = remember { service.layout("symbols") }
     val letters = if (english) englishLayout else ownLayout
-    // Spelling is fixed for English letters only: the word list is English.
-    val englishLetters = english || typingLanguage == "en"
+    // Spelling is fixed for English letters only; other languages' words are offered, never put in.
+    val shown = if (english) "en" else typingLanguage
+    val beside = KeyboardMode.beside(language, languages, typeIn, shown)
+        .filter { service.layout(Layouts.idFor(it)).scripts == letters.scripts }
+    SideEffect { service.typingIn(shown, beside) }
+    val englishLetters = shown == "en"
+    val followed = service.hasWords(shown)
     // The chances reach the keys through a state, so a new guess redraws them and nothing is composed again.
-    val guess by rememberUpdatedState(if (englishLetters && editor.corrects && !numbers) offer.odds else null)
+    val guess by rememberUpdatedState(if (englishLetters && editor.suggests && !numbers) offer.odds else null)
     val oddsOf = remember { { if (service.exactTouches) null else guess } }
 
     // While Hams listens and writes, the keyboard folds into the floating voice bar, so the app
@@ -315,7 +326,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     var floating by remember { mutableStateOf(false) }
     var lingering by remember { mutableStateOf(false) }
     val reduced = rememberReducedMotion()
-    val panelOpen = picker || saved != null || emojiOpen
+    val panelOpen = picker || saved != null || emojiOpen || clipboardOpen
     LaunchedEffect(status.phase, editor.kind, panelOpen) {
         when (status.phase) {
             Phase.RECORDING ->
@@ -368,10 +379,12 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                 seconds = seconds,
                 kind = status.kind,
                 clip = clip,
-                choices = if (typing && editor.corrects && englishLetters) choicesFor(typed, offer) else emptyList(),
+                // A fresh copy comes before guesses at the next word.
+                choices = if (typing && editor.suggests && followed && !(clip != null && typed.isEmpty())) choicesFor(typed, offer) else emptyList(),
+                betweenWords = typed.isEmpty(),
                 onChoice = {
                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    if (it.emoji) service.swapForEmoji(it.word) else service.pick(it.word)
+                    if (it.emoji) service.swapForEmoji(it.word, it.asked) else service.pick(it.word)
                     edited()
                 },
                 onPaste = {
@@ -380,6 +393,11 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                     edited()
                 },
                 onDismissClip = { service.dismissClip() },
+                onClipboard = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    service.openClipboard()
+                    clipboardOpen = true
+                },
                 packTip = packTip,
                 packTipEnglishOnly = needsMultilingual,
                 onPackTip = { service.openApp("languages") },
@@ -418,7 +436,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                             // The guess is English; other letters and the number page are left as they are.
                             odds = oddsOf,
                             // Undo is for the last dictation, which is no longer the last thing in the box.
-                            onType = { service.key(it, englishLetters, letters.stop); edited() },
+                            onType = { service.key(it, followed, letters.stop); edited() },
                             onBackspace = { presses.flush(); service.backspace(); edited() },
                             onDeleteWord = { service.deleteWord(); edited() },
                             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -432,13 +450,12 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                             working = working,
                             numbers = numbers,
                             layout = letters,
-                            english = englishLetters,
+                            english = followed,
                             otherScript = if (ownIsLatin) null else if (english) typingLanguage.uppercase() else "EN",
                             onNumbers = { numbers = !numbers },
                             onOtherScript = { english = !english; numbers = false },
                             language = languageLabel(language),
                             onLanguage = { picker = true },
-                            onLongLanguage = { picker = true },
                             onTyped = ::edited,
                             onNotice = ::say,
                             onEmoji = { presses.flush(); emojiOpen = true },
@@ -540,6 +557,18 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                 onClose = { saved = null },
             )
         }
+        if (clipboardOpen) {
+            ClipboardPanel(
+                clips = clips,
+                keeps = keepsCopies,
+                onPaste = { clipboardOpen = false; service.pasteKept(it); edited() },
+                onPin = { clip -> service.pinClip(clip.text, !clip.pinned) },
+                onRemove = { service.removeClip(it) },
+                onClear = { service.clearClips() },
+                onKeep = { service.setKeepsCopies(it) },
+                onClose = { clipboardOpen = false },
+            )
+        }
         if (emojiOpen) {
             EmojiPanel(
                 recent = { service.recentEmoji() },
@@ -577,9 +606,12 @@ private fun Strip(
     clip: ClipOffer?,
     /** The words offered for the one being typed; they take the buttons' place meanwhile. */
     choices: List<Choice>,
+    /** No word is under way, so the clipboard keeps its place beside the choices. */
+    betweenWords: Boolean,
     onChoice: (Choice) -> Unit,
     onPaste: () -> Unit,
     onDismissClip: () -> Unit,
+    onClipboard: () -> Unit,
     packTip: Boolean,
     packTipEnglishOnly: Boolean,
     onPackTip: () -> Unit,
@@ -607,7 +639,13 @@ private fun Strip(
                     StripChip("Try again", onClick = onRetry)
                 }
             }
-            choices.isNotEmpty() -> ChoiceRow(choices, onChoice, Modifier.weight(1f))
+            choices.isNotEmpty() -> {
+                ChoiceRow(choices, onChoice, Modifier.weight(1f))
+                if (betweenWords && showActions) {
+                    Spacer(Modifier.width(6.dp))
+                    ClipboardButton(onClipboard)
+                }
+            }
             else -> {
                 Row(
                     Modifier.weight(1f).horizontalScroll(rememberScrollState()),
@@ -615,7 +653,9 @@ private fun Strip(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // What you just copied comes first, like a suggestion on a typing keyboard.
-                    if (clip != null) PasteChip(ClipSuggestions.preview(clip.text), onPaste, onDismissClip)
+                    if (clip != null) {
+                        PasteChip(if (clip.masked) ClipSuggestions.DOTS else ClipSuggestions.preview(clip.text), onPaste, onDismissClip)
+                    }
                     when {
                         packTip -> PackTip(packTipEnglishOnly, onPackTip, onDismissPackTip)
                         showActions -> {
@@ -630,6 +670,11 @@ private fun Strip(
                     }
                 }
                 Spacer(Modifier.width(8.dp))
+                // Not in password boxes: Hams keeps nothing to do with passwords there.
+                if (showActions) {
+                    ClipboardButton(onClipboard)
+                    Spacer(Modifier.width(6.dp))
+                }
                 Box(
                     Modifier
                         .size(36.dp)
@@ -646,45 +691,64 @@ private fun Strip(
 
 /**
  * A word offered above the keys. [fix] marks the one Space would put in by itself, [emoji] one
- * that takes its word's place.
+ * that takes its word's place, or the place of the [asked] characters of "… emoji".
  */
-private data class Choice(val word: String, val fix: Boolean, val emoji: Boolean = false)
+private data class Choice(val word: String, val fix: Boolean, val emoji: Boolean = false, val asked: Int = 0)
 
 /** What was typed, then what Space would make of it, then ways to finish it; between words, what may come next. */
 private fun choicesFor(typed: String, offer: HamsKeyboardService.Offer): List<Choice> {
+    val emoji = offer.emoji.map { Choice(it, fix = false, emoji = true, asked = offer.asked) }
+    // Asked for an emoji: the whole row is emoji.
+    if (offer.asked > 0) return emoji
     val words = if (typed.isEmpty()) {
         offer.next.map { Choice(it, false) }
     } else {
         (listOf(Choice(typed, false)) + listOfNotNull(offer.fix?.let { Choice(it, true) }) + offer.endings.map { Choice(it, false) })
             .distinctBy { it.word }
     }
-    // The emoji for the word takes the last of the three places.
-    val emoji = offer.emoji?.let { Choice(it, fix = false, emoji = true) } ?: return words.take(3)
-    return words.take(2) + emoji
+    // Emoji for the word take the last place, a little narrower each.
+    return if (emoji.isEmpty()) words.take(3) else words.take(2) + emoji
 }
 
-/** Three words to tap, the way a typing keyboard offers them. */
+/** Words or emoji to tap, the way a typing keyboard offers them. */
 @Composable
 private fun ChoiceRow(choices: List<Choice>, onChoice: (Choice) -> Unit, modifier: Modifier) {
     val c = Tokens.colors
+    val mixed = choices.any { !it.emoji }
     Row(modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
         choices.forEachIndexed { index, choice ->
             if (index > 0) Box(Modifier.width(1.dp).height(20.dp).background(c.border))
+            val narrow = choice.emoji && mixed
             Box(
                 Modifier
-                    .weight(1f)
+                    .weight(if (narrow) 0.45f else 1f)
                     .height(36.dp)
-                    .padding(horizontal = 3.dp)
+                    .padding(horizontal = if (narrow) 1.dp else 3.dp)
                     .clip(RoundedCornerShape(50))
                     .background(if (choice.fix) c.active else Color.Transparent)
                     .clickable { onChoice(choice) }
-                    .padding(horizontal = 6.dp),
+                    .padding(horizontal = if (choice.emoji) 0.dp else 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(choice.word, style = HamsType.body, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
+}
+
+/** Opens what was copied lately. */
+@Composable
+private fun ClipboardButton(onClick: () -> Unit) {
+    val c = Tokens.colors
+    Box(
+        Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(c.active)
+            .semantics { contentDescription = "Clipboard" }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { HamsIcon(R.drawable.ic_paste, tint = c.text, size = 18.dp) }
 }
 
 /** One of Fix, Polite or Saved. After it has changed the box it offers to undo that. */
@@ -1368,7 +1432,6 @@ private fun TypingRow(
     onOtherScript: () -> Unit,
     language: String,
     onLanguage: () -> Unit,
-    onLongLanguage: () -> Unit,
     onTyped: () -> Unit,
     onNotice: (String) -> Unit,
     onEmoji: () -> Unit,
@@ -1386,15 +1449,15 @@ private fun TypingRow(
     }
     Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Key(if (numbers) "ABC" else "123", Modifier.weight(1.1f), alt = true, onTap = onNumbers)
-        // With a second script the key flips the letters, and holding it lists the languages.
-        if (otherScript != null) {
-            Key(otherScript, Modifier.weight(1f), alt = true, description = "Switch to $otherScript letters", onLongPress = onLongLanguage, onTap = onOtherScript)
-        } else {
-            Key(language, Modifier.weight(1f), alt = true, description = "Dictation language: $language. Tap to change it.", onLongPress = onLongLanguage, onTap = onLanguage)
-        }
-        Key("", Modifier.weight(0.9f), alt = true, icon = R.drawable.ic_emoji, description = "Emoji", presses = presses, onTap = onEmoji)
+        // One key for both: a tap changes language (with a second script it flips the letters),
+        // holding it opens emoji, which the small face in its corner says.
+        Key(
+            "", Modifier.weight(1f), alt = true, icon = R.drawable.ic_globe, corner = R.drawable.ic_emoji,
+            description = (if (otherScript != null) "Switch to $otherScript letters." else "Dictation language: $language. Tap to change it.") + " Hold for emoji.",
+            onLongPress = onEmoji, onTap = if (otherScript != null) onOtherScript else onLanguage,
+        )
         Key(comma, Modifier.weight(0.9f), presses = presses) { type(comma) }
-        SpaceKey(presses, service, editor, ready, working, layout.name, Modifier.weight(3f), onSpace = { type(" ") }, onNotice = onNotice)
+        SpaceKey(presses, service, editor, ready, working, layout.name, Modifier.weight(3.9f), onSpace = { type(" ") }, onNotice = onNotice)
         Key(stop, Modifier.weight(0.9f), presses = presses) { type(stop) }
         EnterKey(service, editor, Modifier.weight(1.3f), presses, english)
     }
@@ -1515,6 +1578,8 @@ private fun RowScope.Key(
     quiet: Boolean = false,
     alt: Boolean = false,
     icon: Int? = null,
+    /** A small picture in the corner for what holding the key does. */
+    corner: Int? = null,
     description: String? = null,
     onLongPress: (() -> Unit)? = null,
     /** Set on the typing row, so a letter still under a finger is typed before this key. */
@@ -1563,6 +1628,9 @@ private fun RowScope.Key(
             primary -> c.primaryInk
             quiet -> c.muted
             else -> c.text
+        }
+        if (corner != null) {
+            Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp)) { HamsIcon(corner, tint = c.muted, size = 12.dp) }
         }
         if (icon != null) {
             HamsIcon(icon, tint = ink, size = 22.dp)

@@ -26,6 +26,14 @@ class WordsTest {
     }
 
     @Test
+    fun a_word_gone_back_to_gets_near_ones_even_when_it_is_a_word() {
+        assertEquals("like", words.guesses("liek", false).first())
+        assertTrue("like" in words.guesses("lie", false))
+        assertEquals("Like", words.guesses("Liek", true).first())
+        assertTrue(words.guesses("l", false).isEmpty())
+    }
+
+    @Test
     fun common_slips_are_put_right() = expect(
         mapOf(
             "teh" to "the", "hte" to "the", "adn" to "and", "becuase" to "because", "recieve" to "receive",

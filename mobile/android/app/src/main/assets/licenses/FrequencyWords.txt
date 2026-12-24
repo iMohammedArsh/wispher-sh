@@ -1,0 +1,10 @@
+Word lists for suggestions in languages other than English (assets/words/lang)
+are made from FrequencyWords by Hermit Dave, https://github.com/hermitdave/FrequencyWords,
+counted from the OpenSubtitles corpus (https://www.opensubtitles.org).
+
+Licensed under Creative Commons Attribution-ShareAlike 4.0 International:
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Changes made by Hams: only words written in the language's own alphabet and seen
+at least three times are kept, at most 30,000 a language. The lists made this way
+are shared under the same licence.

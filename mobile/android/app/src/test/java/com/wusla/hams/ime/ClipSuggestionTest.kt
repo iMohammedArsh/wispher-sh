@@ -11,10 +11,11 @@ class ClipSuggestionTest {
         text: String? = "hello there",
         stamp: Long = now - 5_000,
         sensitive: Boolean = false,
-        blocked: Boolean = false,
+        password: Boolean = false,
+        private: Boolean = false,
         handled: Long = 0,
         at: Long = now,
-    ) = ClipSuggestions.offer(text, stamp, sensitive, blocked, handled, at)
+    ) = ClipSuggestions.offer(text, stamp, sensitive, password, private, handled, at)
 
     @Test
     fun aFreshPlainCopyIsOffered() {
@@ -22,12 +23,20 @@ class ClipSuggestionTest {
     }
 
     @Test
-    fun nothingIsOfferedInPasswordOrPrivateFields() {
-        assertNull(offer(blocked = true))
+    fun nothingIsOfferedInPrivateFields() {
+        assertNull(offer(private = true))
     }
 
     @Test
-    fun sensitiveClipsAreNeverOffered() {
+    fun aPasswordBoxOffersItAsDots() {
+        assertEquals(true, offer(password = true)?.masked)
+        assertEquals(false, offer()?.masked)
+        // What a password manager copied is exactly what goes there.
+        assertEquals(true, offer(password = true, sensitive = true, private = true)?.masked)
+    }
+
+    @Test
+    fun sensitiveClipsAreNotOfferedOutsidePasswordBoxes() {
         assertNull(offer(sensitive = true))
     }
 

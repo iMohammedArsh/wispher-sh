@@ -50,6 +50,20 @@ class Words private constructor(
         return fixed.takeIf { it != typed }
     }
 
+    /**
+     * Words [typed] may have been meant to be, likeliest first. Unlike [correct] these are
+     * only offered, so a real word gets its near ones too ("lie" may be "like").
+     */
+    fun guesses(typed: String, sentenceStart: Boolean, previous: String? = null, limit: Int = 3): List<String> {
+        if (typed.length < 2 || typed.length > LONGEST || !typed.all { it.isLetter() || it == '\'' }) return emptyList()
+        val word = typed.lowercase()
+        val sure = correct(typed, sentenceStart, previous = previous)
+        val near = ArrayList<Pair<String, Double>>()
+        nearest(word, followOf(previous)) { candidate, _, _, score -> if (candidate != word) near.add(candidate to score) }
+        near.sortByDescending { it.second }
+        return (listOfNotNull(sure) + near.take(limit).map { shown(it.first, typed) }).distinct().take(limit)
+    }
+
     /** What a piece of chat shorthand stands for ("sry"), written the way [typed] was. */
     fun meaning(typed: String): String? = meanings[typed.lowercase()]?.let { shown(it, typed) }
 
@@ -181,7 +195,11 @@ class Words private constructor(
 
     private class Near(val sure: String?, val best: String?, val bestScore: Double)
 
-    private fun nearest(word: String, follow: Follow?): Near {
+    private fun nearest(
+        word: String,
+        follow: Follow?,
+        each: (word: String, cost: Float, count: Long, score: Double) -> Unit = { _, _, _, _ -> },
+    ): Near {
         val most = when (word.length) {
             2 -> 0.7f
             3, 4 -> 1.0f
@@ -213,6 +231,7 @@ class Words private constructor(
                     sureCount = count
                 }
                 val score = weight - 12 * cost
+                each(candidate, cost, count, score)
                 if (score > bestScore) {
                     best = candidate
                     bestScore = score

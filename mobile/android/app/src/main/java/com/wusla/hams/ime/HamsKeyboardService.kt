@@ -4,10 +4,10 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.inputmethodservice.InputMethodService
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
@@ -93,63 +93,148 @@ class HamsKeyboardService :
         val capsAtCursor: Boolean = false,
         /** The box asked for nothing to be learned from it: Fix and Polite are off. */
         val private: Boolean = false,
-        /** Words are typed here, so their spelling may be fixed. */
+        /** Words are typed here, so they can be offered above the keys. */
+        val suggests: Boolean = false,
+        /** The box also lets their spelling be fixed as they are typed. */
         val corrects: Boolean = false,
     )
 
     private val _editor = MutableStateFlow(Editor())
     val editor: StateFlow<Editor> = _editor.asStateFlow()
 
-    // ---- the Paste chip: what the user just copied, one tap away ---------------------------
+    // ---- the clipboard: the Paste chip and what was copied before it ------------------------
 
     private val _clip = MutableStateFlow<ClipOffer?>(null)
-    /** A fresh, non-sensitive copy to offer on the strip, or null. Held in memory only. */
+    /** A fresh copy to offer on the strip, or null. */
     val clip: StateFlow<ClipOffer?> = _clip.asStateFlow()
-    private var handledClip = 0L
+
+    private val _clips = MutableStateFlow(emptyList<Clip>())
+    /** The clipboard panel's list, pinned first. */
+    val clips: StateFlow<List<Clip>> = _clips.asStateFlow()
+    private val _keepsCopies = MutableStateFlow(true)
+    val keepsCopies: StateFlow<Boolean> = _keepsCopies.asStateFlow()
+
+    /** The copy the chip is done with in one box: typed past, or pasted into a password box. */
+    private var passedClip = 0uL to 0L
     private val clipboard by lazy { getSystemService(ClipboardManager::class.java) }
-    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { refreshClip() }
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { refreshClip(copiedNow = true) }
 
     /**
-     * Look at the clipboard and decide whether to offer it. The description (type, time, the
-     * "sensitive" flag password managers set) is read first; the text itself only when the rules
-     * say a chip could show. Nothing is offered in password or private fields.
+     * Look at the clipboard: keep a new copy, and decide whether to offer it. [copiedNow] is
+     * true when this is the copy being made. Passwords are never kept: nothing a password
+     * manager marked sensitive, and nothing copied in a password or private box.
      */
-    private fun refreshClip() {
+    private fun refreshClip(copiedNow: Boolean = false) {
         val cm = clipboard
-        val blocked = field.kind == FieldKind.PASSWORD || field.private
-        val desc = try { if (blocked) null else cm?.primaryClipDescription } catch (_: Exception) { null }
+        val desc = try { cm?.primaryClipDescription } catch (_: Exception) { null }
         if (desc == null || !desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) && !desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML)) {
             _clip.value = null
+            showClips(storedClips())
             return
         }
-        val sensitive = Build.VERSION.SDK_INT >= 33 && desc.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) == true
+        // The key Android 13 names; password managers set it on older phones too.
+        val sensitive = desc.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true
         val stamp = desc.timestamp
-        // Cheap checks first, so a stale or sensitive clip's text is never read.
-        if (ClipSuggestions.offer("x", stamp, sensitive, false, handledClip, System.currentTimeMillis()) == null) {
-            _clip.value = null
-            return
+        val now = System.currentTimeMillis()
+        val password = field.kind == FieldKind.PASSWORD
+        val here = field.token to stamp
+        val handled = when {
+            passedClip == here -> stamp
+            // A password is often typed twice ("confirm"), so each password box gets the offer.
+            password -> 0L
+            else -> prefs.getLong(CLIP_USED, 0L)
         }
-        val text = try { cm?.primaryClip?.getItemAt(0)?.text?.toString() } catch (_: Exception) { null }
-        _clip.value = ClipSuggestions.offer(text, stamp, sensitive, false, handledClip, System.currentTimeMillis())
+        val private = field.private
+        val offered = ClipSuggestions.offer("x", stamp, sensitive, password, private, handled, now) != null
+        val secretBox = (password || private) && field.token != 0uL
+        val unseen = stamp != prefs.getLong(CLIP_SEEN, 0L)
+        val keep = unseen && _keepsCopies.value && !sensitive && !secretBox && now - stamp <= ClipHistory.KEEP_MS
+        // The text is read only when it will be offered or kept.
+        val text = if (offered || keep) {
+            try { cm?.primaryClip?.getItemAt(0)?.text?.toString() } catch (_: Exception) { null }
+        } else {
+            null
+        }
+        var stored = storedClips()
+        if (keep && text != null) stored = ClipHistory.add(stored, text, stamp)
+        // Once kept (or copied somewhere secret) it isn't looked at again, so what was
+        // removed from the list stays removed.
+        if (keep && text != null || copiedNow && (sensitive || secretBox)) prefs.edit().putLong(CLIP_SEEN, stamp).apply()
+        saveClips(stored)
+        _clip.value = ClipSuggestions.offer(text, stamp, sensitive, password, private, handled, now)
     }
+
+    private fun storedClips(): List<Clip> = ClipHistory.decode(prefs.getString(CLIPS, "[]").orEmpty())
+
+    private fun saveClips(clips: List<Clip>) {
+        val pruned = ClipHistory.prune(clips, System.currentTimeMillis())
+        val json = ClipHistory.encode(pruned)
+        if (json != prefs.getString(CLIPS, "[]")) prefs.edit().putString(CLIPS, json).apply()
+        showClips(pruned)
+    }
+
+    private fun showClips(clips: List<Clip>) {
+        _clips.value = ClipHistory.listed(ClipHistory.prune(clips, System.currentTimeMillis()))
+    }
+
+    /** Read the list again: an hour may have passed, or "Delete everything" was pressed. */
+    fun openClipboard() = saveClips(storedClips())
 
     /** Type the offered copy into the field (replacing a selection), then retire the chip. */
     fun pasteClip() {
         val offer = _clip.value ?: return
-        forgetWord()
-        currentInputConnection?.commitText(offer.text, 1)
-        handledClip = offer.stamp
-        _clip.value = null
+        type(offer.text)
+        used(offer.stamp, offer.text)
     }
 
     /** The user waved the chip away; the same copy is not offered again. */
     fun dismissClip() {
-        _clip.value?.let { handledClip = it.stamp }
+        _clip.value?.let {
+            passedClip = field.token to it.stamp
+            if (!it.masked) prefs.edit().putLong(CLIP_USED, it.stamp).apply()
+        }
         _clip.value = null
+    }
+
+    /** Something from the clipboard panel. */
+    fun pasteKept(text: String) {
+        val offer = _clip.value
+        type(text)
+        if (offer != null && offer.text == text) used(offer.stamp, text)
+    }
+
+    /**
+     * The copy was pasted, so it isn't offered any more. One that went into a password box is
+     * taken to be a password and isn't kept.
+     */
+    private fun used(stamp: Long, text: String) {
+        passedClip = field.token to stamp
+        if (field.kind == FieldKind.PASSWORD) {
+            prefs.edit().putLong(CLIP_SEEN, stamp).apply()
+            saveClips(ClipHistory.remove(storedClips(), text))
+        } else {
+            prefs.edit().putLong(CLIP_USED, stamp).apply()
+        }
+        _clip.value = null
+    }
+
+    fun pinClip(text: String, pinned: Boolean) = saveClips(ClipHistory.pin(storedClips(), text, pinned, System.currentTimeMillis()))
+
+    fun removeClip(text: String) = saveClips(ClipHistory.remove(storedClips(), text))
+
+    /** Everything that isn't pinned. */
+    fun clearClips() = saveClips(storedClips().filter { it.pinned })
+
+    /** Off: nothing new is kept, and what wasn't pinned goes now. */
+    fun setKeepsCopies(keep: Boolean) {
+        prefs.edit().putBoolean(KEEP_COPIES, keep).apply()
+        _keepsCopies.value = keep
+        if (!keep) clearClips()
     }
 
     override fun onCreate() {
         super.onCreate()
+        _keepsCopies.value = prefs.getBoolean(KEEP_COPIES, true)
         clipboard?.addPrimaryClipChangedListener(clipListener)
         savedState.performAttach()
         savedState.performRestore(null)
@@ -161,6 +246,12 @@ class HamsKeyboardService :
         scope.launch(Dispatchers.Default) {
             // Until it is read, words are typed as they are.
             words = Words.load(assetLines("words/en.txt"), assetLines("words/en_extra.txt"), assetLines("words/en_next.txt") + assetLines("words/en_next_extra.txt"))
+            val glyphs = Paint()
+            emojiWords = EmojiWords(
+                EmojiWords.parseFeelings(assetLines("emoji/feelings.txt")),
+                EmojiWords.parseAll(assetLines("emoji/words.txt")),
+                glyphs::hasGlyph,
+            )
         }
         scope.launch {
             Hams.ready.first { it }
@@ -183,6 +274,13 @@ class HamsKeyboardService :
         const val FIX_SPELLING = "fix_spelling"
         const val RECENT_EMOJI = "recent_emoji"
         private const val MOST_RECENT_EMOJI = 40
+        private const val MOST_BESIDE = 2
+        /** The clipboard panel's list, and whether new copies join it. */
+        const val CLIPS = "clips"
+        private const val KEEP_COPIES = "keep_copies"
+        /** The time stamps of the last copy kept and the last one pasted or waved away. */
+        private const val CLIP_SEEN = "clip_seen"
+        private const val CLIP_USED = "clip_used"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -246,6 +344,7 @@ class HamsKeyboardService :
             private = field.private,
             cursor = _editor.value.cursor + 1,
             capsAtCursor = FieldKinds.wantsCapital(info.inputType, info.initialCapsMode),
+            suggests = FieldKinds.suggests(info.inputType),
             corrects = FieldKinds.corrects(info.inputType),
         )
         refreshClip()
@@ -258,6 +357,11 @@ class HamsKeyboardService :
         refreshEngineState()
         // The clipboard may have changed while another keyboard or app was in front.
         refreshClip()
+        // Opened on a word already there: it gets its choices too.
+        if (_editor.value.suggests && !_editor.value.hasSelection) {
+            auto.moved(box)
+            _typed.value = auto.whole
+        }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -303,8 +407,14 @@ class HamsKeyboardService :
             cursor = _editor.value.cursor + 1,
             capsAtCursor = FieldKinds.wantsCapital(inputType, currentInputConnection?.getCursorCapsMode(inputType) ?: 0),
         )
-        if (newSelStart != newSelEnd) auto.reset() else auto.moved(box)
-        _typed.value = auto.word
+        // Pasted some other way (the box's own Paste): the chip has done its job.
+        _clip.value?.let {
+            if (newSelStart == newSelEnd && newSelStart - oldSelStart == it.text.length && box.before(it.text.length) == it.text) {
+                used(it.stamp, it.text)
+            }
+        }
+        if (newSelStart != newSelEnd) auto.reset() else auto.moved(box, takeUp = _editor.value.suggests)
+        _typed.value = auto.whole
         if (learnsHere()) {
             catcher.moved(oldSelStart, newSelStart, newSelEnd)
             // Look at the box once typing pauses, not on every key.
@@ -415,7 +525,8 @@ class HamsKeyboardService :
 
     @Volatile private var words: Words? = null
     @Volatile private var emoji: EmojiNames? = null
-    private val auto = AutoCorrect({ words }, { mine + yours + written }, { fixing }, ::remember, emoji = { emoji })
+    @Volatile private var emojiWords: EmojiWords? = null
+    private val auto = AutoCorrect({ words }, { mine + yours + written }, { fixesHere }, ::remember, emoji = { emoji }, theirs = ::theirs)
     @Volatile private var mine: Set<String> = emptySet()
     @Volatile private var written: Set<String> = emptySet()
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
@@ -438,6 +549,30 @@ class HamsKeyboardService :
 
     /** The "Fix spelling as I type" switch in the app. */
     private val fixing: Boolean get() = prefs.getBoolean(FIX_SPELLING, true)
+
+    /** Spelling is changed by itself only where the person wants it and the box allows it. */
+    private val fixesHere: Boolean get() = fixing && _editor.value.corrects && wordLanguage == "en"
+
+    /** The language of the letters on the keys, and the others offered beside it. */
+    @Volatile private var wordLanguage = "en"
+    @Volatile private var besideLanguages = emptyList<String>()
+    private val wordLists = java.util.concurrent.ConcurrentHashMap<String, WordList>()
+    private val listed: Set<String> by lazy { assets.list("words/lang").orEmpty().map { it.removeSuffix(".txt") }.toSet() }
+
+    /** Whether words can be offered for [language]. */
+    fun hasWords(language: String): Boolean = language == "en" || language in listed
+
+    fun typingIn(language: String, beside: List<String>) {
+        wordLanguage = language
+        besideLanguages = beside.filter(::hasWords).take(MOST_BESIDE)
+    }
+
+    /** Read on first use; call it off the main thread. */
+    private fun wordList(language: String): WordList? = if (language !in listed) null else
+        wordLists[language] ?: WordList.load(assetLines("words/lang/$language.txt"), language).also { wordLists[language] = it }
+
+    /** Only from lists already read, so a key never waits for one. */
+    private fun theirs(typed: String): Boolean = besideLanguages.any { wordLists[it]?.common(typed) == true }
     // My style: a finished message is noticed (Send, or the app's own Send emptying the box) and
     // kept on this phone so Hams can learn how the person writes. Held in memory until then.
     @Volatile private var learning = false
@@ -471,15 +606,17 @@ class HamsKeyboardService :
     private val box = object : TextBox {
         override fun before(most: Int): String = currentInputConnection?.getTextBeforeCursor(most, 0)?.toString().orEmpty()
 
-        override fun replace(delete: Int, insert: String) {
+        override fun after(most: Int): String = currentInputConnection?.getTextAfterCursor(most, 0)?.toString().orEmpty()
+
+        override fun replace(delete: Int, insert: String, ahead: Int) {
             val ic = currentInputConnection ?: return
             // A plain letter is one call to the app; only a correction needs the two to land together.
-            if (delete == 0) {
+            if (delete == 0 && ahead == 0) {
                 ic.commitText(insert, 1)
                 return
             }
             ic.beginBatchEdit()
-            ic.deleteSurroundingText(delete, 0)
+            ic.deleteSurroundingText(delete, ahead)
             ic.commitText(insert, 1)
             ic.endBatchEdit()
         }
@@ -502,8 +639,10 @@ class HamsKeyboardService :
         val next: List<String>,
         /** The chance of each letter a to z being next, or null when nothing is known. */
         val odds: FloatArray?,
-        /** The emoji the word under way, or the one just finished, stands for. */
-        val emoji: String? = null,
+        /** Emoji for the word under way or just finished, or for what "… emoji" asks. */
+        val emoji: List<String> = emptyList(),
+        /** How many characters "… emoji" takes, when that is what [emoji] replaces; else 0. */
+        val asked: Int = 0,
     ) {
         companion object {
             val NONE = Offer(null, emptyList(), emptyList(), null)
@@ -516,29 +655,84 @@ class HamsKeyboardService :
      */
     fun contextWord(): String? = AutoCorrect.wordBefore(box.before(80), auto.word)
 
+    /**
+     * The end of the box when it reads "… emoji" (just typed, or with its space), else null.
+     * Reads the text box, so call it on the main thread.
+     */
+    fun emojiAsk(word: String, previous: String?): String? {
+        val ends = word.equals("emoji", ignoreCase = true) || word.isEmpty() && previous == "emoji"
+        return if (ends) box.before(60) else null
+    }
+
     /** What the word under way would become, ways to finish it, and what may follow. Safe off the main thread. */
-    fun offer(word: String, sentenceStart: Boolean, previous: String?): Offer {
+    fun offer(word: String, sentenceStart: Boolean, previous: String?, ask: String?, returned: Boolean): Offer {
         val list = words ?: return Offer.NONE
+        val language = wordLanguage
+        // Read the other languages' lists now, so Space knows their words too.
+        val others = besideLanguages.mapNotNull(::wordList)
+        val english = language == "en" || "en" in besideLanguages
+        if (language != "en") return offerIn(wordList(language), if (english) list else null, others, word, previous, ask)
+        val asked = ask?.let { text -> emojiWords?.asked(text) { emoji?.of(it) } }
+        if (asked != null) return Offer(null, emptyList(), emptyList(), list.letterOdds(word, previous), asked.choices, asked.length)
         if (word.isEmpty()) {
-            return Offer(null, emptyList(), list.next(previous, 3), list.letterOdds("", previous), previous?.let { emoji?.of(it) })
+            return Offer(null, emptyList(), list.next(previous, 3), list.letterOdds("", previous), previous?.let { emojiFor(it) }.orEmpty())
         }
-        val fix = if (!fixing || auto.leaves(word)) null else list.correct(word, sentenceStart, mine, previous)
+        // Space changes nothing in a word gone back to, so nothing there is marked as what it would write.
+        val fix = if (returned || !fixesHere || auto.leaves(word) || theirs(word)) null else list.correct(word, sentenceStart, mine, previous)
         // Your own words first, then what shorthand stands for, then the usual endings.
         val own = yours.filter { it.length > word.length && it.startsWith(word.lowercase()) }.sorted().take(1)
-        val endings = (own + listOfNotNull(list.meaning(word)) + list.complete(word, 3, previous)).distinct().take(3)
-        return Offer(fix, endings, emptyList(), list.letterOdds(word, previous), emoji?.of(word))
+        val longer = own + listOfNotNull(list.meaning(word)) + list.complete(word, 3, previous)
+        // What may have been meant: first for a word gone back to, else where there is room.
+        val meant = if (returned || longer.size < 2) list.guesses(word, sentenceStart, previous) else emptyList()
+        val endings = (if (returned) meant + longer else longer + meant).distinct().take(3)
+        // One place goes to another of the person's languages, where it has something to say.
+        val beside = others.firstNotNullOfOrNull { it.suggest(word, 1).firstOrNull() }
+        val mixed = if (beside == null) endings else (endings.take(2) + beside).distinct()
+        return Offer(fix, mixed, emptyList(), list.letterOdds(word, previous), emojiFor(word))
     }
+
+    /**
+     * Choices on another language's keys: its own words, one of English if the person writes
+     * that too, and nothing Space would change.
+     */
+    private fun offerIn(own: WordList?, english: Words?, others: List<WordList>, word: String, previous: String?, ask: String?): Offer {
+        val asked = if (english == null) null else ask?.let { text -> emojiWords?.asked(text) { emoji?.of(it) } }
+        if (asked != null) return Offer(null, emptyList(), emptyList(), null, asked.choices, asked.length)
+        if (word.isEmpty()) {
+            return Offer(null, emptyList(), emptyList(), null, if (english == null) emptyList() else previous?.let { emojiFor(it) }.orEmpty())
+        }
+        val mine = own?.suggest(word).orEmpty()
+        val beside = english?.complete(word, 1, previous)?.firstOrNull()
+            ?: others.firstNotNullOfOrNull { it.suggest(word, 1).firstOrNull() }
+        val endings = if (beside == null) mine else (mine.take(2) + beside + mine.drop(2)).distinct().take(3)
+        return Offer(null, endings, emptyList(), null, if (english == null) emptyList() else emojiFor(word))
+    }
+
+    /** The emoji to offer for a word of an ordinary sentence. */
+    private fun emojiFor(word: String): List<String> =
+        (listOfNotNull(emoji?.of(word)) + emojiWords?.feeling(word).orEmpty()).distinct().take(3)
 
     val typedOpensSentence: Boolean get() = auto.sentenceStart
 
+    /** Whether the word under way is one the cursor went back to. */
+    val typedReturned: Boolean get() = auto.returned
+
     /**
-     * A key on the keyboard. [english] is whether its letters are English ones, and [stop] the
+     * A key on the keyboard. [english] is whether words are followed on these letters, and [stop] the
      * full stop of the language on the keys.
      */
     fun key(text: String, english: Boolean, stop: String = ".") {
-        val words = _editor.value.corrects
+        val words = _editor.value.suggests
         auto.key(text, box, english && words, stop.takeIf { words })
-        _typed.value = auto.word
+        _typed.value = auto.whole
+        // Typing past the chip puts it away here; the clipboard panel still has the copy.
+        // A password box has no panel, so there it stays.
+        _clip.value?.let {
+            if (!it.masked && text.any(Char::isLetterOrDigit)) {
+                passedClip = field.token to it.stamp
+                _clip.value = null
+            }
+        }
         // A new word: guessing may help again.
         if (auto.word.isEmpty()) exactTouches = false
     }
@@ -546,13 +740,13 @@ class HamsKeyboardService :
     /** A word tapped above the keys: it takes the place of the one being typed, or follows the last one. */
     fun pick(word: String) {
         if (auto.word.isEmpty()) auto.suggest(word, box) else auto.pick(word, box, learn = !field.private)
-        _typed.value = auto.word
+        _typed.value = auto.whole
     }
 
-    /** An emoji tapped above the keys, in place of its word. */
-    fun swapForEmoji(emoji: String) {
-        auto.swap(emoji, box)
-        _typed.value = auto.word
+    /** An emoji tapped above the keys, in place of its word, or of the [asked] "… emoji". */
+    fun swapForEmoji(emoji: String, asked: Int = 0) {
+        if (asked > 0) auto.swapPhrase(emoji, asked, box) else auto.swap(emoji, box)
+        _typed.value = auto.whole
     }
 
     /** The emoji panel's recent ones, newest first. Kept on this phone only. */
@@ -582,7 +776,7 @@ class HamsKeyboardService :
         // Straight after a correction, Delete gives back what was typed.
         if (!auto.backspace(box, learn = !field.private)) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
         exactTouches = true
-        _typed.value = auto.word
+        _typed.value = auto.whole
     }
 
     /** Delete the word before the cursor (long-press backspace). */
@@ -605,12 +799,12 @@ class HamsKeyboardService :
             } else {
                 // A one-line box has no line to break: send the Enter key itself, which apps and
                 // web forms react to (typed text "\n" they ignore).
-                auto.finish(box, english && _editor.value.corrects)
+                auto.finish(box, english && _editor.value.suggests)
                 _typed.value = ""
                 sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
             }
         } else {
-            auto.finish(box, english && _editor.value.corrects)
+            auto.finish(box, english && _editor.value.suggests)
             _typed.value = ""
             if (enter == FieldKinds.Enter.SEND && learnsHere()) catcher.sent(box.before(SampleCatcher.MAX_CHARS + 1))
             ic.performEditorAction(FieldKinds.actionOf(enter))

@@ -89,4 +89,13 @@ class KeyboardModeTest {
         // Languages with no keys fall back to the dictation language rather than showing none.
         assertEquals("ml", KeyboardMode.typingLanguage("ml", listOf("en", "ml"), typeIn = "zh"))
     }
+
+    @Test
+    fun onAutoTheOtherLanguagesAreOfferedBesideTheOneOnTheKeys() {
+        assertEquals(listOf("en"), KeyboardMode.beside("auto", listOf("ms", "en"), "", "ms"))
+        assertEquals(listOf("ms"), KeyboardMode.beside("auto", listOf("ms", "en"), "", "en"))
+        // A language picked, or keys chosen under "Type in", means that language only.
+        assertEquals(emptyList<String>(), KeyboardMode.beside("ms", listOf("ms", "en"), "", "ms"))
+        assertEquals(emptyList<String>(), KeyboardMode.beside("auto", listOf("ms", "en"), "fr", "fr"))
+    }
 }

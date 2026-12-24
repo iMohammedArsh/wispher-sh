@@ -32,11 +32,11 @@ class EmojiNames(private val names: Map<String, String>) {
         return null
     }
 
-    /** "I love emoji" is a sentence about emoji, not a request for a heart. */
-    private fun aboutEmoji(before: String): Boolean =
-        before.trimEnd().takeLastWhile { !it.isWhitespace() }.lowercase().replace('’', '\'') in LOVES
-
     companion object {
+        /** "I love emoji" is a sentence about emoji, not a request for a heart. */
+        internal fun aboutEmoji(before: String): Boolean =
+            before.trimEnd().takeLastWhile { !it.isWhitespace() }.lowercase().replace('’', '\'') in LOVES
+
         fun parse(json: String): EmojiNames {
             val doc = JSONObject(json)
             return EmojiNames(doc.keys().asSequence().associateWith { doc.getString(it) })

@@ -50,4 +50,11 @@ object KeyboardMode {
             ?: picked.takeIf { it.isNotEmpty() && it != "auto" }
             ?: languages.firstOrNull { it != "auto" }
             ?: "en"
+
+    /**
+     * The other languages whose words are offered beside the ones on the keys: on Auto the
+     * person may write any of theirs. None with a language picked, or keys chosen under "Type in".
+     */
+    fun beside(picked: String, languages: List<String>, typeIn: String, shown: String): List<String> =
+        if (typeIn.isEmpty() && (picked.isEmpty() || picked == "auto")) languages.filter { it != shown && it != "auto" } else emptyList()
 }

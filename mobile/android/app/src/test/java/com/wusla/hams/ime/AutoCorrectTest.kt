@@ -8,10 +8,15 @@ import org.junit.Test
 class AutoCorrectTest {
     private class Box(start: String = "") : TextBox {
         val text = StringBuilder(start)
-        override fun before(most: Int) = text.takeLast(most).toString()
-        override fun replace(delete: Int, insert: String) {
-            text.setLength(text.length - delete)
-            text.append(insert)
+        /** Where the cursor was tapped, or null for the end. */
+        var at: Int? = null
+        private val cursor get() = at ?: text.length
+        override fun before(most: Int) = text.substring(0, cursor).takeLast(most)
+        override fun after(most: Int) = text.substring(cursor).take(most)
+        override fun replace(delete: Int, insert: String, ahead: Int) {
+            val from = cursor - delete
+            text.replace(from, cursor + ahead, insert)
+            if (at != null) at = from + insert.length
         }
     }
 
@@ -110,6 +115,75 @@ class AutoCorrectTest {
         assertEquals("", auto.word)
     }
 
+    /** Delete as the keyboard does it: the box loses a letter, then says the cursor moved. */
+    private fun delete(box: Box) {
+        if (!auto.backspace(box, learn = true)) box.replace(1, "")
+        auto.moved(box)
+    }
+
+    @Test
+    fun deleting_back_to_a_word_takes_it_up_again() {
+        val box = Box()
+        type(box, "lie ")
+        delete(box)
+        assertEquals("lie", auto.whole)
+        assertTrue(auto.returned)
+        auto.pick("like", box, learn = true)
+        assertEquals("like ", box.text.toString())
+    }
+
+    @Test
+    fun space_after_going_back_changes_nothing() {
+        val box = Box("liek")
+        auto.moved(box)
+        type(box, " ")
+        assertEquals("liek ", box.text.toString())
+    }
+
+    @Test
+    fun a_word_gone_back_to_and_typed_on_is_fixed_as_usual() {
+        val box = Box()
+        type(box, "rec ")
+        delete(box)
+        type(box, "ieve ")
+        assertEquals("receive ", box.text.toString())
+    }
+
+    @Test
+    fun tapping_inside_a_word_offers_the_whole_of_it_and_picking_replaces_it() {
+        val box = Box("i liek it")
+        box.at = 4
+        auto.moved(box)
+        assertEquals("liek", auto.whole)
+        assertEquals("li", auto.word)
+        auto.pick("like", box, learn = true)
+        assertEquals("i like it", box.text.toString())
+        auto.moved(box)
+        assertEquals("like", auto.whole)
+    }
+
+    @Test
+    fun a_new_word_typed_in_front_of_another_is_not_joined_to_it() {
+        val box = Box("it")
+        box.at = 0
+        "teh".forEach {
+            auto.key(it.toString(), box, true)
+            auto.moved(box)
+        }
+        assertEquals("teh", auto.whole)
+        auto.key(" ", box, true)
+        assertEquals("the it", box.text.toString())
+    }
+
+    @Test
+    fun addresses_gone_back_to_are_not_taken_up() {
+        for (text in listOf("name@liek", "www.liek", "#liek", "4th")) {
+            auto.reset()
+            auto.moved(Box(text))
+            assertEquals("", auto.whole)
+        }
+    }
+
     @Test
     fun a_picked_word_replaces_the_typed_one_and_punctuation_closes_up() {
         val box = Box()
@@ -175,5 +249,25 @@ class AutoCorrectTest {
         val box = Box()
         type(box, "i am sirry ")
         assertEquals("I am sorry ", box.text.toString())
+    }
+
+    @Test
+    fun aWordWithVowelSignsIsFollowedWhole() {
+        val box = Box()
+        val auto = AutoCorrect({ null }, fixing = { false })
+        listOf("न", "ह", "ी", "ं").forEach { auto.key(it, box, true) }
+        assertEquals("नहीं", auto.word)
+        // The cursor coming back to it takes all of it up again, not the letters after the last sign.
+        auto.reset()
+        auto.moved(box)
+        assertEquals("नहीं", auto.word)
+    }
+
+    @Test
+    fun aWordOfAnotherOfYourLanguagesIsNotTurnedIntoEnglish() {
+        val box = Box()
+        val auto = AutoCorrect({ WordsTest.shipped }, theirs = { it == "teh" })
+        "teh ".forEach { auto.key(it.toString(), box, true) }
+        assertEquals("teh ", box.before(10))
     }
 }

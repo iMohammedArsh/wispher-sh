@@ -38,16 +38,20 @@ object FieldKinds {
     }
 
     /**
-     * Whether spelling may be fixed here: words are written here, not passwords, addresses or
-     * numbers, and the field hasn't asked for no suggestions.
+     * Whether words are offered above the keys: words are written here, not passwords,
+     * addresses or numbers. A box that asks for no suggestions still gets them, because many
+     * chat apps ask for that; there Hams changes nothing by itself (see [corrects]).
      */
-    fun corrects(inputType: Int): Boolean {
+    fun suggests(inputType: Int): Boolean {
         if (inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
         val kind = kindOf(inputType)
         if (kind != FieldKind.TEXT && kind != FieldKind.SHORT_TEXT) return false
-        return inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS == 0 &&
-            inputType and InputType.TYPE_MASK_VARIATION != InputType.TYPE_TEXT_VARIATION_FILTER
+        return inputType and InputType.TYPE_MASK_VARIATION != InputType.TYPE_TEXT_VARIATION_FILTER
     }
+
+    /** Whether spelling may be fixed here as you type: where words are offered and the field allows it. */
+    fun corrects(inputType: Int): Boolean =
+        suggests(inputType) && inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS == 0
 
     /** The field asks keyboards not to learn from it (private browser tabs do). */
     fun isPrivate(imeOptions: Int): Boolean = imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0

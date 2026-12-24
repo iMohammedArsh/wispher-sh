@@ -61,6 +61,22 @@ class FieldKindsTest {
     }
 
     @Test
+    fun aBoxThatAsksForNoSuggestionsStillGetsThemButIsNeverChanged() {
+        val box = text or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        assertTrue(FieldKinds.suggests(box))
+        assertFalse(FieldKinds.corrects(box))
+        listOf(
+            text or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            text or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            text or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            text or InputType.TYPE_TEXT_VARIATION_URI,
+            text or InputType.TYPE_TEXT_VARIATION_FILTER,
+            InputType.TYPE_CLASS_NUMBER,
+            InputType.TYPE_CLASS_PHONE,
+        ).forEach { assertFalse(it.toString(), FieldKinds.suggests(it or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)) }
+    }
+
+    @Test
     fun enterSendsInChatsAndBreaksLinesInNotes() {
         assertEquals(FieldKinds.Enter.SEND, FieldKinds.enterOf(text, EditorInfo.IME_ACTION_SEND))
         assertEquals(FieldKinds.Enter.SEARCH, FieldKinds.enterOf(text, EditorInfo.IME_ACTION_SEARCH))

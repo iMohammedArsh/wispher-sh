@@ -9,7 +9,8 @@ class EmojiTest {
     private class Box(start: String = "") : TextBox {
         val text = StringBuilder(start)
         override fun before(most: Int) = text.takeLast(most).toString()
-        override fun replace(delete: Int, insert: String) {
+        override fun after(most: Int) = ""
+        override fun replace(delete: Int, insert: String, ahead: Int) {
             text.setLength(text.length - delete)
             text.append(insert)
         }

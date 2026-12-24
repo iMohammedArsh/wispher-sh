@@ -483,11 +483,12 @@ private fun YourDataSection(model: AppModel) {
     }
     Spacer(Modifier.height(12.dp))
     Panel {
-        Muted("Delete everything on this phone: history, notes, words, snippets, saved keys and downloaded speech packs. Your settings and sign-in stay.")
+        Muted("Delete everything on this phone: history, notes, words, snippets, copied text, saved keys and downloaded speech packs. Your settings and sign-in stay.")
         Spacer(Modifier.height(10.dp))
         ConfirmLink("Delete everything", "Tap again to delete for good") {
             context.getSharedPreferences(HamsKeyboardService.PREFS, Context.MODE_PRIVATE).edit()
-                .remove(HamsKeyboardService.KEPT_WORDS).remove(HamsKeyboardService.RECENT_EMOJI).apply()
+                .remove(HamsKeyboardService.KEPT_WORDS).remove(HamsKeyboardService.RECENT_EMOJI)
+                .remove(HamsKeyboardService.CLIPS).apply()
             model.run("Everything deleted") { eraseEverything() }
         }
     }
