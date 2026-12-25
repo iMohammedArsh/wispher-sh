@@ -52,7 +52,7 @@ import kotlinx.coroutines.launch
  * Learning is on by default, so "Sounds good" changes nothing and the other button turns it off.
  */
 @Composable
-fun StylePopups(model: AppModel, openArea: (String) -> Unit) {
+fun StylePopups(model: AppModel) {
     val context = LocalContext.current
     val settings = model.settings ?: return
     if (model.pendingDownload != null) return
@@ -85,11 +85,6 @@ fun StylePopups(model: AppModel, openArea: (String) -> Unit) {
             onLater = {
                 GuidePrefs.markStyleReadySeen(context)
                 readySeen = true
-            },
-            openArea = { area ->
-                GuidePrefs.markStyleReadySeen(context)
-                readySeen = true
-                openArea(area)
             },
         )
     }
@@ -146,7 +141,7 @@ private fun StyleIntroPopup(onGotIt: () -> Unit, onTurnOff: () -> Unit) {
 }
 
 @Composable
-private fun StyleReadyPopup(model: AppModel, onLater: () -> Unit, openArea: (String) -> Unit) {
+private fun StyleReadyPopup(model: AppModel, onLater: () -> Unit) {
     val c = Tokens.colors
     val s = model.settings ?: return
     val style = model.myStyle ?: return
@@ -171,33 +166,29 @@ private fun StyleReadyPopup(model: AppModel, onLater: () -> Unit, openArea: (Str
                     }
                 }
                 Spacer(Modifier.height(14.dp))
-                Text(styleConsent(s.aiProvider), style = HamsType.small, color = c.muted)
+                Text(styleConsent(if (style.withHams) "off" else s.aiProvider), style = HamsType.small, color = c.muted)
                 error?.let {
                     Spacer(Modifier.height(8.dp))
                     Text(it, style = HamsType.small, color = c.negative)
                 }
                 Spacer(Modifier.height(18.dp))
-                if (style.aiReady) {
-                    PrimaryButton(if (working) "Making your style…" else "Make my style", {
-                        scope.launch {
-                            working = true
-                            error = null
-                            io {
-                                if (s.aiProvider == "off") useHamsForStyle()
-                                saveSettingsJson(s.edit { put("style_study", true) }.json.toString())
-                            }
-                            io { studyStyle() }
-                                .onSuccess {
-                                    model.message = "Done. Look for Mine on your keyboard."
-                                    onLater()
-                                }
-                                .onFailure { error = it.message ?: "That didn't work. Try again from You, My style." }
-                            working = false
+                PrimaryButton(if (working) "Making your style…" else "Make my style", {
+                    scope.launch {
+                        working = true
+                        error = null
+                        io {
+                            if (style.withHams) useHamsForStyle()
+                            saveSettingsJson(s.edit { put("style_study", true) }.json.toString())
                         }
-                    }, Modifier.fillMaxWidth(), enabled = !working)
-                } else {
-                    PrimaryButton("Set up AI first", { openArea("ai") }, Modifier.fillMaxWidth())
-                }
+                        io { studyStyle() }
+                            .onSuccess {
+                                model.message = "Done. Look for Mine on your keyboard."
+                                onLater()
+                            }
+                            .onFailure { error = it.message ?: "That didn't work. Try again from You, My style." }
+                        working = false
+                    }
+                }, Modifier.fillMaxWidth(), enabled = !working)
                 Spacer(Modifier.height(4.dp))
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     LinkButton("Not now", { if (!working) onLater() }, color = c.muted)

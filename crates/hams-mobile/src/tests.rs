@@ -993,7 +993,8 @@ fn with_no_ai_of_their_own_nothing_goes_to_hams_cloud_before_a_yes() {
 
     assert!(!engine.ai_ready());
     let style: serde_json::Value = serde_json::from_str(&engine.my_style_json().unwrap()).unwrap();
-    assert_eq!(style["ai_ready"], true, "the yes button is offered with no key to type");
+    assert_eq!(style["with_hams"], true, "the yes button writes with Hams cloud: no key to type");
+    assert_eq!(style["needs_yes"], true);
     assert!(engine.rewrite_box(BoxAction::Fix).unwrap_err().to_string().contains("Set up AI"));
     assert!(seen.lock().is_empty());
 }
@@ -1031,4 +1032,20 @@ fn hams_cloud_picked_as_the_ai_is_sent_the_sign_in() {
 
     assert!(engine.rewrite_box(BoxAction::Fix).unwrap());
     assert!(seen.lock()[0].to_ascii_lowercase().contains("authorization: bearer session-token"));
+}
+
+#[test]
+fn a_chosen_ai_with_no_key_does_not_stop_my_style() {
+    let host = FakeHost::new(FieldKind::Text);
+    let (url, seen) = cloud_that_keeps_requests("Can you send me the address?");
+    let engine = engine_with_cloud(&host, &url);
+    change_settings(&engine, |s| s["ai"]["provider"] = "gemini".into());
+    let style: serde_json::Value = serde_json::from_str(&engine.my_style_json().unwrap()).unwrap();
+    assert_eq!(style["with_hams"], true, "Gemini was picked but no key was given");
+
+    engine.use_hams_for_style().unwrap();
+    change_settings(&engine, |s| s["style_study"] = true.into());
+    *host.text.lock() = "can u send me the adress".into();
+    assert!(engine.rewrite_box(BoxAction::Fix).unwrap());
+    assert!(!seen.lock().is_empty(), "written by Hams cloud instead");
 }

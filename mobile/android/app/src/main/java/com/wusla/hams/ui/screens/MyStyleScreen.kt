@@ -61,7 +61,7 @@ private fun providerName(id: String): String =
 
 /** How Hams writes like you: how far it has got, what it learned, and the switches that control it. */
 @Composable
-fun MyStyleArea(model: AppModel, openArea: (String) -> Unit) {
+fun MyStyleArea(model: AppModel) {
     val c = Tokens.colors
     val s = model.settings ?: return
     val style = model.myStyle ?: return Muted("Reading…")
@@ -75,7 +75,7 @@ fun MyStyleArea(model: AppModel, openArea: (String) -> Unit) {
             working = true
             note = null
             if (consent) io {
-                if (s.aiProvider == "off") useHamsForStyle()
+                if (style.withHams) useHamsForStyle()
                 saveSettingsJson(s.edit { put("style_study", true) }.json.toString())
             }
             io { studyStyle() }.onFailure { note = it.message ?: "That didn't work." }
@@ -125,8 +125,7 @@ fun MyStyleArea(model: AppModel, openArea: (String) -> Unit) {
                         Spacer(Modifier.height(8.dp))
                         Muted(
                             when {
-                                !style.agreed -> "Say yes below to let Hams study again."
-                                !style.aiReady -> "Set up AI to study again."
+                                !style.agreed || style.needsYes -> "Say yes below to let Hams study again."
                                 else -> "Hams studies again after a week, once there are about 20 new messages (${style.newMessages} so far)."
                             },
                         )
@@ -136,10 +135,10 @@ fun MyStyleArea(model: AppModel, openArea: (String) -> Unit) {
             Spacer(Modifier.height(8.dp))
             Muted("In the keyboard, tap Mine to rewrite what you typed in this style, with the mistakes fixed.")
             // A style made on another device, and no AI on this one: the yes can be said here.
-            if (s.aiProvider == "off" && !style.agreed) {
+            if (style.needsYes) {
                 Spacer(Modifier.height(12.dp))
                 Panel(padding = PaddingValues(20.dp)) {
-                    Text("Mine needs an AI", style = HamsType.section, color = c.text)
+                    Text("Write Mine with Hams cloud", style = HamsType.section, color = c.text)
                     Spacer(Modifier.height(8.dp))
                     Muted(
                         "Hams cloud needs no key. If you say yes, words you tap Fix, Polite, Mine or ✨ on are sent to it, " +
@@ -181,13 +180,9 @@ fun MyStyleArea(model: AppModel, openArea: (String) -> Unit) {
             Panel(padding = PaddingValues(20.dp)) {
                 Text("Your style is ready", style = HamsType.section, color = c.text)
                 Spacer(Modifier.height(8.dp))
-                Muted(styleConsent(s.aiProvider))
+                Muted(styleConsent(if (style.withHams) "off" else s.aiProvider))
                 Spacer(Modifier.height(14.dp))
-                if (style.aiReady) {
-                    PrimaryButton(if (working) "Studying…" else "Make my style", { study(true) }, enabled = !working)
-                } else {
-                    PrimaryButton("Set up AI first", { openArea("ai") })
-                }
+                PrimaryButton(if (working) "Studying…" else "Make my style", { study(true) }, enabled = !working)
             }
         }
     }

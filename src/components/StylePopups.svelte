@@ -70,6 +70,7 @@
     working = true;
     error = "";
     try {
+      if (view?.with_hams) await api.useHamsForStyle();
       if (!(await app.save({ style_study: true }))) return;
       await api.studyStyle();
       markReadySeen();
@@ -82,12 +83,7 @@
     }
   }
 
-  function setUpAi() {
-    later();
-    app.openSettings("ai");
-  }
-
-  const provider = $derived(app.settings?.ai.provider === "hams" ? "Hams cloud" : "your AI provider");
+  const provider = $derived(view?.with_hams || app.settings?.ai.provider === "hams" ? "Hams cloud" : "your AI provider");
 
   function keydown(event: KeyboardEvent) {
     if (event.key !== "Escape" || working) return;
@@ -139,15 +135,12 @@
 
         <p class="small muted">
           To write it, Hams shows about 40 of your recent messages to {provider}, once. Email addresses, links and long numbers are hidden first. Only a short description is kept, and it is saved to your account so your other devices can write like you too. Your messages stay on this computer.
+          {#if view.with_hams}You need no key. After this, Rewrite as My style sends the dictation you pick to Hams cloud too. Your dictations aren't sent on their own.{/if}
         </p>
         {#if error}<p class="danger-text small">{error}</p>{/if}
 
         <div class="actions">
-          {#if view.ai_ready}
-            <button class="primary" onclick={make} disabled={working}>{#if working}<span class="spinner"></span>Making your style…{:else}Make my style{/if}</button>
-          {:else}
-            <button class="primary" onclick={setUpAi}>Set up AI first</button>
-          {/if}
+          <button class="primary" onclick={make} disabled={working}>{#if working}<span class="spinner"></span>Making your style…{:else}Make my style{/if}</button>
           <button class="ghost" onclick={later} disabled={working}>Not now</button>
         </div>
       {/if}

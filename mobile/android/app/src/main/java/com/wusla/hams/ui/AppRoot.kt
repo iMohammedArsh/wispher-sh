@@ -200,7 +200,7 @@ fun AppRoot(section: String?, onSectionHandled: () -> Unit, requestMic: ((Boolea
                     }
                     tab = it
                 }
-                StylePopups(model) { area -> tab = Tab.You; settingsArea = area }
+                StylePopups(model)
             }
         }
         Toast(model.message, Modifier.align(Alignment.BottomCenter)) { model.message = null }

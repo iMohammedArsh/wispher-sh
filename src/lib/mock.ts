@@ -286,7 +286,8 @@ function myStyleView() {
   return {
     learning: true,
     agreed: mineGuide !== null,
-    ai_ready: true,
+    with_hams: location.search.includes("aioff"),
+    needs_yes: false,
     offer: mineReady && mineGuide === null,
     can_study: false,
     guide: mineGuide,
@@ -398,6 +399,7 @@ export function mockCall(command: string, args: Record<string, unknown> = {}): u
     case "my_style": return myStyleView();
     case "cloud_usage": return cloudUsageView();
     case "cloud_usage_reset": return { ...cloudUsageView(), session: { used: 0, limit: 3000, resets_at: null }, week: { used: 0, limit: 25000, resets_at: null } };
+    case "use_hams_for_style": return undefined;
     case "study_style": return new Promise<void>((done) => setTimeout(() => { mineGuide = "Writes short, relaxed messages in small letters, with few full stops. Uses contractions and the odd emoji."; done(); }, 900));
     case "edit_style_guide": mineGuide = String(args.text).trim() || null; return;
     case "forget_style": mineGuide = null; return;

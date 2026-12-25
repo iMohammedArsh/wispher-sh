@@ -6,7 +6,7 @@ import org.junit.Test
 
 class MyStyleTest {
     private val json = """
-        {"learning":true,"agreed":false,"ai_ready":true,"offer":false,"can_study":false,"guide":null,
+        {"learning":true,"agreed":false,"with_hams":true,"needs_yes":true,"offer":false,"can_study":false,"guide":null,
          "facts":["Your messages are about 11 words long."],
          "studied_at":null,"new_messages":0,
          "readiness":{"ready":false,"days_left":3,"samples":20,"words":400,"need_samples":40,"need_words":1100,"percent":30}}

@@ -343,6 +343,7 @@ pub fn run() {
             commands::cloud_usage,
             commands::cloud_usage_reset,
             commands::study_style,
+            commands::use_hams_for_style,
             commands::edit_style_guide,
             commands::forget_style,
             commands::recent_apps,

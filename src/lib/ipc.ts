@@ -142,6 +142,7 @@ export const api = {
   myStyle: () => call<StyleView>("my_style"),
   /** Studies the kept messages and writes the style guide. They must have agreed first. */
   studyStyle: () => call<void>("study_style"),
+  useHamsForStyle: () => call<void>("use_hams_for_style"),
   editStyleGuide: (text: string) => call<void>("edit_style_guide", { text }),
   /** Forgets the kept messages, the numbers and the guide, here and with the account. */
   forgetStyle: () => call<void>("forget_style"),

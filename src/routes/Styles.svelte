@@ -24,12 +24,25 @@
     studying = true;
     mineError = "";
     try {
+      if (consent && mine?.with_hams) await api.useHamsForStyle();
       if (consent && s && !s.style_study) await app.save({ style_study: true });
       await api.studyStyle();
     } catch (error) {
       mineError = errorText(error);
     } finally {
       studying = false;
+    }
+  }
+
+  /** Yes to Hams cloud, for a style that is already made (on another device, or with their own AI). */
+  async function sayYes() {
+    mineError = "";
+    try {
+      await api.useHamsForStyle();
+      if (s && !s.style_study) await app.save({ style_study: true });
+      mine = await api.myStyle();
+    } catch (error) {
+      mineError = errorText(error);
     }
   }
 
@@ -229,12 +242,18 @@
                 <div class="spread">
                   <span class="small muted">
                     {#if mine.can_study}Hams can study again now.
-                    {:else if !mine.agreed}Say yes to let Hams study again.
-                    {:else if !mine.ai_ready}Set up AI to study again.
+                    {:else if !mine.agreed || mine.needs_yes}Say yes to let Hams study again.
                     {:else}Studies again after a week, once about 20 new messages come ({mine.new_messages} so far).{/if}
                   </span>
                   <button class="small" onclick={() => studyMine(false)} disabled={!mine.can_study || studying}>{#if studying}<span class="spinner"></span>Studying…{:else}Study again{/if}</button>
                 </div>
+                {#if mine.needs_yes}
+                  <p class="small">Hams cloud can write in your style, with no key to set up. If you say yes, Rewrite as My style sends the dictation you pick to it, and when Hams studies your style again it shows it about 40 of your recent messages. Your dictations aren't sent on their own.</p>
+                  <div><button class="primary" onclick={sayYes}>Yes, use Hams cloud</button></div>
+                {:else if s?.ai.provider === "off"}
+                  <p class="small">To dictate in your style too, turn on AI polish with Hams cloud. It needs no key. The written text of your dictations, never the audio, is then sent to it.</p>
+                  <div><button onclick={() => s && app.save({ ai: { ...s.ai, provider: "hams", model: "" } })}>Turn it on</button></div>
+                {/if}
               {:else if !mine.readiness.ready}
                 <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={mine.readiness.percent} aria-label="Learning how you write"><i style="width: {Math.max(2, mine.readiness.percent)}%"></i></div>
                 <p class="muted small">
@@ -242,12 +261,8 @@
                   Hams needs about a week, 60 messages and 1,500 words. On your {app.words.computer} it learns from what you dictate; your phone's keyboard adds what you type there.
                 </p>
               {:else}
-                <p class="small">Your style is ready. To write it, Hams shows about 40 of your recent messages to {s?.ai.provider === "hams" ? "Hams cloud" : "your AI provider"}, once. Email addresses, links and long numbers are hidden first. Only a short description is kept, and it is saved to your account so your other devices can write like you too. Your messages stay on this computer.</p>
-                {#if mine.ai_ready}
-                  <div><button class="primary" onclick={() => studyMine(true)} disabled={studying}>{#if studying}<span class="spinner"></span>Studying…{:else}Make my style{/if}</button></div>
-                {:else}
-                  <div><button onclick={() => app.openSettings("ai")}>Set up AI first</button></div>
-                {/if}
+                <p class="small">Your style is ready. To write it, Hams shows about 40 of your recent messages to {mine.with_hams || s?.ai.provider === "hams" ? "Hams cloud" : "your AI provider"}, once. Email addresses, links and long numbers are hidden first. Only a short description is kept, and it is saved to your account so your other devices can write like you too. Your messages stay on this computer.{#if mine.with_hams} You need no key. After this, Rewrite as My style sends the dictation you pick to Hams cloud too. Your dictations aren't sent on their own.{/if}</p>
+                <div><button class="primary" onclick={() => studyMine(true)} disabled={studying}>{#if studying}<span class="spinner"></span>Studying…{:else}Make my style{/if}</button></div>
               {/if}
               {#if mine.facts.length}
                 <div class="insights">

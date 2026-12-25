@@ -749,10 +749,13 @@ export type StyleView_Deserialize = {
 	learning: boolean,
 	/**  The person said Hams may show a handful of them to their AI. */
 	agreed: boolean,
-	ai_ready: boolean,
+	/**  They have no AI of their own set up, so Hams cloud writes. It needs no key. */
+	with_hams: boolean,
+	/**  `with_hams`, and they haven't said yes to that yet. */
+	needs_yes: boolean,
 	/**  Ask now: there is enough, nothing was learned and they haven't answered. */
 	offer: boolean,
-	/**  Studying can run now (agreed, AI on, and enough, or a week with new messages). */
+	/**  Studying can run now (agreed, an AI to ask, and enough, or a week with new messages). */
 	can_study: boolean,
 	guide?: string | null,
 	/**
@@ -776,10 +779,13 @@ export type StyleView_Serialize = {
 	learning: boolean,
 	/**  The person said Hams may show a handful of them to their AI. */
 	agreed: boolean,
-	ai_ready: boolean,
+	/**  They have no AI of their own set up, so Hams cloud writes. It needs no key. */
+	with_hams: boolean,
+	/**  `with_hams`, and they haven't said yes to that yet. */
+	needs_yes: boolean,
 	/**  Ask now: there is enough, nothing was learned and they haven't answered. */
 	offer: boolean,
-	/**  Studying can run now (agreed, AI on, and enough, or a week with new messages). */
+	/**  Studying can run now (agreed, an AI to ask, and enough, or a week with new messages). */
 	can_study: boolean,
 	guide: string | null,
 	/**

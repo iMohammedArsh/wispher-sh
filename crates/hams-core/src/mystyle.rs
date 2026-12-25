@@ -16,7 +16,7 @@ use crate::account::AccountState;
 use crate::error::{AppError, AppResult};
 use crate::llm::styles::{Style, StyleOverride};
 use crate::llm::{prompts, Polisher, Request, Task};
-use crate::settings::{Settings, SettingsStore};
+use crate::settings::{AiProvider, Settings, SettingsStore};
 use crate::store::{now_ms, Store};
 
 /// A message shorter than this says nothing about style.
@@ -579,10 +579,13 @@ pub struct StyleView {
     pub learning: bool,
     /// The person said Hams may show a handful of them to their AI.
     pub agreed: bool,
-    pub ai_ready: bool,
+    /// They have no AI of their own set up, so Hams cloud writes. It needs no key.
+    pub with_hams: bool,
+    /// `with_hams`, and they haven't said yes to that yet.
+    pub needs_yes: bool,
     /// Ask now: there is enough, nothing was learned and they haven't answered.
     pub offer: bool,
-    /// Studying can run now (agreed, AI on, and enough, or a week with new messages).
+    /// Studying can run now (agreed, an AI to ask, and enough, or a week with new messages).
     pub can_study: bool,
     pub guide: Option<String>,
     /// How the kept messages look, counted now (the copy sent to the account is the one from
@@ -595,7 +598,9 @@ pub struct StyleView {
     pub readiness: Readiness,
 }
 
-pub fn view(store: &Store, settings: &Settings, ai_ready: bool) -> AppResult<StyleView> {
+/// `own_ai`: the person set up an AI of their own (or chose Hams cloud) and it can be asked.
+pub fn view(store: &Store, settings: &Settings, own_ai: bool) -> AppResult<StyleView> {
+    let needs_yes = !own_ai && !hams_allowed(store);
     let now = now_ms();
     let quick = quick(store);
     let readiness = readiness_with(&store.style_summary()?, now, quick);
@@ -611,10 +616,11 @@ pub fn view(store: &Store, settings: &Settings, ai_ready: bool) -> AppResult<Sty
     Ok(StyleView {
         learning: settings.learn_style,
         agreed: settings.style_study,
-        ai_ready,
+        with_hams: !own_ai,
+        needs_yes,
         // First time: ask once. Never again after they have answered.
-        offer: guide.is_none() && !settings.style_study && readiness.ready && ai_ready,
-        can_study: settings.style_study && ai_ready && ready,
+        offer: guide.is_none() && !settings.style_study && readiness.ready,
+        can_study: settings.style_study && !needs_yes && ready,
         guide,
         facts: live.facts(),
         stats: live,
@@ -625,6 +631,29 @@ pub fn view(store: &Store, settings: &Settings, ai_ready: bool) -> AppResult<Sty
 }
 
 // ---- the guide, and studying ---------------------------------------------------------------
+
+/// Set when the person said yes to Hams cloud writing in their style, having no AI of their own.
+const WITH_HAMS_KEY: &str = "style_with_hams";
+
+fn hams_allowed(store: &Store) -> bool {
+    store.get_json::<bool>(WITH_HAMS_KEY).ok().flatten() == Some(true)
+}
+
+/// The person said yes to Hams cloud for My style.
+pub fn allow_hams(store: &Store) -> AppResult<()> {
+    store.set_json(WITH_HAMS_KEY, &true)
+}
+
+/// The settings for what the person asks to have written: their own AI when it can be asked
+/// (`own_ai`), otherwise Hams cloud once they said yes. Dictations don't go through here, so
+/// with AI polish off they are never sent.
+pub fn writing_settings(store: &Store, mut settings: Settings, own_ai: bool) -> Settings {
+    if !own_ai && settings.style_study && hams_allowed(store) {
+        settings.ai.provider = AiProvider::Hams;
+        settings.ai.model = String::new();
+    }
+    settings
+}
 
 /// The guide in use: the prompt of `Style::Mine`, if there is one.
 pub fn guide(settings: &Settings) -> Option<String> {
@@ -661,6 +690,7 @@ pub fn edit_guide(_store: &Store, settings: &SettingsStore, text: &str) -> AppRe
 pub fn forget(store: &Store, settings: &SettingsStore) -> AppResult<()> {
     set_guide(settings, "")?;
     store.forget_style()?;
+    store.set_json(WITH_HAMS_KEY, &false)?;
     store.set_json(DELETE_KEY, &true)
 }
 
