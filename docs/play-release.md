@@ -29,7 +29,7 @@ TALK OR TYPE, IN ONE KEYBOARD
 • A clipboard for what you copied, and Saved for your address, email and usual replies.
 
 IT WRITES LIKE YOU
-• My style: Hams learns how you write, then Mine rewrites a message your way with the mistakes fixed.
+• My style: Hams keeps learning how you write, then Mine rewrites a message your way with the mistakes fixed.
 • Pause after a sentence and tap ✨ to see it rewritten before you use it.
 • Fix corrects spelling and grammar. Polite makes a message friendlier. Undo puts your words back.
 • My style uses Hams cloud (no key needed, with a daily limit). Fix and Polite use Hams cloud or an AI provider you set up. Nothing is sent for rewriting until you say yes or tap.

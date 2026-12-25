@@ -430,6 +430,7 @@ pub(crate) async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>, re
         return deps.ui.status(&Status::default());
     }
 
+    let said = text::apply_replacements(&cleaned, &dictionary);
     let resolved = styles::resolve(
         job.target.as_ref().map(|t| (t.id.as_str(), t.name.as_str())),
         settings.app_styles,
@@ -619,6 +620,8 @@ pub(crate) async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>, re
         && job.kind == Kind::Dictate
         && !matches!(style, Style::Mine | Style::Code)
         && !style.is_report();
+    // My style learns from their words, not from the AI's tidied ones.
+    let said = if polish_kind == "none" { final_text.clone() } else { said };
     let _ = blocking(move || {
         let saved = store.add_history(&NewHistory {
             text: &final_text,
@@ -629,7 +632,7 @@ pub(crate) async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>, re
             duration_ms,
         });
         if learn && saved.is_ok() {
-            if let Err(e) = store.add_style_sample("spoken", &app, &final_text) {
+            if let Err(e) = store.add_style_sample("spoken", &app, &said) {
                 tracing::warn!("Could not keep a message for My style: {e}");
             }
         }

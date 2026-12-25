@@ -604,8 +604,8 @@ fn typed_messages_are_kept_only_while_learning_is_on_and_shown_as_progress() {
     let engine = engine(&host, "unused");
     let view = |engine: &HamsEngine| -> serde_json::Value { serde_json::from_str(&engine.my_style_json().unwrap()).unwrap() };
 
-    assert!(!engine.add_typed_sample("ok".into(), "chat".into()), "too short to say anything");
-    assert!(engine.add_typed_sample("see you at the usual place".into(), "chat".into()));
+    assert!(!engine.add_typed_sample("ok".into(), "chat".into(), 0, vec![]), "too short to say anything");
+    assert!(engine.add_typed_sample("see you at the usual place".into(), "chat".into(), 0, vec![]));
     let now = view(&engine);
     assert_eq!(now["learning"], true);
     assert_eq!(now["agreed"], false, "nothing is shown to an AI until they say yes");
@@ -617,7 +617,7 @@ fn typed_messages_are_kept_only_while_learning_is_on_and_shown_as_progress() {
     let mut settings: serde_json::Value = serde_json::from_str(&engine.settings_json().unwrap()).unwrap();
     settings["settings"]["learn_style"] = false.into();
     engine.save_settings_json(settings["settings"].to_string()).unwrap();
-    assert!(!engine.add_typed_sample("another message that is long enough".into(), "chat".into()));
+    assert!(!engine.add_typed_sample("another message that is long enough".into(), "chat".into(), 0, vec![]));
     assert_eq!(view(&engine)["readiness"]["samples"], 1);
 
     // Erasing everything also removes what was learned.
@@ -834,6 +834,7 @@ fn streaming_field(kind: FieldKind, before: &str) -> (Arc<FakeHost>, PhoneField,
     let field = PhoneField {
         host: host.clone(),
         last: Arc::new(Mutex::new(None)),
+        written: Arc::new(Written::default()),
         streamed: Mutex::new(None),
         retracted: std::sync::atomic::AtomicU64::new(0),
     };
@@ -1188,4 +1189,40 @@ fn their_own_ai_writes_mine_only_once_hams_cloud_is_used_up() {
     let error = engine.rewrite_box(BoxAction::Mine).unwrap_err().to_string();
     assert!(error.contains("isn't available"), "{error}");
     assert!(to_own.lock().is_empty());
+}
+
+#[test]
+fn what_hams_wrote_is_not_learned_as_their_typing() {
+    let host = FakeHost::new(FieldKind::Text);
+    let (cloud, to_cloud) = cloud_that_keeps_requests("can you send me the address");
+    let engine = engine_with_cloud(&host, &cloud);
+    say_yes(&engine);
+    engine.edit_style_guide("Short and casual.".into()).unwrap();
+    let view = || -> serde_json::Value { serde_json::from_str(&engine.my_style_json().unwrap()).unwrap() };
+    let box_token = host.field.lock().token;
+    let send = |text: &str| engine.add_typed_sample(text.into(), "chat".into(), box_token, vec![]);
+
+    // A rewrite sent as it is counts as kept, and isn't learned.
+    *host.text.lock() = "can you send me the adress".into();
+    assert!(engine.rewrite_box(BoxAction::Mine).unwrap());
+    assert!(!send("can you send me the address"));
+    assert_eq!((view()["rewrites"].as_u64(), view()["kept"].as_u64()), (Some(1), Some(1)));
+    assert_eq!(view()["readiness"]["samples"], 0);
+
+    // One taken back counts against it, and their own words are learned again.
+    *host.text.lock() = "can you send me the adress".into();
+    assert!(engine.rewrite_box(BoxAction::Mine).unwrap());
+    assert!(engine.undo_rewrite());
+    assert_eq!((view()["rewrites"].as_u64(), view()["kept"].as_u64()), (Some(2), Some(1)));
+    assert!(send("can you send me the adress"));
+
+    // Fix is AI writing too: not learned, and not part of the score.
+    *host.text.lock() = "can u send the adress".into();
+    assert!(engine.rewrite_box(BoxAction::Fix).unwrap());
+    assert!(!send("can you send me the address"));
+    assert_eq!(view()["rewrites"], 2);
+
+    let asked = to_cloud.lock().len();
+    assert!(!engine.study_if_due(), "they haven't turned it on");
+    assert_eq!(to_cloud.lock().len(), asked);
 }

@@ -26,6 +26,7 @@ use hams_core::error::{AppError, AppResult};
 use hams_core::input::{Binding, HotkeyAction};
 use hams_core::llm::styles::Style;
 use hams_core::llm::{self, LlmClient, Polisher, Task};
+use hams_core::mystyle::Wrote;
 use hams_core::rules;
 use hams_core::settings::{AiProvider, DeliveryMode, SecretCache, SecretStore, Settings, SettingsStore, SpeechEngine};
 use hams_core::store::Store;
@@ -322,11 +323,56 @@ struct LastCommit {
     private: bool,
 }
 
+/// What Hams put into boxes lately, by field, so My style learns only what the person typed.
+/// Held in memory, never written down.
+#[derive(Default)]
+struct Written(Mutex<Vec<(u64, std::time::Instant, Wrote)>>);
+
+/// A message is sent within this long of Hams writing into it, or never.
+const WRITTEN_FOR: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+const WRITTEN_MOST: usize = 20;
+
+impl Written {
+    fn add(&self, token: u64, text: &str, styled: bool, part: bool) {
+        let mut all = self.0.lock();
+        all.retain(|(_, at, _)| at.elapsed() < WRITTEN_FOR);
+        all.push((token, std::time::Instant::now(), Wrote { text: text.trim().to_string(), styled, part }));
+        let over = all.len().saturating_sub(WRITTEN_MOST);
+        all.drain(..over);
+    }
+
+    /// Words about to be rewritten aren't judged any more: only the new version is.
+    fn replaced(&self, token: u64, before: &str) {
+        for (of, _, piece) in self.0.lock().iter_mut() {
+            if *of == token && before.contains(&piece.text) {
+                piece.styled = false;
+            }
+        }
+    }
+
+    /// A rewrite was undone. Returns whether it was one that counts towards the score.
+    fn undone(&self, token: u64, text: &str) -> bool {
+        let mut all = self.0.lock();
+        let found = all.iter().rposition(|(of, _, piece)| *of == token && piece.text == text.trim());
+        found.is_some_and(|at| all.remove(at).2.styled)
+    }
+
+    /// Everything put into the box `token`, newest first, forgotten as it is handed over.
+    fn take(&self, token: u64) -> Vec<Wrote> {
+        let mut all = self.0.lock();
+        all.retain(|(_, at, _)| at.elapsed() < WRITTEN_FOR);
+        let (theirs, rest): (Vec<_>, Vec<_>) = all.drain(..).partition(|(of, _, _)| *of == token);
+        *all = rest;
+        theirs.into_iter().rev().map(|(_, _, piece)| piece).collect()
+    }
+}
+
 /// The text field as the controller's [`Desktop`]: "frontmost app" is the
 /// field's app, and delivering means inserting at the cursor.
 struct PhoneField {
     host: Arc<dyn Host>,
     last: Arc<Mutex<Option<LastCommit>>>,
+    written: Arc<Written>,
     /// "Type while I speak": what the running dictation has typed into the field so far.
     streamed: Mutex<Option<Streamed>>,
     /// The newest dictation whose typed sentences were taken back: it types no more.
@@ -379,6 +425,7 @@ impl PhoneField {
             return copy(self);
         }
         let private = target.is_some_and(|t| t.private);
+        self.written.add(token, &joined, false, false);
         *self.last.lock() = Some(LastCommit { token, text: joined, private });
         Delivered::Pasted
     }
@@ -418,6 +465,7 @@ impl Desktop for PhoneField {
         let joined = join(&before, &shaped, field.kind);
         if self.host.commit(token, joined.clone()) {
             let private = target.is_some_and(|t| t.private);
+            self.written.add(token, &joined, false, false);
             *self.last.lock() = Some(LastCommit { token, text: joined, private });
             Ok(Delivered::Pasted)
         } else {
@@ -588,6 +636,9 @@ pub struct HamsEngine {
     recording: Arc<AtomicBool>,
     last: Arc<Mutex<Option<LastCommit>>>,
     rewritten: Mutex<Option<Rewritten>>,
+    written: Arc<Written>,
+    /// One study by itself at a time.
+    studying: Mutex<()>,
     account: Arc<AccountState>,
     /// Hams cloud's address (the emulator's host in a test copy).
     cloud_url: String,
@@ -697,11 +748,13 @@ impl HamsEngine {
     }
 
     /// Type `new` where `before` was just taken out (or selected), and remember both for Undo.
-    fn put_rewrite(&self, action: BoxAction, token: u64, before: String, new: String) -> Result<()> {
+    fn put_rewrite(&self, action: BoxAction, token: u64, before: String, new: String, part: bool) -> Result<()> {
         if !self.host.commit(token, new.clone()) {
             self.host.copy(before);
             return Err(failed("The box changed, so your words were copied."));
         }
+        self.written.replaced(token, &before);
+        self.written.add(token, &new, matches!(action, BoxAction::Mine), part);
         *self.rewritten.lock() = Some(Rewritten { token, before, after: new });
         // For the weekly wrap: that My style was used, never what was written.
         if matches!(action, BoxAction::Mine) && self.settings.get().keep_history_days != Some(0) {
@@ -942,7 +995,7 @@ impl HamsEngine {
         if !selected && !self.host.delete_before_cursor(field.token, utf16_len(&original)) {
             return Err(failed("This box can't be changed."));
         }
-        self.put_rewrite(action, field.token, original, new)?;
+        self.put_rewrite(action, field.token, original, new, selected)?;
         Ok(true)
     }
 
@@ -973,7 +1026,7 @@ impl HamsEngine {
         if !self.host.delete_before_cursor(field.token, utf16_len(&sentence)) {
             return Err(failed("This box can't be changed."));
         }
-        self.put_rewrite(action, field.token, sentence, rewritten)
+        self.put_rewrite(action, field.token, sentence, rewritten, false)
     }
 
     /// Put back what Fix or Polite replaced, if their words are still right before the cursor.
@@ -990,6 +1043,13 @@ impl HamsEngine {
             self.host.copy(done.before);
         }
         *self.rewritten.lock() = None;
+        // Taking a rewrite in their style back says it wasn't how they write.
+        if self.written.undone(done.token, &done.after) && self.settings.get().learn_style {
+            if let Err(e) = hams_core::mystyle::score_rewrite(&self.store, false) {
+                tracing::warn!("Could not count an undone rewrite: {e}");
+            }
+            self.host.on_data_changed();
+        }
         true
     }
 
@@ -1029,6 +1089,8 @@ impl HamsEngine {
             self.host.copy(restyled.text.clone());
             return Err(failed("The field changed, so the rewrite was copied instead."));
         }
+        self.written.replaced(last.token, &last.text);
+        self.written.add(last.token, &joined, style == Style::Mine, false);
         *self.last.lock() = Some(LastCommit { token: last.token, text: joined, private: false });
         self.store.restyle_history(item.id, &restyled.text, style.id())?;
         analytics::track(&settings, &self.store, analytics::Event::Used(analytics::Feature::Rewrite));
@@ -1395,17 +1457,50 @@ impl HamsEngine {
 
     // ---- my style ------------------------------------------------------------------------------
 
-    /// Keep a message the person finished writing (sent, or submitted) so Hams can learn how
-    /// they write. The keyboard decides what counts and skips password, private and
-    /// non-text boxes; this only keeps it if learning is on. Returns whether it was kept.
-    pub fn add_typed_sample(&self, text: String, app: String) -> bool {
+    /// Learn from a message the person finished writing (sent, or submitted) in the box
+    /// `field`. The keyboard decides what counts and skips password, private and non-text boxes.
+    /// Only their own typing is kept, and only if learning is on: what Hams put in the box, and
+    /// anything in `pasted` (what was copied or put in whole), is left out. Returns whether a
+    /// message was kept.
+    pub fn add_typed_sample(&self, text: String, app: String, field: u64, pasted: Vec<String>) -> bool {
+        let written = self.written.take(field);
         if !self.settings.get().learn_style {
             return false;
         }
-        match self.store.add_style_sample("typed", &app, &text) {
-            Ok(kept) => kept,
+        let judged = written.iter().any(|piece| piece.styled);
+        match hams_core::mystyle::learn_from_sent(&self.store, &app, &text, &written, &pasted) {
+            Ok(kept) => {
+                // The score on the My style screen has moved.
+                if judged {
+                    self.host.on_data_changed();
+                }
+                kept
+            }
             Err(error) => {
                 tracing::warn!("Could not keep a message for My style: {error}");
+                false
+            }
+        }
+    }
+
+    /// Blocking (may call the AI). Study again without being asked, when the person turned that
+    /// on and enough new messages have come. At most once a day. Returns whether it studied.
+    pub fn study_if_due(&self) -> bool {
+        let Some(_one) = self.studying.try_lock() else { return false };
+        if self.account.account().is_none() {
+            return false;
+        }
+        match hams_core::mystyle::take_auto_study(&self.store, &self.settings.get()) {
+            Ok(false) => false,
+            Ok(true) => match self.study_style() {
+                Ok(()) => true,
+                Err(error) => {
+                    tracing::warn!("My style wasn't studied by itself: {error}");
+                    false
+                }
+            },
+            Err(error) => {
+                tracing::warn!("Could not tell whether to study My style: {error}");
                 false
             }
         }
@@ -1699,6 +1794,7 @@ impl HamsEngine {
         let secrets = Arc::new(SecretCache::new(Arc::new(VaultSecrets(vault))));
         let recording = Arc::new(AtomicBool::new(false));
         let last = Arc::new(Mutex::new(None));
+        let written = Arc::new(Written::default());
         let this_device = ThisDevice {
             platform: if cfg!(target_os = "ios") { "ios" } else { "android" }.into(),
             name: device.name,
@@ -1743,7 +1839,7 @@ impl HamsEngine {
         let deps = Deps {
             recorder: Arc::clone(&recorder) as Arc<dyn Recorder>,
             stt: Arc::clone(&stt),
-            desktop: Arc::new(PhoneField { host: Arc::clone(&host), last: Arc::clone(&last), streamed: Mutex::new(None), retracted: std::sync::atomic::AtomicU64::new(0) }),
+            desktop: Arc::new(PhoneField { host: Arc::clone(&host), last: Arc::clone(&last), written: Arc::clone(&written), streamed: Mutex::new(None), retracted: std::sync::atomic::AtomicU64::new(0) }),
             polisher: {
                 let secrets = Arc::clone(&secrets);
                 let cloud_url = cloud_url.clone();
@@ -1762,7 +1858,7 @@ impl HamsEngine {
             let _guard = runtime.enter();
             Controller::spawn(deps)
         };
-        Ok(Self { runtime, controller, recorder, store, settings, secrets, stt, routed, host, recording, last, rewritten: Mutex::new(None), account, cloud_url })
+        Ok(Self { runtime, controller, recorder, store, settings, secrets, stt, routed, host, recording, last, rewritten: Mutex::new(None), written, studying: Mutex::new(()), account, cloud_url })
     }
 }
 

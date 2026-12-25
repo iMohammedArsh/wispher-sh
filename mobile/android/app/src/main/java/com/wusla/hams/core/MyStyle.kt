@@ -27,6 +27,13 @@ data class MyStyle(
     val ready: Boolean,
     /** What the numbers say, in plain words. */
     val facts: List<String>,
+    /** They changed the guide by hand, so Hams doesn't study it again by itself. */
+    val edited: Boolean,
+    /** Of the last [rewrites] rewrites in their style, [kept] were sent unchanged. */
+    val rewrites: Int,
+    val kept: Int,
+    /** What the last study added to the guide. */
+    val added: List<String>,
 ) {
     companion object {
         fun parse(json: String): MyStyle {
@@ -48,6 +55,10 @@ data class MyStyle(
                 percent = r.optInt("percent"),
                 ready = r.optBoolean("ready"),
                 facts = o.optJSONArray("facts")?.strings().orEmpty(),
+                edited = o.optBoolean("edited"),
+                rewrites = o.optInt("rewrites"),
+                kept = o.optInt("kept"),
+                added = o.optJSONArray("added")?.strings().orEmpty(),
             )
         }
 

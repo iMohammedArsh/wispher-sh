@@ -1,5 +1,6 @@
 package com.wusla.hams.core
 
+import com.wusla.hams.ui.screens.keptLine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -23,5 +24,16 @@ class MyStyleTest {
     fun aBareReadingStillParses() {
         val style = MyStyle.parse("""{"readiness":{"ready":false}}""")
         assertEquals(emptyList<String>(), style.facts)
+    }
+
+    @Test
+    fun readsTheScoreAndWhatIsNew() {
+        val style = MyStyle.parse("""{"rewrites":10,"kept":7,"added":["Cuts words short."],"edited":true,"readiness":{"ready":true}}""")
+        assertEquals(10, style.rewrites)
+        assertEquals(7, style.kept)
+        assertEquals(listOf("Cuts words short."), style.added)
+        assertEquals(true, style.edited)
+        assertEquals("You sent 7 of your last 10 rewrites unchanged.", keptLine(style.kept, style.rewrites))
+        assertEquals("You sent your last rewrite unchanged.", keptLine(1, 1))
     }
 }

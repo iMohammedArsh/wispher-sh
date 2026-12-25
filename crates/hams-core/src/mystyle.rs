@@ -49,6 +49,16 @@ const EXAMPLE_RULES: &str = "Messages this person wrote before are below, only t
 /// The longest guide the AI may write, and the longest one a person may keep.
 pub const MAX_GUIDE_CHARS: usize = 800;
 
+/// Learning by itself (`take_auto_study`): this many new messages, and this long since the last study.
+pub const AUTO_MIN_NEW: u32 = 20;
+const AUTO_GAP_MS: i64 = DAY_MS;
+/// The score counts the newest rewrites in their style.
+const SCORE_LAST: usize = 10;
+/// Rewrites they changed before sending, waiting for the next study. Long ones are left out, so
+/// a study stays inside what Hams cloud accepts.
+const MAX_FIXES: usize = 6;
+const FIX_CHARS: usize = 200;
+
 const DAY_MS: i64 = 86_400_000;
 const PROFILE_KEY: &str = "style_profile";
 pub(crate) const SINCE_KEY: &str = "style_since";
@@ -59,6 +69,13 @@ pub(crate) const DIRTY_KEY: &str = "style_dirty";
 const DELETE_KEY: &str = "style_delete_pending";
 /// Test copies only: lowers the bar below, so the whole flow can be tried in minutes.
 const QUICK_KEY: &str = "style_quick";
+/// The guide before the last study, to show what that study added.
+const BEFORE_KEY: &str = "style_before";
+/// They changed the guide by hand: it isn't studied again by itself until they ask.
+const EDITED_KEY: &str = "style_edited";
+const AUTO_TRIED_KEY: &str = "style_auto_tried";
+const SCORES_KEY: &str = "style_scores";
+const FIXES_KEY: &str = "style_fixes";
 
 /// One finished message.
 #[derive(Debug, Clone, PartialEq)]
@@ -602,6 +619,16 @@ pub struct StyleView {
     pub studied_at: Option<i64>,
     pub new_messages: u32,
     pub readiness: Readiness,
+    /// Hams studies again by itself (the person turned it on).
+    pub auto: bool,
+    /// They changed the guide by hand, so it waits for them to ask.
+    pub edited: bool,
+    /// How many of the newest rewrites in their style have been seen sent or undone, and how
+    /// many of those were sent unchanged.
+    pub rewrites: u32,
+    pub kept: u32,
+    /// What the last study added to the guide.
+    pub added: Vec<String>,
 }
 
 /// `own_backup`: the person set up an AI of their own, other than Hams cloud, and it can be asked.
@@ -612,8 +639,13 @@ pub fn view(store: &Store, settings: &Settings, own_backup: bool) -> AppResult<S
     let quick = quick(store);
     let readiness = readiness_with(&store.style_summary()?, now, quick);
     let profile = profile(store)?;
-    let new_messages = store.style_count_since(profile.as_ref().map_or(0, |p| p.studied_at))?;
+    let new_messages = new_messages(store, profile.as_ref())?;
     let guide = guide(settings);
+    let scores = scores(store)?;
+    let added = match (&guide, store.get_json::<Option<String>>(BEFORE_KEY)?.flatten()) {
+        (Some(now), Some(before)) => added_sentences(&before, now),
+        _ => Vec::new(),
+    };
     let kept = store.style_samples(MAX_SAMPLES)?;
     let live = stats(&kept);
     let ready = match &profile {
@@ -634,7 +666,162 @@ pub fn view(store: &Store, settings: &Settings, own_backup: bool) -> AppResult<S
         studied_at: profile.as_ref().map(|p| p.studied_at),
         new_messages,
         readiness,
+        auto: settings.style_auto,
+        edited: store.get_json::<bool>(EDITED_KEY)?.unwrap_or(false),
+        rewrites: scores.len() as u32,
+        kept: scores.iter().filter(|kept| **kept).count() as u32,
+        added,
     })
+}
+
+/// Messages of theirs since the last study, rewrites they changed included.
+fn new_messages(store: &Store, profile: Option<&StyleProfile>) -> AppResult<u32> {
+    let since = profile.map_or(0, |p| p.studied_at);
+    let changed = fixes(store)?.iter().filter(|f| f.at > since).count() as u32;
+    Ok(store.style_count_since(since)? + changed)
+}
+
+fn added_sentences(before: &str, now: &str) -> Vec<String> {
+    let split = |guide: &str| -> Vec<String> {
+        guide.split_inclusive(['.', '!', '?', '\n']).map(str::trim).filter(|s| !tokens(s).is_empty()).map(str::to_string).collect()
+    };
+    let old: HashSet<Vec<String>> = split(before).iter().map(|s| tokens(s)).collect();
+    split(now).into_iter().filter(|s| !old.contains(&tokens(s))).collect()
+}
+
+// ---- learning from what they send ----------------------------------------------------------
+
+/// Words Hams put in a box (a rewrite, a dictation): not the person's own typing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wrote {
+    pub text: String,
+    /// A rewrite in their style: whether they keep it is counted, and what they change is learned.
+    pub styled: bool,
+    /// It took the place of a selection, so it may sit in the middle of their own sentence.
+    pub part: bool,
+}
+
+/// A rewrite they changed before sending.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Fix {
+    pub at: i64,
+    pub wrote: String,
+    pub sent: String,
+}
+
+fn scores(store: &Store) -> AppResult<Vec<bool>> {
+    Ok(store.get_json::<Vec<bool>>(SCORES_KEY)?.unwrap_or_default())
+}
+
+/// A rewrite in their style was sent unchanged (`kept`), or wasn't.
+pub fn score_rewrite(store: &Store, kept: bool) -> AppResult<()> {
+    let mut all = scores(store)?;
+    all.push(kept);
+    let from = all.len().saturating_sub(SCORE_LAST);
+    store.set_json(SCORES_KEY, &all.split_off(from))
+}
+
+/// The changed rewrites still to be studied, oldest first.
+pub fn fixes(store: &Store) -> AppResult<Vec<Fix>> {
+    let oldest = now_ms() - KEEP_DAYS * DAY_MS;
+    Ok(store.get_json::<Vec<Fix>>(FIXES_KEY)?.unwrap_or_default().into_iter().filter(|f| f.at >= oldest).collect())
+}
+
+fn keep_fix(store: &Store, wrote: &str, sent: &str) -> AppResult<()> {
+    if wrote.chars().count() > FIX_CHARS || sent.chars().count() > FIX_CHARS {
+        return Ok(());
+    }
+    let mut all = fixes(store)?;
+    all.push(Fix { at: now_ms(), wrote: wrote.to_string(), sent: sent.to_string() });
+    let from = all.len().saturating_sub(MAX_FIXES);
+    store.set_json(FIXES_KEY, &all.split_off(from))
+}
+
+/// `piece` is in `text` as it was written: nothing added to it on either side.
+fn stands_whole(text: &str, at: usize, piece: &str) -> bool {
+    const ENDS: [char; 8] = ['.', '!', '?', '…', '।', '۔', '؟', '。'];
+    let before = text[..at].trim_end_matches([' ', '\t']);
+    let after = text[at + piece.len()..].trim_start_matches([' ', '\t']);
+    (before.is_empty() || before.ends_with(ENDS) || before.ends_with('\n'))
+        && (after.is_empty() || piece.ends_with(ENDS) || after.starts_with(ENDS) || after.starts_with('\n'))
+}
+
+/// Most of the words of `piece` are still in `text`.
+fn still_there(piece: &str, text: &str) -> bool {
+    let mut left = tokens(text);
+    let words = tokens(piece);
+    let found = words
+        .iter()
+        .filter(|w| left.iter().position(|o| o == *w).map(|i| left.swap_remove(i)).is_some())
+        .count();
+    !words.is_empty() && found * 2 >= words.len()
+}
+
+/// Learn from a message they sent. Only their own typing is kept: what Hams put in the box
+/// (`wrote`) and what was copied in (`pasted`) is taken out first. A rewrite in their style
+/// counts towards the score, and one they changed is kept as a lesson for the next study.
+/// Returns whether a message was kept.
+pub fn learn_from_sent(store: &Store, app: &str, sent: &str, wrote: &[Wrote], pasted: &[String]) -> AppResult<bool> {
+    let mut own = sent.trim().to_string();
+    for piece in wrote {
+        let text = piece.text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let whole = own.find(text).filter(|at| piece.part || stands_whole(&own, *at, text));
+        if let Some(at) = whole {
+            own.replace_range(at..at + text.len(), " ");
+            if piece.styled {
+                score_rewrite(store, true)?;
+            }
+            continue;
+        }
+        let changed = own.contains(text) || still_there(text, &own);
+        if piece.styled {
+            score_rewrite(store, false)?;
+            if changed {
+                keep_fix(store, text, own.trim())?;
+            }
+        }
+        // Mostly Hams's words still, so none of it counts as theirs.
+        if changed {
+            own.clear();
+        }
+    }
+    for copied in pasted {
+        let copied = copied.trim();
+        // A short copy (a name, a time) is part of what they write.
+        if tokens(copied).len() >= MIN_SAMPLE_WORDS {
+            own = own.replace(copied, " ");
+        }
+    }
+    let own = own.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n");
+    store.add_style_sample("typed", app, own.trim())
+}
+
+// ---- learning by itself --------------------------------------------------------------------
+
+/// Whether to study again now, without being asked. Only for someone who turned that on, said yes
+/// to Hams cloud, and has a guide they haven't changed by hand. A yes here counts as the try for
+/// the day, so a study that fails is not repeated with every message.
+pub fn take_auto_study(store: &Store, settings: &Settings) -> AppResult<bool> {
+    if !(settings.style_auto && settings.learn_style && settings.style_study)
+        || style_settings(store, settings.clone()).is_none()
+        || guide(settings).is_none()
+        || store.get_json::<bool>(EDITED_KEY)?.unwrap_or(false)
+    {
+        return Ok(false);
+    }
+    let Some(profile) = profile(store)? else { return Ok(false) };
+    let now = now_ms();
+    // A test copy doesn't wait a day.
+    let (min_new, gap) = if quick(store) { (2, 60_000) } else { (AUTO_MIN_NEW, AUTO_GAP_MS) };
+    let tried = store.get_json::<i64>(AUTO_TRIED_KEY)?.unwrap_or(0);
+    if now - profile.studied_at < gap || now - tried < gap || new_messages(store, Some(&profile))? < min_new {
+        return Ok(false);
+    }
+    store.set_json(AUTO_TRIED_KEY, &now)?;
+    Ok(true)
 }
 
 // ---- examples of their writing --------------------------------------------------------------
@@ -753,8 +940,10 @@ pub fn set_guide(settings: &SettingsStore, guide: &str) -> AppResult<()> {
 }
 
 /// The person's own edit of the guide.
-pub fn edit_guide(_store: &Store, settings: &SettingsStore, text: &str) -> AppResult<()> {
+pub fn edit_guide(store: &Store, settings: &SettingsStore, text: &str) -> AppResult<()> {
     let text = vet_edit(text).map_err(|why| AppError::Settings(format!("That style guide can't be kept: {why}.")))?;
+    store.set_json(EDITED_KEY, &true)?;
+    store.set_json(BEFORE_KEY, &None::<String>)?;
     // Saving a changed guide marks it as waiting to be sent (see `SettingsStore::save`).
     set_guide(settings, &text)
 }
@@ -765,6 +954,7 @@ pub fn forget(store: &Store, settings: &SettingsStore) -> AppResult<()> {
     set_guide(settings, "")?;
     let mut next = settings.get();
     next.style_examples = false;
+    next.style_auto = false;
     settings.save(next)?;
     store.forget_style()?;
     store.set_json(WITH_HAMS_KEY, &false)?;
@@ -807,6 +997,11 @@ pub async fn sync(store: &Store, settings: &SettingsStore, account: &AccountStat
         (Some(remote), local) if remote.updated_at > synced => {
             let Ok(text) = vet_edit(&remote.guide) else { return Ok(false) };
             let changed = local.as_deref() != Some(text.as_str());
+            // The same study with other words: it was edited by hand on the other device.
+            if changed && self::profile(store)?.is_some_and(|p| p.studied_at == remote.studied_at) {
+                store.set_json(EDITED_KEY, &true)?;
+                store.set_json(BEFORE_KEY, &None::<String>)?;
+            }
             set_guide(settings, &text)?;
             save_profile(store, &StyleProfile { stats: remote.stats, studied_at: remote.studied_at, samples_used: 0 })?;
             store.set_json(SYNCED_KEY, &remote.updated_at)?;
@@ -846,18 +1041,27 @@ pub async fn study(store: &Store, settings: &SettingsStore, polisher: &dyn Polis
         return Err(AppError::Other("Hams hasn't seen enough of your writing yet.".into()));
     }
     let numbers = stats(&samples);
+    let lessons = fixes(store)?;
+    let changes = lessons.iter().map(|f| (mask(&f.wrote), mask(&f.sent))).collect();
+    let previous = guide(&current);
     let reply = polisher
         .run(Request {
-            task: Task::Study { messages, previous: guide(&current), stats: numbers.describe() },
+            task: Task::Study { messages, previous: previous.clone(), stats: numbers.describe(), changes },
             style_prompt: String::new(),
             vocabulary: Vec::new(),
         })
         .await?;
-    let guide_text = vet_guide(&prompts::strip_wrapping(&reply), &samples)
+    // A changed rewrite mustn't be copied into the guide either.
+    let mut seen = samples.clone();
+    seen.extend(lessons.iter().map(|f| Sample { created_at: f.at, source: "typed".into(), app: String::new(), text: f.sent.clone() }));
+    let guide_text = vet_guide(&prompts::strip_wrapping(&reply), &seen)
         .map_err(|why| AppError::Polish(format!("Your style wasn't saved: {why}.")))?;
     let profile = StyleProfile { stats: numbers, studied_at: now_ms(), samples_used: samples.len() as u32 };
     set_guide(settings, &guide_text)?;
     save_profile(store, &profile)?;
+    store.set_json(BEFORE_KEY, &previous)?;
+    store.set_json(EDITED_KEY, &false)?;
+    store.set_json(FIXES_KEY, &Vec::<Fix>::new())?;
     store.set_json(DIRTY_KEY, &true)?;
     tracing::info!("Studied a writing style from {} messages; the guide is {} characters", samples.len(), guide_text.chars().count());
     Ok(profile)
@@ -1119,5 +1323,122 @@ mod tests {
         assert_eq!(guide(&settings.get()), None);
         assert!(profile(&store).unwrap().is_none() && store.style_samples(5).unwrap().is_empty());
         assert!(settings.get().style_study, "forgetting keeps the person's switches");
+    }
+
+    fn rewrite(text: &str) -> Wrote {
+        Wrote { text: text.into(), styled: true, part: false }
+    }
+
+    fn texts(store: &Store) -> Vec<String> {
+        store.style_samples(20).unwrap().into_iter().map(|s| s.text).collect()
+    }
+
+    fn score(store: &Store) -> Vec<bool> {
+        scores(store).unwrap()
+    }
+
+    #[test]
+    fn a_rewrite_sent_unchanged_is_counted_and_never_learned() {
+        let store = Store::open_in_memory().unwrap();
+        let wrote = rewrite("sry cant come tmrw");
+        assert!(!learn_from_sent(&store, "chat", "sry cant come tmrw ", std::slice::from_ref(&wrote), &[]).unwrap());
+        // With their own sentences around it, only those are theirs.
+        let sent = "i am down with a fever. sry cant come tmrw\nsee you on monday then";
+        assert!(learn_from_sent(&store, "chat", sent, &[wrote], &[]).unwrap());
+        assert_eq!(texts(&store), ["i am down with a fever.\nsee you on monday then"]);
+        assert_eq!(score(&store), [true, true]);
+        assert!(fixes(&store).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_rewrite_they_change_is_a_lesson_and_one_they_throw_away_is_not() {
+        let store = Store::open_in_memory().unwrap();
+        let wrote = rewrite("sorry, cant come tomorrow");
+        // Changed inside, and added to at the end: both count as changes.
+        assert!(!learn_from_sent(&store, "chat", "sry cant come tmrw", std::slice::from_ref(&wrote), &[]).unwrap());
+        assert!(!learn_from_sent(&store, "chat", "sorry, cant come tomorrow da", std::slice::from_ref(&wrote), &[]).unwrap());
+        let lessons = fixes(&store).unwrap();
+        assert_eq!(lessons.iter().map(|f| f.sent.as_str()).collect::<Vec<_>>(), ["sry cant come tmrw", "sorry, cant come tomorrow da"]);
+        assert!(texts(&store).is_empty());
+
+        // Something else altogether is their own message.
+        assert!(learn_from_sent(&store, "chat", "call me when you are free", &[wrote], &[]).unwrap());
+        assert_eq!(texts(&store), ["call me when you are free"]);
+        assert_eq!(score(&store), [false, false, false]);
+        assert_eq!(fixes(&store).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn copied_and_dictated_words_are_not_their_typing() {
+        let store = Store::open_in_memory().unwrap();
+        let pasted = ["the meeting is moved to the second floor".to_string(), "room 4".to_string()];
+        assert!(learn_from_sent(&store, "chat", "bro did you see this the meeting is moved to the second floor", &[], &pasted).unwrap());
+        assert!(learn_from_sent(&store, "chat", "we are in room 4 now", &[], &pasted).unwrap(), "a short copy is part of the message");
+        let said = Wrote { text: "I will reach there by six.".into(), styled: false, part: false };
+        assert!(!learn_from_sent(&store, "chat", "I will reach there by six.", std::slice::from_ref(&said), &[]).unwrap());
+        assert!(!learn_from_sent(&store, "chat", "I will reach there by seven.", &[said], &[]).unwrap());
+        assert_eq!(texts(&store).len(), 2);
+        assert!(texts(&store).contains(&"bro did you see this".to_string()), "{:?}", texts(&store));
+        assert!(score(&store).is_empty() && fixes(&store).unwrap().is_empty(), "only rewrites in their style are counted");
+    }
+
+    #[test]
+    fn the_score_is_of_the_last_ten() {
+        let store = Store::open_in_memory().unwrap();
+        for i in 0..14 {
+            score_rewrite(&store, i >= 6).unwrap();
+        }
+        assert_eq!(score(&store).len(), SCORE_LAST);
+        assert_eq!(score(&store).iter().filter(|k| **k).count(), 8);
+    }
+
+    #[tokio::test]
+    async fn it_learns_by_itself_once_turned_on_and_shows_what_is_new() {
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let settings = SettingsStore::load(store.clone());
+        let mut yes = settings.get();
+        yes.style_study = true;
+        settings.save(yes).unwrap();
+        allow_hams(&store).unwrap();
+        kept(&store, 70);
+        store.conn_for_tests_set_since(0);
+        study(&store, &settings, &fake("Writes short messages. Uses no capitals.", true)).await.unwrap();
+        assert!(view(&store, &settings.get(), false).unwrap().added.is_empty(), "nothing is new the first time");
+
+        // A day later, with enough new messages.
+        let age = || {
+            let mut old = profile(&store).unwrap().unwrap();
+            old.studied_at = now_ms() - 2 * DAY_MS;
+            save_profile(&store, &old).unwrap();
+        };
+        age();
+        assert!(!take_auto_study(&store, &settings.get()).unwrap(), "not turned on");
+        let mut auto = settings.get();
+        auto.style_auto = true;
+        settings.save(auto).unwrap();
+        assert!(take_auto_study(&store, &settings.get()).unwrap());
+        assert!(!take_auto_study(&store, &settings.get()).unwrap(), "one try a day");
+
+        learn_from_sent(&store, "chat", "sry cant come tmrw", &[rewrite("sorry, cant come tomorrow")], &[]).unwrap();
+        let ai = fake("Writes short messages. Cuts words short, like sry.", true);
+        study(&store, &settings, &ai).await.unwrap();
+        let user = ai.seen.lock().unwrap()[0].1.clone();
+        assert!(user.contains("<written>sorry, cant come tomorrow</written>\n<sent>sry cant come tmrw</sent>"), "{user}");
+        assert!(fixes(&store).unwrap().is_empty(), "a lesson is learned once");
+        let now = view(&store, &settings.get(), false).unwrap();
+        assert_eq!(now.added, ["Cuts words short, like sry."]);
+        assert_eq!((now.rewrites, now.kept, now.edited), (1, 0, false));
+
+        // Their own edit is left alone until they ask.
+        store.conn_for_tests_set_since(0);
+        age();
+        store.set_json(AUTO_TRIED_KEY, &0i64).unwrap();
+        edit_guide(&store, &settings, "Writes in capital letters only.").unwrap();
+        assert!(!take_auto_study(&store, &settings.get()).unwrap());
+        assert!(view(&store, &settings.get(), false).unwrap().edited);
+
+        forget(&store, &settings).unwrap();
+        let gone = view(&store, &settings.get(), false).unwrap();
+        assert_eq!((gone.auto, gone.edited, gone.rewrites), (false, false, 0));
     }
 }

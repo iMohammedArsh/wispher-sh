@@ -1055,7 +1055,7 @@ impl Store {
              DELETE FROM history; DELETE FROM notes; DELETE FROM projects;
              DELETE FROM dictionary; DELETE FROM snippets; DELETE FROM suggestions;
              DELETE FROM style_samples; DELETE FROM style_uses;
-             DELETE FROM kv WHERE key IN ('note_options', 'style_profile', 'style_since', 'style_synced', 'style_dirty', 'usage_id');
+             DELETE FROM kv WHERE key IN ('note_options', 'style_profile', 'style_since', 'style_synced', 'style_dirty', 'style_before', 'style_edited', 'style_auto_tried', 'style_scores', 'style_fixes', 'usage_id');
              COMMIT;",
         )?;
         conn.execute_batch("INSERT INTO history_fts(history_fts) VALUES('rebuild'); INSERT INTO notes_fts(notes_fts) VALUES('rebuild');")?;
@@ -1152,7 +1152,7 @@ impl Store {
     pub fn forget_style(&self) -> AppResult<()> {
         let conn = self.conn.lock();
         conn.execute_batch(
-            "DELETE FROM style_samples; DELETE FROM kv WHERE key IN ('style_profile', 'style_since', 'style_synced', 'style_dirty');",
+            "DELETE FROM style_samples; DELETE FROM kv WHERE key IN ('style_profile', 'style_since', 'style_synced', 'style_dirty', 'style_before', 'style_edited', 'style_auto_tried', 'style_scores', 'style_fixes');",
         )?;
         Ok(())
     }

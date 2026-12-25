@@ -186,6 +186,9 @@ pub struct Settings {
     /// The person agreed that a few of their messages go along when they ask for something in
     /// their style, as examples to copy (see `mystyle::add_examples`). Off until they say yes.
     pub style_examples: bool,
+    /// The person agreed that their style may be studied again by itself as they write
+    /// (`mystyle::take_auto_study`). Off until they say yes.
+    pub style_auto: bool,
     /// Send anonymous usage counts (see `analytics`). `None` until the person answers; nothing
     /// is sent unless it is `Some(true)`.
     pub share_usage: Option<bool>,
@@ -229,6 +232,7 @@ impl Default for Settings {
             learn_style: true,
             style_study: false,
             style_examples: false,
+            style_auto: false,
             share_usage: None,
             learn_from_fields: false,
             keep_history_days: None,

@@ -415,6 +415,11 @@ export type Settings_Deserialize = {
 	 */
 	style_examples?: boolean,
 	/**
+	 *  The person agreed that their style may be studied again by itself as they write
+	 *  (`mystyle::take_auto_study`). Off until they say yes.
+	 */
+	style_auto?: boolean,
+	/**
 	 *  Send anonymous usage counts (see `analytics`). `None` until the person answers; nothing
 	 *  is sent unless it is `Some(true)`.
 	 */
@@ -494,6 +499,11 @@ export type Settings_Serialize = {
 	 *  their style, as examples to copy (see `mystyle::add_examples`). Off until they say yes.
 	 */
 	style_examples: boolean,
+	/**
+	 *  The person agreed that their style may be studied again by itself as they write
+	 *  (`mystyle::take_auto_study`). Off until they say yes.
+	 */
+	style_auto: boolean,
 	/**
 	 *  Send anonymous usage counts (see `analytics`). `None` until the person answers; nothing
 	 *  is sent unless it is `Some(true)`.
@@ -781,6 +791,18 @@ export type StyleView_Deserialize = {
 	studied_at?: number | null,
 	new_messages: number,
 	readiness: Readiness,
+	/**  Hams studies again by itself (the person turned it on). */
+	auto: boolean,
+	/**  They changed the guide by hand, so it waits for them to ask. */
+	edited: boolean,
+	/**
+	 *  How many of the newest rewrites in their style have been seen sent or undone, and how
+	 *  many of those were sent unchanged.
+	 */
+	rewrites: number,
+	kept: number,
+	/**  What the last study added to the guide. */
+	added: string[],
 };
 
 /**
@@ -814,6 +836,18 @@ export type StyleView_Serialize = {
 	studied_at: number | null,
 	new_messages: number,
 	readiness: Readiness,
+	/**  Hams studies again by itself (the person turned it on). */
+	auto: boolean,
+	/**  They changed the guide by hand, so it waits for them to ask. */
+	edited: boolean,
+	/**
+	 *  How many of the newest rewrites in their style have been seen sent or undone, and how
+	 *  many of those were sent unchanged.
+	 */
+	rewrites: number,
+	kept: number,
+	/**  What the last study added to the guide. */
+	added: string[],
 };
 
 export type Suggestion = {

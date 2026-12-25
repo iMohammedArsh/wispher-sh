@@ -993,6 +993,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_stop(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_study_if_due(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_study_style(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_style_try(
@@ -1120,7 +1122,7 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_account_sign_out_device(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_hams_mobile_fn_method_hamsengine_add_typed_sample(`ptr`: Long,`text`: RustBuffer.ByValue,`app`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_hams_mobile_fn_method_hamsengine_add_typed_sample(`ptr`: Long,`text`: RustBuffer.ByValue,`app`: RustBuffer.ByValue,`field`: Long,`pasted`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_ai_ready(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
@@ -1256,6 +1258,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_stop(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_study_if_due(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_study_style(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_style_try(`ptr`: Long,`style`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1498,7 +1502,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_account_sign_out_device() and 0xFFFF) != 38479) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_add_typed_sample() and 0xFFFF) != 48055) {
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_add_typed_sample() and 0xFFFF) != 30153) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_ai_ready() and 0xFFFF) != 6867) {
@@ -1700,6 +1704,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_stop() and 0xFFFF) != 15908) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_study_if_due() and 0xFFFF) != 45786) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_study_style() and 0xFFFF) != 6961) {
@@ -2708,11 +2715,13 @@ public interface HamsEngineInterface {
     fun `accountSignOutDevice`(`id`: kotlin.String)
     
     /**
-     * Keep a message the person finished writing (sent, or submitted) so Hams can learn how
-     * they write. The keyboard decides what counts and skips password, private and
-     * non-text boxes; this only keeps it if learning is on. Returns whether it was kept.
+     * Learn from a message the person finished writing (sent, or submitted) in the box
+     * `field`. The keyboard decides what counts and skips password, private and non-text boxes.
+     * Only their own typing is kept, and only if learning is on: what Hams put in the box, and
+     * anything in `pasted` (what was copied or put in whole), is left out. Returns whether a
+     * message was kept.
      */
-    fun `addTypedSample`(`text`: kotlin.String, `app`: kotlin.String): kotlin.Boolean
+    fun `addTypedSample`(`text`: kotlin.String, `app`: kotlin.String, `field`: kotlin.ULong, `pasted`: List<kotlin.String>): kotlin.Boolean
     
     /**
      * Whether an AI is set up, so Fix and Polite can work.
@@ -3058,6 +3067,12 @@ public interface HamsEngineInterface {
      * Finish the current recording and insert it.
      */
     fun `stop`()
+    
+    /**
+     * Blocking (may call the AI). Study again without being asked, when the person turned that
+     * on and enough new messages have come. At most once a day. Returns whether it studied.
+     */
+    fun `studyIfDue`(): kotlin.Boolean
     
     /**
      * Blocking (calls the AI). Study the kept messages and write the style guide. The person
@@ -3435,10 +3450,12 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 
     
     /**
-     * Keep a message the person finished writing (sent, or submitted) so Hams can learn how
-     * they write. The keyboard decides what counts and skips password, private and
-     * non-text boxes; this only keeps it if learning is on. Returns whether it was kept.
-     */override fun `addTypedSample`(`text`: kotlin.String, `app`: kotlin.String): kotlin.Boolean {
+     * Learn from a message the person finished writing (sent, or submitted) in the box
+     * `field`. The keyboard decides what counts and skips password, private and non-text boxes.
+     * Only their own typing is kept, and only if learning is on: what Hams put in the box, and
+     * anything in `pasted` (what was copied or put in whole), is left out. Returns whether a
+     * message was kept.
+     */override fun `addTypedSample`(`text`: kotlin.String, `app`: kotlin.String, `field`: kotlin.ULong, `pasted`: List<kotlin.String>): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithHandle {
     uniffiRustCall() { _status ->
@@ -3446,7 +3463,9 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
         it,
         
         FfiConverterString.lower(`text`),
-        FfiConverterString.lower(`app`),_status)
+        FfiConverterString.lower(`app`),
+        FfiConverterULong.lower(`field`),
+        FfiConverterSequenceString.lower(`pasted`),_status)
 }
     }
     )
@@ -4594,6 +4613,23 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 }
     }
     
+    
+
+    
+    /**
+     * Blocking (may call the AI). Study again without being asked, when the person turned that
+     * on and enough new messages have come. At most once a day. Returns whether it studied.
+     */override fun `studyIfDue`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_study_if_due(
+        it,
+        _status)
+}
+    }
+    )
+    }
     
 
     

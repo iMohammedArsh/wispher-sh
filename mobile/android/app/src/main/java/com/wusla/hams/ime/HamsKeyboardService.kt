@@ -580,7 +580,26 @@ class HamsKeyboardService :
     @Volatile private var learning = false
     private val catcher = SampleCatcher({ System.currentTimeMillis() }) { text ->
         val app = field.appName
-        scope.launch(Dispatchers.IO) { Hams.engineOrNull?.addTypedSample(text, app) }
+        val from = field.token
+        val pasted = notTyped()
+        scope.launch(Dispatchers.IO) {
+            val engine = Hams.engineOrNull ?: return@launch
+            engine.addTypedSample(text, app, from, pasted)
+            // Does nothing unless they turned it on and enough new messages have come.
+            engine.studyIfDue()
+        }
+    }
+    /** Snippets and pastes put in whole lately. Held in memory only. */
+    private val putIn = ArrayDeque<String>()
+
+    /** Words that may be in a message without having been typed: put in whole, or copied. */
+    private fun notTyped(): List<String> {
+        val copied = try {
+            clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+        } catch (_: Exception) {
+            null
+        }
+        return putIn + storedClips().map { it.text } + listOfNotNull(copied)
     }
     private val lookAtBox = Runnable { if (learnsHere() && !_editor.value.hasSelection) catcher.look(box.before(SampleCatcher.MAX_CHARS + 1)) }
 
@@ -775,6 +794,8 @@ class HamsKeyboardService :
 
     /** Text put in whole: a saved snippet, something pasted. */
     fun type(text: String) {
+        putIn.addLast(text)
+        if (putIn.size > 10) putIn.removeFirst()
         forgetWord()
         _keyed.value = false
         currentInputConnection?.commitText(text, 1)

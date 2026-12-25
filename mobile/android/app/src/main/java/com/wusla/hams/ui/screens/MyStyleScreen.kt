@@ -47,11 +47,11 @@ import kotlinx.coroutines.launch
  * [backup] is the person's own AI, asked only once Hams cloud's daily limit is used up.
  */
 internal fun styleConsent(backup: String?) =
-    "To write your style, Hams shows about 40 of your recent messages to Hams cloud, once. " +
+    "To write your style, Hams shows about 40 of your recent messages to Hams cloud. " +
         "Email addresses, links and long numbers are hidden first. Only a short description is kept, " +
         "and it is saved to your account so your other devices can write like you too. " +
         "After that, each time you use Mine or ✨, a few of your short messages go with it as examples, " +
-        "with the same things hidden. You can turn that off under My style. You need no key. " +
+        "with the same things hidden. " + KEEPS_LEARNING + " You can turn both off under My style. You need no key. " +
         if (backup == null) {
             "After this, words you tap Fix, Polite, Mine or ✨ on are sent to Hams cloud too. Your dictations are not."
         } else {
@@ -59,12 +59,22 @@ internal fun styleConsent(backup: String?) =
                 " Your dictations are not sent for this."
         }
 
+/** What turning on "Keep learning by itself" means. */
+private const val KEEPS_LEARNING =
+    "It also keeps learning: once there are about 20 new messages, at most once a day, Hams shows your newest ones " +
+        "to Hams cloud again, with rewrites you changed before sending."
+
 /** When the person's own AI is asked instead of Hams cloud. */
 internal fun backupNote(backup: String) =
     "Only if Hams cloud's daily limit is used up, your own AI (${providerName(backup)}) gets them instead."
 
 private fun providerName(id: String): String =
     if (id == "hams" || id == "off") "Hams cloud" else AI_PROVIDERS.firstOrNull { it.first == id }?.second?.substringBefore(" (") ?: "your AI"
+
+/** How often a rewrite in their style was good enough to send as it was. */
+internal fun keptLine(kept: Int, of: Int) =
+    if (of == 1) "You ${if (kept == 1) "sent your last rewrite unchanged" else "changed or undid your last rewrite"}."
+    else "You sent $kept of your last $of rewrites unchanged."
 
 /** How Hams writes like you: how far it has got, what it learned, and the switches that control it. */
 @Composable
@@ -83,7 +93,7 @@ fun MyStyleArea(model: AppModel) {
             note = null
             if (consent) io {
                 useHamsForStyle()
-                saveSettingsJson(s.edit { put("style_study", true); put("style_examples", true) }.json.toString())
+                saveSettingsJson(s.edit { put("style_study", true); put("style_examples", true); put("style_auto", true) }.json.toString())
             }
             io { studyStyle() }.onFailure { note = it.message ?: "That didn't work." }
             working = false
@@ -128,11 +138,13 @@ fun MyStyleArea(model: AppModel) {
                         QuietButton("Edit", { editing = guide })
                         QuietButton(if (working) "Studying…" else "Study again", { study(false) }, enabled = style.canStudy && !working)
                     }
-                    if (!style.canStudy) {
+                    if (!style.canStudy || style.edited) {
                         Spacer(Modifier.height(8.dp))
                         Muted(
                             when {
                                 !style.agreed || style.needsYes -> "Say yes below to let Hams study again."
+                                s.styleAuto && style.edited -> "You changed this by hand, so Hams leaves it alone until you tap Study again."
+                                s.styleAuto -> "Hams studies again by itself once there are about 20 new messages (${style.newMessages} so far), at most once a day."
                                 else -> "Hams studies again after a week, once there are about 20 new messages (${style.newMessages} so far)."
                             },
                         )
@@ -140,7 +152,31 @@ fun MyStyleArea(model: AppModel) {
                 }
             }
             Spacer(Modifier.height(12.dp))
+            Panel(padding = PaddingValues(20.dp)) {
+                Text("How close it is", style = HamsType.section, color = c.text)
+                Spacer(Modifier.height(8.dp))
+                if (style.rewrites == 0) {
+                    Muted("Use Mine or ✨ on your keyboard and send the message. Hams counts how many you keep unchanged.")
+                } else {
+                    Text(keptLine(style.kept, style.rewrites), style = HamsType.written, color = c.text)
+                }
+                if (style.added.isNotEmpty()) {
+                    Spacer(Modifier.height(14.dp))
+                    Text("New since the last study", style = HamsType.small, color = c.data)
+                    style.added.forEach {
+                        Spacer(Modifier.height(4.dp))
+                        Text(it, style = HamsType.body, color = c.text)
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
             Panel(padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
+                SwitchRow(
+                    "Keep learning by itself",
+                    "Once there are about 20 new messages, at most once a day, your newest ones go to Hams cloud again, " +
+                        "with rewrites you changed. Email addresses, links and long numbers are hidden.",
+                    s.styleAuto, { v -> model.save { edit { put("style_auto", v) } } },
+                )
                 SwitchRow(
                     "Copy my own messages",
                     "Each time you use Mine or ✨, a few of your short messages go to the AI with your words, " +
@@ -159,7 +195,8 @@ fun MyStyleArea(model: AppModel) {
                     Muted(
                         "Hams cloud needs no key. If you say yes, words you tap ${if (style.ownBackup) "Mine or ✨" else "Fix, Polite, Mine or ✨"} on are sent to it, " +
                             "a few of your short messages go with Mine and ✨ as examples of how you write, " +
-                            "and when Hams studies your style again it shows it about 40 of your recent messages. Your dictations are not sent on their own." +
+                            "and when Hams studies your style again it shows it about 40 of your recent messages. " + KEEPS_LEARNING +
+                            " Your dictations are not sent on their own." +
                             if (style.ownBackup) " " + backupNote(s.aiProvider) else "",
                     )
                     Spacer(Modifier.height(14.dp))
@@ -167,7 +204,7 @@ fun MyStyleArea(model: AppModel) {
                         scope.launch {
                             io {
                                 useHamsForStyle()
-                                saveSettingsJson(s.edit { put("style_study", true); put("style_examples", true) }.json.toString())
+                                saveSettingsJson(s.edit { put("style_study", true); put("style_examples", true); put("style_auto", true) }.json.toString())
                             }.onFailure { note = it.message }
                         }
                     })

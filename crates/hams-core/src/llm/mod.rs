@@ -39,6 +39,8 @@ pub enum Task {
         previous: Option<String>,
         /// The plain numbers from `StyleStats::describe`.
         stats: String,
+        /// Rewrites they changed before sending, masked: (what was written for them, what they sent).
+        changes: Vec<(String, String)>,
     },
 }
 
