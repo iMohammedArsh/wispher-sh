@@ -10,8 +10,8 @@ data class MyStyle(
     /** They said Hams may show a handful of them to their AI. */
     val agreed: Boolean,
     /** No AI of their own is set up, so Hams cloud writes. It needs no key. */
-    val withHams: Boolean,
-    /** [withHams], and they haven't said yes to that yet. */
+    val ownBackup: Boolean,
+    /** Ask for a yes to Hams cloud writing in their style and studying it. */
     val needsYes: Boolean,
     /** Ask them now. */
     val offer: Boolean,
@@ -35,7 +35,7 @@ data class MyStyle(
             return MyStyle(
                 learning = o.optBoolean("learning", true),
                 agreed = o.optBoolean("agreed"),
-                withHams = o.optBoolean("with_hams"),
+                ownBackup = o.optBoolean("own_backup"),
                 needsYes = o.optBoolean("needs_yes"),
                 offer = o.optBoolean("offer"),
                 canStudy = o.optBoolean("can_study"),

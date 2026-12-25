@@ -276,14 +276,14 @@ fun KeyboardScreen(service: HamsKeyboardService) {
             } else if (!signedIn) {
                 say("Sign in to Hams to use this.")
                 service.openApp("signin")
-            } else if (io { aiReady() }.getOrDefault(false)) {
-                io { rewriteBox(action) }
-                    .onSuccess { if (it) { changed = action; canUndo = false } else say("Nothing to change.") }
-                    .onFailure { say(it.message ?: "That didn't work.") }
-            } else if (action == BoxAction.MINE) {
+            } else if (action == BoxAction.MINE && !io { canWriteMine() }.getOrDefault(true)) {
                 // Mine needs no setup, only their yes to Hams cloud, which My style asks for.
                 say("Say yes under My style in Hams to use Mine.")
                 service.openApp("mystyle")
+            } else if (action == BoxAction.MINE || io { aiReady() }.getOrDefault(false)) {
+                io { rewriteBox(action) }
+                    .onSuccess { if (it) { changed = action; canUndo = false } else say("Nothing to change.") }
+                    .onFailure { say(it.message ?: "That didn't work.") }
             } else {
                 say("Set up AI in Hams to use this.")
                 service.openApp("ai")

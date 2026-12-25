@@ -574,7 +574,9 @@ fn fix_says_when_no_ai_is_set_up_or_there_is_nothing_to_fix() {
 #[test]
 fn mine_needs_a_learned_style_and_forgetting_removes_it() {
     let host = FakeHost::new(FieldKind::Text);
-    let engine = engine_with_ai(&host, "can you send me the address");
+    let (url, _) = cloud_that_keeps_requests("can you send me the address");
+    let engine = engine_with_cloud(&host, &url);
+    say_yes(&engine);
     *host.text.lock() = "can u send me the adress".into();
     let styles = |engine: &HamsEngine| engine.styles_json().unwrap();
 
@@ -939,12 +941,21 @@ fn a_field_that_changed_is_not_streamed_into() {
 
 /// A stand-in for Hams cloud that keeps every request it gets.
 fn cloud_that_keeps_requests(reply: &str) -> (String, Arc<Mutex<Vec<String>>>) {
+    let body = serde_json::json!({ "choices": [{ "message": { "content": reply } }] }).to_string();
+    server_that_says("200 OK", body)
+}
+
+/// Hams cloud refusing, in its own words.
+fn cloud_that_refuses(status: &'static str, why: &str) -> (String, Arc<Mutex<Vec<String>>>) {
+    server_that_says(status, serde_json::json!({ "error": { "message": why } }).to_string())
+}
+
+fn server_that_says(status: &'static str, body: String) -> (String, Arc<Mutex<Vec<String>>>) {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let seen = Arc::new(Mutex::new(Vec::new()));
     let kept = Arc::clone(&seen);
-    let body = serde_json::json!({ "choices": [{ "message": { "content": reply } }] }).to_string();
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
@@ -962,7 +973,7 @@ fn cloud_that_keeps_requests(reply: &str) -> (String, Arc<Mutex<Vec<String>>>) {
                 }
             }
             kept.lock().push(String::from_utf8_lossy(&request).to_string());
-            let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
+            let _ = stream.write_all(format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
         }
     });
     (url, seen)
@@ -995,7 +1006,7 @@ fn with_no_ai_of_their_own_nothing_goes_to_hams_cloud_before_a_yes() {
 
     assert!(!engine.ai_ready());
     let style: serde_json::Value = serde_json::from_str(&engine.my_style_json().unwrap()).unwrap();
-    assert_eq!(style["with_hams"], true, "the yes button writes with Hams cloud: no key to type");
+    assert_eq!(style["own_backup"], false, "they set up no AI of their own");
     assert_eq!(style["needs_yes"], true);
     assert!(engine.rewrite_box(BoxAction::Fix).unwrap_err().to_string().contains("Set up AI"));
     assert!(seen.lock().is_empty());
@@ -1043,7 +1054,7 @@ fn a_chosen_ai_with_no_key_does_not_stop_my_style() {
     let engine = engine_with_cloud(&host, &url);
     change_settings(&engine, |s| s["ai"]["provider"] = "gemini".into());
     let style: serde_json::Value = serde_json::from_str(&engine.my_style_json().unwrap()).unwrap();
-    assert_eq!(style["with_hams"], true, "Gemini was picked but no key was given");
+    assert_eq!(style["own_backup"], false, "Gemini was picked but no key was given");
 
     engine.use_hams_for_style().unwrap();
     change_settings(&engine, |s| s["style_study"] = true.into());
@@ -1101,4 +1112,80 @@ fn mine_takes_a_few_of_their_messages_along_only_after_a_yes() {
     engine.forget_style().unwrap();
     let settings: serde_json::Value = serde_json::from_str(&engine.settings_json().unwrap()).unwrap();
     assert_eq!(settings["settings"]["style_examples"], false, "forgetting takes the yes back");
+}
+
+/// An engine with a style, and an AI of the person's own (Ollama needs no key) that is a
+/// second stand-in.
+fn engine_with_both(host: &Arc<FakeHost>, cloud: &str, own: &str) -> Arc<HamsEngine> {
+    let engine = engine_with_cloud(host, cloud);
+    change_settings(&engine, |s| {
+        s["ai"]["provider"] = "ollama".into();
+        s["ai"]["model"] = "mine-own".into();
+        s["ai"]["base_url"] = own.into();
+    });
+    engine.edit_style_guide("Short and casual.".into()).unwrap();
+    engine
+}
+
+fn say_yes(engine: &HamsEngine) {
+    engine.use_hams_for_style().unwrap();
+    change_settings(engine, |s| s["style_study"] = true.into());
+}
+
+#[test]
+fn mine_is_written_by_hams_cloud_even_with_an_ai_of_their_own() {
+    let host = FakeHost::new(FieldKind::Text);
+    let (cloud, to_cloud) = cloud_that_keeps_requests("can you send me the address");
+    let (own, to_own) = cloud_that_keeps_requests("can you send me the address");
+    let engine = engine_with_both(&host, &cloud, &own);
+    *host.text.lock() = "can you send me the adress".into();
+
+    let style: serde_json::Value = serde_json::from_str(&engine.my_style_json().unwrap()).unwrap();
+    assert_eq!(style["own_backup"], true);
+    assert_eq!(style["needs_yes"], true);
+    assert!(!engine.can_write_mine());
+    let error = engine.rewrite_box(BoxAction::Mine).unwrap_err().to_string();
+    assert!(error.contains("Say yes"), "{error}");
+    assert!(to_cloud.lock().is_empty() && to_own.lock().is_empty(), "nothing is sent before the yes");
+
+    say_yes(&engine);
+    assert!(engine.can_write_mine());
+    assert!(engine.rewrite_box(BoxAction::Mine).unwrap());
+    assert_eq!(to_cloud.lock().len(), 1);
+    assert!(to_own.lock().is_empty());
+
+    // Fix is not My style: it stays with the AI they chose.
+    *host.text.lock() = "can you send me the adress".into();
+    assert!(engine.rewrite_box(BoxAction::Fix).unwrap());
+    assert_eq!(to_cloud.lock().len(), 1);
+    assert_eq!(to_own.lock().len(), 1);
+}
+
+#[test]
+fn their_own_ai_writes_mine_only_once_hams_cloud_is_used_up() {
+    for (status, why) in [
+        ("429 Too Many Requests", "You've used today's Hams cloud polishes. They come back at midnight UTC."),
+        ("503 Service Unavailable", "Today's free Hams cloud polishes are used up."),
+    ] {
+        let host = FakeHost::new(FieldKind::Text);
+        let (cloud, to_cloud) = cloud_that_refuses(status, why);
+        let (own, to_own) = cloud_that_keeps_requests("can you send me the address");
+        let engine = engine_with_both(&host, &cloud, &own);
+        say_yes(&engine);
+        *host.text.lock() = "can you send me the adress".into();
+        assert!(engine.rewrite_box(BoxAction::Mine).unwrap(), "{why}");
+        assert_eq!((to_cloud.lock().len(), to_own.lock().len()), (1, 1), "{why}");
+        assert!(to_own.lock()[0].contains("Short and casual."), "their style goes with it");
+    }
+
+    // Any other trouble is not a limit: the words are not sent somewhere else for it.
+    let host = FakeHost::new(FieldKind::Text);
+    let (cloud, _) = cloud_that_refuses("503 Service Unavailable", "Hams cloud polish isn't available right now.");
+    let (own, to_own) = cloud_that_keeps_requests("can you send me the address");
+    let engine = engine_with_both(&host, &cloud, &own);
+    say_yes(&engine);
+    *host.text.lock() = "can you send me the adress".into();
+    let error = engine.rewrite_box(BoxAction::Mine).unwrap_err().to_string();
+    assert!(error.contains("isn't available"), "{error}");
+    assert!(to_own.lock().is_empty());
 }

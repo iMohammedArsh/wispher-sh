@@ -43,20 +43,25 @@ import com.wusla.hams.ui.theme.Tokens
 import kotlinx.coroutines.launch
 
 /**
- * What the person reads before saying yes, for the AI chosen in settings. With none chosen
- * the yes is to Hams cloud, for this and for the keyboard buttons that write with it.
+ * What the person reads before saying yes. My style is always written by Hams cloud;
+ * [backup] is the person's own AI, asked only once Hams cloud's daily limit is used up.
  */
-internal fun styleConsent(provider: String) =
-    "To write your style, Hams shows about 40 of your recent messages to ${providerName(provider)}, once. " +
+internal fun styleConsent(backup: String?) =
+    "To write your style, Hams shows about 40 of your recent messages to Hams cloud, once. " +
         "Email addresses, links and long numbers are hidden first. Only a short description is kept, " +
         "and it is saved to your account so your other devices can write like you too. " +
         "After that, each time you use Mine or ✨, a few of your short messages go with it as examples, " +
-        "with the same things hidden. You can turn that off under My style." +
-        if (provider == "off") {
-            " You need no key. After this, words you tap Fix, Polite, Mine or ✨ on are sent to Hams cloud too. Your dictations are not."
+        "with the same things hidden. You can turn that off under My style. You need no key. " +
+        if (backup == null) {
+            "After this, words you tap Fix, Polite, Mine or ✨ on are sent to Hams cloud too. Your dictations are not."
         } else {
-            ""
+            "After this, words you tap Mine or ✨ on are sent to Hams cloud too. " + backupNote(backup) +
+                " Your dictations are not sent for this."
         }
+
+/** When the person's own AI is asked instead of Hams cloud. */
+internal fun backupNote(backup: String) =
+    "Only if Hams cloud's daily limit is used up, your own AI (${providerName(backup)}) gets them instead."
 
 private fun providerName(id: String): String =
     if (id == "hams" || id == "off") "Hams cloud" else AI_PROVIDERS.firstOrNull { it.first == id }?.second?.substringBefore(" (") ?: "your AI"
@@ -77,7 +82,7 @@ fun MyStyleArea(model: AppModel) {
             working = true
             note = null
             if (consent) io {
-                if (style.withHams) useHamsForStyle()
+                useHamsForStyle()
                 saveSettingsJson(s.edit { put("style_study", true); put("style_examples", true) }.json.toString())
             }
             io { studyStyle() }.onFailure { note = it.message ?: "That didn't work." }
@@ -152,9 +157,10 @@ fun MyStyleArea(model: AppModel) {
                     Text("Write Mine with Hams cloud", style = HamsType.section, color = c.text)
                     Spacer(Modifier.height(8.dp))
                     Muted(
-                        "Hams cloud needs no key. If you say yes, words you tap Fix, Polite, Mine or ✨ on are sent to it, " +
+                        "Hams cloud needs no key. If you say yes, words you tap ${if (style.ownBackup) "Mine or ✨" else "Fix, Polite, Mine or ✨"} on are sent to it, " +
                             "a few of your short messages go with Mine and ✨ as examples of how you write, " +
-                            "and when Hams studies your style again it shows it about 40 of your recent messages. Your dictations are not sent on their own.",
+                            "and when Hams studies your style again it shows it about 40 of your recent messages. Your dictations are not sent on their own." +
+                            if (style.ownBackup) " " + backupNote(s.aiProvider) else "",
                     )
                     Spacer(Modifier.height(14.dp))
                     PrimaryButton("Yes, use Hams cloud", {
@@ -192,7 +198,7 @@ fun MyStyleArea(model: AppModel) {
             Panel(padding = PaddingValues(20.dp)) {
                 Text("Your style is ready", style = HamsType.section, color = c.text)
                 Spacer(Modifier.height(8.dp))
-                Muted(styleConsent(if (style.withHams) "off" else s.aiProvider))
+                Muted(styleConsent(s.aiProvider.takeIf { style.ownBackup }))
                 Spacer(Modifier.height(14.dp))
                 PrimaryButton(if (working) "Studying…" else "Make my style", { study(true) }, enabled = !working)
             }

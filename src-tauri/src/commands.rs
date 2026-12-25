@@ -11,7 +11,7 @@ use crate::insights::Wrap;
 use hams_core::analytics::{self, Event, Feature};
 use crate::error::{AppError, AppResult};
 use crate::llm::styles::Style;
-use crate::llm::{self, LlmClient, Polisher, Task};
+use crate::llm::{self, Backed, LlmClient, Polisher, Task};
 use crate::mystyle;
 use crate::notes::{self, NoteOptions};
 use crate::settings::{AiProvider, Settings};
@@ -306,9 +306,8 @@ pub struct RestyleResult {
 #[tauri::command]
 pub async fn history_restyle(state: State<'_, AppState>, id: i64, style: Style) -> AppResult<RestyleResult> {
     let source = state.store.history_source(id)?.ok_or_else(|| AppError::Other("that dictation is gone".into()))?;
-    let settings = settings_for(&state, style);
+    let (settings, polisher) = restyler(&state, style)?;
     let dictionary = state.store.dictionary()?;
-    let polisher = state.polisher_for(&settings);
     let restyled = crate::controller::restyle(&source, style, &settings, &dictionary, polisher.as_ref()).await?;
     state.store.restyle_history(id, &restyled.text, style.id())?;
     analytics::track(&settings, &state.store, Event::Used(Feature::Rewrite));
@@ -318,9 +317,8 @@ pub async fn history_restyle(state: State<'_, AppState>, id: i64, style: Style) 
 /// Run spoken text through a style without saving anything (the Styles screen's "Try it").
 #[tauri::command]
 pub async fn style_try(state: State<'_, AppState>, style: Style, text: String) -> AppResult<RestyleResult> {
-    let settings = settings_for(&state, style);
+    let (settings, polisher) = restyler(&state, style)?;
     let dictionary = state.store.dictionary()?;
-    let polisher = state.polisher_for(&settings);
     let restyled = crate::controller::restyle(&text, style, &settings, &dictionary, polisher.as_ref()).await?;
     Ok(RestyleResult { text: restyled.text, polished: restyled.polished })
 }
@@ -583,22 +581,35 @@ pub fn erase_everything(app: AppHandle, state: State<AppState>) -> AppResult<()>
 
 // ---- my style --------------------------------------------------------------------------------
 
-/// Whether the AI the person set up (or Hams cloud, chosen under AI polish) can be asked.
-fn own_ai(state: &AppState) -> bool {
+/// Their own AI, other than Hams cloud: what My style asks once Hams cloud is used up.
+fn backup_ai(state: &AppState) -> bool {
     let provider = state.settings.get().ai.provider;
-    provider != AiProvider::Off && (!provider.needs_key() || state.secrets.has(provider))
+    !matches!(provider, AiProvider::Off | AiProvider::Hams) && (!provider.needs_key() || state.secrets.has(provider))
 }
 
-/// The settings for a rewrite the person asked for. Mine uses their own AI, or Hams cloud once
-/// they said yes to it, so My style needs no key. Dictations don't go through here.
-fn settings_for(state: &AppState, style: Style) -> Settings {
-    if style == Style::Mine {
-        let mut settings = mystyle::writing_settings(&state.store, state.settings.get(), own_ai(state));
-        mystyle::add_examples(&state.store, &mut settings);
-        settings
-    } else {
-        state.settings.get()
+/// What writes My style: Hams cloud, and their own AI only once its daily limit is used up.
+fn style_ai(state: &AppState) -> AppResult<(Settings, Arc<dyn Polisher>)> {
+    let own = state.settings.get();
+    let settings = mystyle::style_settings(&state.store, own.clone())
+        .ok_or_else(|| AppError::Other(mystyle::SAY_YES_FIRST.into()))?;
+    let mut polisher = state.polisher_for(&settings);
+    if backup_ai(state) {
+        polisher = Arc::new(Backed { first: polisher, backup: state.polisher_for(&own) });
     }
+    Ok((settings, polisher))
+}
+
+/// A rewrite the person asked for. Mine is written like My style, so it needs no key.
+/// Dictations don't go through here.
+fn restyler(state: &AppState, style: Style) -> AppResult<(Settings, Arc<dyn Polisher>)> {
+    let settings = state.settings.get();
+    if style == Style::Mine && mystyle::guide(&settings).is_some() {
+        let (mut settings, polisher) = style_ai(state)?;
+        mystyle::add_examples(&state.store, &mut settings);
+        return Ok((settings, polisher));
+    }
+    let polisher = state.polisher_for(&settings);
+    Ok((settings, polisher))
 }
 
 /// Words Hams cloud has written for this account, in a 5-hour session and a week (the same for
@@ -631,10 +642,10 @@ pub async fn cloud_usage_reset(state: State<'_, AppState>) -> AppResult<crate::c
 /// How far Hams has got with learning how the person writes.
 #[tauri::command]
 pub fn my_style(state: State<'_, AppState>) -> AppResult<mystyle::StyleView> {
-    mystyle::view(&state.store, &state.settings.get(), own_ai(&state))
+    mystyle::view(&state.store, &state.settings.get(), backup_ai(&state))
 }
 
-/// The person said yes to Hams cloud for My style, having no AI of their own.
+/// The person said yes to Hams cloud for My style.
 #[tauri::command]
 pub fn use_hams_for_style(state: State<'_, AppState>) -> AppResult<()> {
     mystyle::allow_hams(&state.store)
@@ -649,8 +660,7 @@ pub async fn study_style(app: AppHandle, state: State<'_, AppState>) -> AppResul
         return Err(AppError::Other(crate::controller::SIGN_IN_FIRST.into()));
     }
     // The study picks its own messages: the examples are for rewrites.
-    let writing = mystyle::writing_settings(&state.store, state.settings.get(), own_ai(&state));
-    let polisher = state.polisher_for(&writing);
+    let (_, polisher) = style_ai(&state)?;
     mystyle::study(&state.store, &state.settings, polisher.as_ref()).await?;
     analytics::track(&state.settings.get(), &state.store, Event::Used(Feature::MyStyleMade));
     let _ = app.emit("data-changed", ());

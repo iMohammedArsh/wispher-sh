@@ -584,9 +584,10 @@ pub struct StyleView {
     pub learning: bool,
     /// The person said Hams may show a handful of them to their AI.
     pub agreed: bool,
-    /// They have no AI of their own set up, so Hams cloud writes. It needs no key.
-    pub with_hams: bool,
-    /// `with_hams`, and they haven't said yes to that yet.
+    /// They set up an AI of their own too: it writes only once Hams cloud's daily limit is
+    /// used up.
+    pub own_backup: bool,
+    /// Ask for a yes to Hams cloud writing in their style and studying it.
     pub needs_yes: bool,
     /// Ask now: there is enough, nothing was learned and they haven't answered.
     pub offer: bool,
@@ -603,10 +604,10 @@ pub struct StyleView {
     pub readiness: Readiness,
 }
 
-/// `own_ai`: the person set up an AI of their own (or chose Hams cloud) and it can be asked.
-pub fn view(store: &Store, settings: &Settings, own_ai: bool) -> AppResult<StyleView> {
-    // The yes counts while the person still agrees to being studied (see `writing_settings`).
-    let needs_yes = !own_ai && !(settings.style_study && hams_allowed(store));
+/// `own_backup`: the person set up an AI of their own, other than Hams cloud, and it can be asked.
+pub fn view(store: &Store, settings: &Settings, own_backup: bool) -> AppResult<StyleView> {
+    let chose_hams = settings.ai.provider == AiProvider::Hams || hams_allowed(store);
+    let needs_yes = !(settings.style_study && chose_hams);
     let now = now_ms();
     let quick = quick(store);
     let readiness = readiness_with(&store.style_summary()?, now, quick);
@@ -622,7 +623,7 @@ pub fn view(store: &Store, settings: &Settings, own_ai: bool) -> AppResult<Style
     Ok(StyleView {
         learning: settings.learn_style,
         agreed: settings.style_study,
-        with_hams: !own_ai,
+        own_backup,
         needs_yes,
         // First time: ask once. Never again after they have answered.
         offer: guide.is_none() && !settings.style_study && readiness.ready,
@@ -689,7 +690,7 @@ pub fn add_examples(store: &Store, settings: &mut Settings) {
 
 // ---- the guide, and studying ---------------------------------------------------------------
 
-/// Set when the person said yes to Hams cloud writing in their style, having no AI of their own.
+/// Set when the person said yes to Hams cloud writing in their style.
 const WITH_HAMS_KEY: &str = "style_with_hams";
 
 fn hams_allowed(store: &Store) -> bool {
@@ -701,8 +702,8 @@ pub fn allow_hams(store: &Store) -> AppResult<()> {
     store.set_json(WITH_HAMS_KEY, &true)
 }
 
-/// The settings for what the person asks to have written: their own AI when it can be asked
-/// (`own_ai`), otherwise Hams cloud once they said yes. Dictations don't go through here, so
+/// The settings for Fix and Polite: their own AI when it can be asked (`own_ai`), otherwise
+/// Hams cloud once they said yes. Dictations don't go through here, so
 /// with AI polish off they are never sent.
 pub fn writing_settings(store: &Store, mut settings: Settings, own_ai: bool) -> Settings {
     if !own_ai && settings.style_study && hams_allowed(store) {
@@ -711,6 +712,22 @@ pub fn writing_settings(store: &Store, mut settings: Settings, own_ai: bool) -> 
     }
     settings
 }
+
+/// The settings for My style (Mine, ✨ My way and studying): always Hams cloud, whatever AI
+/// they set up (that one is only the backup, see `llm::Backed`). `None` until they said yes;
+/// choosing Hams cloud under AI polish counts.
+pub fn style_settings(store: &Store, mut settings: Settings) -> Option<Settings> {
+    let chose_hams = settings.ai.provider == AiProvider::Hams;
+    if !chose_hams && !(settings.style_study && hams_allowed(store)) {
+        return None;
+    }
+    settings.ai.provider = AiProvider::Hams;
+    settings.ai.model = String::new();
+    Some(settings)
+}
+
+/// Said when something is asked to be written in their style before the yes.
+pub const SAY_YES_FIRST: &str = "Say yes to Hams cloud under My style first.";
 
 /// The guide in use: the prompt of `Style::Mine`, if there is one.
 pub fn guide(settings: &Settings) -> Option<String> {

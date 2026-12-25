@@ -867,6 +867,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_can_undo(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_can_write_mine(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_cancel(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_cloud_usage_json(
@@ -1127,6 +1129,8 @@ internal object UniffiLib {
     external fun uniffi_hams_mobile_fn_method_hamsengine_backup_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_can_undo(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
+    external fun uniffi_hams_mobile_fn_method_hamsengine_can_write_mine(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1507,6 +1511,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_can_undo() and 0xFFFF) != 932) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_can_write_mine() and 0xFFFF) != 17088) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_cancel() and 0xFFFF) != 42416) {
@@ -2730,6 +2737,11 @@ public interface HamsEngineInterface {
     fun `canUndo`(): kotlin.Boolean
     
     /**
+     * Whether Mine can write now (false: they haven't said yes to Hams cloud yet).
+     */
+    fun `canWriteMine`(): kotlin.Boolean
+    
+    /**
      * Throw the current recording away.
      */
     fun `cancel`()
@@ -3503,6 +3515,22 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
     callWithHandle {
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_can_undo(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Whether Mine can write now (false: they haven't said yes to Hams cloud yet).
+     */override fun `canWriteMine`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_can_write_mine(
         it,
         _status)
 }

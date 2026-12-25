@@ -166,7 +166,7 @@ private fun StyleReadyPopup(model: AppModel, onLater: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(14.dp))
-                Text(styleConsent(if (style.withHams) "off" else s.aiProvider), style = HamsType.small, color = c.muted)
+                Text(styleConsent(s.aiProvider.takeIf { style.ownBackup }), style = HamsType.small, color = c.muted)
                 error?.let {
                     Spacer(Modifier.height(8.dp))
                     Text(it, style = HamsType.small, color = c.negative)
@@ -177,7 +177,7 @@ private fun StyleReadyPopup(model: AppModel, onLater: () -> Unit) {
                         working = true
                         error = null
                         io {
-                            if (style.withHams) useHamsForStyle()
+                            useHamsForStyle()
                             saveSettingsJson(s.edit { put("style_study", true); put("style_examples", true) }.json.toString())
                         }
                         io { studyStyle() }

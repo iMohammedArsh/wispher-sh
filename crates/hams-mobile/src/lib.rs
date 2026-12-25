@@ -619,30 +619,56 @@ impl HamsEngine {
         provider != AiProvider::Off && (!provider.needs_key() || self.secrets.has(provider))
     }
 
-    /// The settings for what the person asks for by name: My style, Mine, Fix, Polite and ✨.
+    /// Their own AI, other than Hams cloud: what My style asks once Hams cloud is used up.
+    fn backup_ai(&self) -> bool {
+        self.settings.get().ai.provider != AiProvider::Hams && self.own_ai()
+    }
+
+    /// What writes My style: Hams cloud, and their own AI only once its daily limit is used up.
+    fn style_ai(&self) -> Result<(Settings, Arc<dyn Polisher>)> {
+        let own = self.settings.get();
+        let settings = hams_core::mystyle::style_settings(&self.store, own.clone())
+            .ok_or_else(|| failed(hams_core::mystyle::SAY_YES_FIRST))?;
+        let mut polisher = make_polisher(&self.secrets, &settings, &self.cloud_url);
+        if self.backup_ai() {
+            let backup = make_polisher(&self.secrets, &own, &self.cloud_url);
+            polisher = Arc::new(llm::Backed { first: polisher, backup });
+        }
+        Ok((settings, polisher))
+    }
+
+    /// The settings for what the person asks for by name: Fix, Polite and ✨ Fix.
     /// Dictations are not affected: with AI off they are never sent.
     fn writing_settings(&self) -> Settings {
         hams_core::mystyle::writing_settings(&self.store, self.settings.get(), self.own_ai())
     }
 
     /// A rewrite the person asked for. Mine is written like My style everywhere else.
-    fn settings_for(&self, style: Style) -> Settings {
-        if style == Style::Mine {
-            let mut settings = self.writing_settings();
+    fn restyler(&self, style: Style) -> Result<(Settings, Arc<dyn Polisher>)> {
+        let settings = self.settings.get();
+        if style == Style::Mine && hams_core::mystyle::guide(&settings).is_some() {
+            let (mut settings, polisher) = self.style_ai()?;
             hams_core::mystyle::add_examples(&self.store, &mut settings);
-            settings
-        } else {
-            self.settings.get()
+            return Ok((settings, polisher));
         }
+        let polisher = make_polisher(&self.secrets, &settings, &self.cloud_url);
+        Ok((settings, polisher))
     }
 
     /// `original` as the AI would have it, with the spaces around it kept.
     fn ai_version(&self, action: BoxAction, original: &str) -> Result<String> {
-        let mut settings = self.writing_settings();
-        if matches!(action, BoxAction::Mine) {
-            hams_core::mystyle::add_examples(&self.store, &mut settings);
+        if matches!(action, BoxAction::Mine) && hams_core::mystyle::guide(&self.settings.get()).is_none() {
+            return Err(failed("Hams hasn't learned your style yet."));
         }
-        let polisher = make_polisher(&self.secrets, &settings, &self.cloud_url);
+        let (settings, polisher) = if matches!(action, BoxAction::Mine) {
+            let (mut settings, polisher) = self.style_ai()?;
+            hams_core::mystyle::add_examples(&self.store, &mut settings);
+            (settings, polisher)
+        } else {
+            let settings = self.writing_settings();
+            let polisher = make_polisher(&self.secrets, &settings, &self.cloud_url);
+            (settings, polisher)
+        };
         let core = original.trim();
         let dictionary = self.store.dictionary()?;
         let style_prompt = match action {
@@ -878,6 +904,11 @@ impl HamsEngine {
         self.last.lock().as_ref().is_some_and(|l| l.token == self.host.field().token)
     }
 
+    /// Whether Mine can write now (false: they haven't said yes to Hams cloud yet).
+    pub fn can_write_mine(&self) -> bool {
+        hams_core::mystyle::style_settings(&self.store, self.settings.get()).is_some()
+    }
+
     /// Whether an AI is set up, so Fix and Polite can work.
     pub fn ai_ready(&self) -> bool {
         let provider = self.writing_settings().ai.provider;
@@ -979,9 +1010,8 @@ impl HamsEngine {
             .into_iter()
             .next()
             .ok_or_else(|| failed("There's nothing to rewrite yet."))?;
-        let settings = self.settings_for(style);
+        let (settings, polisher) = self.restyler(style)?;
         let dictionary = self.store.dictionary()?;
-        let polisher = make_polisher(&self.secrets, &settings, &self.cloud_url);
         let restyled = self
             .runtime
             .block_on(controller::restyle(&item.raw, style, &settings, &dictionary, polisher.as_ref()))?;
@@ -1265,9 +1295,8 @@ impl HamsEngine {
     pub fn history_restyle(&self, id: i64, style: String) -> Result<String> {
         let style = style_from(&style)?;
         let source = self.store.history_source(id)?.ok_or_else(|| failed("That dictation is gone."))?;
-        let settings = self.settings_for(style);
+        let (settings, polisher) = self.restyler(style)?;
         let dictionary = self.store.dictionary()?;
-        let polisher = make_polisher(&self.secrets, &settings, &self.cloud_url);
         let restyled =
             self.runtime.block_on(controller::restyle(&source, style, &settings, &dictionary, polisher.as_ref()))?;
         self.store.restyle_history(id, &restyled.text, style.id())?;
@@ -1394,7 +1423,7 @@ impl HamsEngine {
 
     /// JSON `StyleView`: how far the learning is, the guide and the numbers, and what to offer.
     pub fn my_style_json(&self) -> Result<String> {
-        json(&hams_core::mystyle::view(&self.store, &self.settings.get(), self.own_ai())?)
+        json(&hams_core::mystyle::view(&self.store, &self.settings.get(), self.backup_ai())?)
     }
 
     /// The person said yes to Hams cloud for My style, and for the buttons that write with it.
@@ -1448,7 +1477,7 @@ impl HamsEngine {
         if self.account.account().is_none() {
             return Err(failed(controller::SIGN_IN_FIRST));
         }
-        let polisher = make_polisher(&self.secrets, &self.writing_settings(), &self.cloud_url);
+        let (_, polisher) = self.style_ai()?;
         self.runtime.block_on(hams_core::mystyle::study(&self.store, &self.settings, polisher.as_ref()))?;
         analytics::track(&self.settings.get(), &self.store, analytics::Event::Used(analytics::Feature::MyStyleMade));
         self.host.on_data_changed();
@@ -1555,9 +1584,8 @@ impl HamsEngine {
     /// saving anything. Returns `{"text": …, "polished": bool}`.
     pub fn style_try(&self, style: String, text: String) -> Result<String> {
         let style = style_from(&style)?;
-        let settings = self.settings_for(style);
+        let (settings, polisher) = self.restyler(style)?;
         let dictionary = self.store.dictionary()?;
-        let polisher = make_polisher(&self.secrets, &settings, &self.cloud_url);
         let restyled =
             self.runtime.block_on(controller::restyle(&text, style, &settings, &dictionary, polisher.as_ref()))?;
         json(&serde_json::json!({ "text": restyled.text, "polished": restyled.polished }))

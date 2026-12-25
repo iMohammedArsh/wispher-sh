@@ -1,6 +1,6 @@
-# Google Play: release 0.0.11 (version code 12)
+# Google Play: release 0.0.12 (version code 13)
 
-Bundle: `~/Desktop/Hams-android-0.0.11.aab` (built 2026-12-17, signed with the upload key). Paste the texts below into Play Console.
+Bundle: not built yet. Paste the texts below into Play Console.
 
 ## Store listing
 
@@ -23,61 +23,74 @@ Hams is a keyboard you can talk to. Hold the space bar, say it, and let go: your
 
 TALK OR TYPE, IN ONE KEYBOARD
 • Hold the space bar to talk. Tap it for a space.
-• Switch between the mic and the letters with one tap, so you don't need a second keyboard for passwords, names or numbers.
-• Letter keys for many scripts, including English, Hindi, Malayalam, Tamil, Arabic and Urdu.
+• Switch between the mic and the letters with one tap.
+• Letter keys for many scripts, and word suggestions in over 50 languages.
+• Emoji key, with emoji suggested for English words as you type.
+• A clipboard for what you copied, and Saved for your address, email and usual replies.
 
-FIX IT WITH ONE TAP
-• Fix corrects spelling and grammar. Polite makes a message friendlier. Both work on what you typed or said, and Undo puts it back.
-• Edit by voice: select text, hold, and say "make it shorter".
-• These three use an AI provider that you set up with your own key. Talking, typing and Saved work without one.
-
-SAVE YOURSELF THE TYPING
-• Saved puts in your address, email or usual replies.
-• Teach Hams your names and words so it spells them right.
+IT WRITES LIKE YOU
+• My style: Hams learns how you write, then Mine rewrites a message your way with the mistakes fixed.
+• Pause after a sentence and tap ✨ to see it rewritten before you use it.
+• Fix corrects spelling and grammar. Polite makes a message friendlier. Undo puts your words back.
+• My style uses Hams cloud (no key needed, with a daily limit). Fix and Polite use Hams cloud or an AI provider you set up. Nothing is sent for rewriting until you say yes or tap.
 
 YOUR VOICE, YOUR CHOICE
 • By default your speech is turned into text on your phone, and works offline once you have signed in and downloaded a speech model.
 • Optional Hams cloud (with a daily limit) or your own speech server, if you want them.
 • Hams does not listen in password fields. No ads.
 
-You need a free account: sign in with a code sent to your email, or with Google where offered. What you say and type is never stored in your account.
+You need a free account: sign in with a code sent to your email, or with Google where offered. Your messages are never stored in your account. If you use My style, a short description of how you write is, so your other devices can write like you too.
 
 Privacy policy: https://hams.wusla.co/privacy/
 Contact: wuslateam@gmail.com
 ```
 
-**What's new** (release notes)
+**What's new** (release notes, 500 characters at most)
 
 ```notes
-A new keyboard:
-• Type with letters, numbers and your own script without switching keyboards
-• English typing fixes spelling and adds missing spaces
-• Hold the space bar to talk
-• Fix and Polite clean up what you wrote in one tap (needs your own AI key)
-• Saved puts in your snippets
-• Spoken times are written as numbers
+• Emoji key and emoji suggestions
+• Word suggestions in over 50 languages
+• Clipboard for what you copied
+• My style: Hams learns how you write. Tap Mine or ✨ to rewrite your way
+• No AI key needed: Hams cloud can write for you (daily limit)
+• Tools button and a cleaner top row
+• A new look, and a weekly wrap of your writing
+• Fixes for older phones and for restoring a backup
 ```
 
 ## Screenshots
 
-Take four on a phone: the letter keys in a chat, the listening screen, Fix before and after, and Saved. Play refuses a picture whose long side is more than twice its short side, which most phone screenshots are: crop the top before uploading.
+On a phone: the letter keys in a chat, the listening screen, Mine before and after, the Tools panel, and emoji suggestions. Crop the top so the long side is at most twice the short side.
+
+## Data safety (App content)
+
+Top questions: the app collects user data: **yes**. All of it encrypted in transit: **yes** (note 1). Account creation: **email with a code** ("username and other authentication") and **Google** (OAuth). Account deletion link: `https://hams.wusla.co/account/delete/`.
+
+| Data type | Collected | Shared | Processed ephemerally | Required or optional | Purposes |
+|---|---|---|---|---|---|
+| Personal info: Email address | yes | no | no | required | Account management; Developer communications |
+| Personal info: Name | yes | no | no | optional | Account management |
+| Personal info: User IDs | yes | no | no | required | Account management |
+| Device or other IDs (random install ID) | yes | no | no | required | Account management; Fraud prevention and security |
+| Audio: Voice or sound recordings | yes | no | yes | optional | App functionality |
+| Messages: SMS or MMS | yes | no | yes | optional | App functionality; Personalization |
+| Messages: Emails | yes | no | yes | optional | App functionality; Personalization |
+| Messages: Other in-app messages | yes | no | yes | optional | App functionality; Personalization |
+| App activity: Other user-generated content (dictionary words, My style description) | yes | no | **no** (the description is stored) | optional | App functionality; Personalization |
+| App activity: Other actions (cloud words and rewrites used per day) | yes | no | no | optional | App functionality; Fraud prevention and security |
+
+- **Why all three message types:** Hams is a keyboard, so what someone writes in a texting, mail or chat app can be what they ask it to rewrite, or what My style studies.
+- **Why nothing is "shared":** Cloudflare and Resend work for us (service providers). An AI provider or server of the user's own is their choice, made in the app.
+- **Note 1:** the one exception is a user's own server on their home network, if they type an `http://` address. Everything sent to us or an AI company is HTTPS.
+- **Usage counts:** the PostHog key is empty, so nothing is collected. Before a build with a key goes out, add **App activity: App interactions** and count **Device or other IDs** for **Analytics** too, both optional.
+
+Google's wording decides: https://support.google.com/googleplay/android-developer/answer/10787469
 
 ## Before you press "Send for review"
 
-1. **Privacy page.** Check the live page has the Fix and Polite wording (deployed 2026-12-17).
-2. **Data safety** (App content). Make sure the form declares the following (Google's wording decides):
-
-   | Data type | Collected | Required? | Ephemeral | Why |
-   |---|---|---|---|---|
-   | Email address | yes | required | no | account, emails the user asked for |
-   | Name | yes | optional | no | account |
-   | User IDs | yes | required | no | account |
-   | Device or other IDs (random install ID) | yes | required | no | account, security |
-   | Voice or sound recordings | yes (Hams cloud or own server) | optional | yes | app function |
-   | Other user-generated content (dictionary words, text sent to the user's AI) | yes | optional | yes | app function |
-   | App activity, other actions (seconds of cloud audio per day) | yes | optional | no | daily limit |
-
-   Shared with third parties: no (Cloudflare and Resend are service providers; the AI provider and own server are the user's own choice). Encrypted in transit: yes. Users can ask for deletion: yes, `https://hams.wusla.co/account/delete/`.
-3. **App access.** Sign-in is required, so reviewers need the test login: (kept outside the repo). Paste it in if it isn't there already.
+1. **Privacy page.** Live with today's wording (published 2026-12-25).
+2. **Data safety.** The table above.
+3. **App access.** Sign-in is required, so reviewers need the test login (kept outside the repo).
 4. **Foreground service permission** (microphone), if the console asks: "Keeps recording a dictation the user started when the keyboard is hidden, for example when they switch apps. A notification with Stop and Cancel shows the whole time." It asks for a short screen recording of that.
-5. Put the release on a testing track first if you have testers, then production.
+5. **Hams cloud.** While the Hams server is off, everyone shares 100 rewrites a day. Start it, or raise the limit, before testers try Mine.
+6. Put the release on a testing track first.

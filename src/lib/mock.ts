@@ -286,7 +286,7 @@ function myStyleView() {
   return {
     learning: true,
     agreed: mineGuide !== null,
-    with_hams: location.search.includes("aioff"),
+    own_backup: false,
     needs_yes: false,
     offer: mineReady && mineGuide === null,
     can_study: false,

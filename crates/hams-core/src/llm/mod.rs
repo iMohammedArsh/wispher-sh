@@ -290,6 +290,48 @@ impl Polisher for std::sync::Arc<LlmClient> {
     }
 }
 
+/// Whether Hams cloud refused because a daily limit is used up: theirs, or the one everyone
+/// shares while the Hams server is off. The words are ours (`workers/speech-fallback`).
+pub fn is_hams_limit(error: &AppError) -> bool {
+    let AppError::Polish(why) = error else { return false };
+    why.starts_with("Hams cloud: ")
+        && ["used today's", "used up", "fewer Hams cloud polishes"].iter().any(|sign| why.contains(sign))
+}
+
+/// One AI, with another to ask only when the first is Hams cloud and its daily limit is used
+/// up. Any other failure is the first one's: the words are not sent elsewhere for it.
+pub struct Backed {
+    pub first: std::sync::Arc<dyn Polisher>,
+    pub backup: std::sync::Arc<dyn Polisher>,
+}
+
+impl Polisher for Backed {
+    fn enabled(&self) -> bool {
+        self.first.enabled()
+    }
+
+    fn writes_summaries(&self) -> bool {
+        self.first.writes_summaries()
+    }
+
+    fn context_words(&self) -> usize {
+        self.first.context_words()
+    }
+
+    fn run(&self, request: Request) -> BoxFuture<'static, AppResult<String>> {
+        let (first, backup) = (std::sync::Arc::clone(&self.first), std::sync::Arc::clone(&self.backup));
+        Box::pin(async move {
+            match first.run(request.clone()).await {
+                Err(error) if is_hams_limit(&error) => backup.run(request).await.map_err(|_| match error {
+                    AppError::Polish(why) => AppError::Polish(format!("{why} Your own AI couldn't do it either.")),
+                    other => other,
+                }),
+                result => result,
+            }
+        })
+    }
+}
+
 fn truncate(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         text.to_string()
@@ -346,7 +388,24 @@ mod tests {
     }
 
     /// Answers once with `status` and `body`, keeping what it was sent.
-    async fn capture(status: &str, body: &str) -> (String, Arc<std::sync::Mutex<String>>) {
+#[test]
+    fn every_limit_hams_cloud_names_is_recognised() {
+        // The words come from the cloud worker: if they change there, the backup must still work.
+        let worker = include_str!("../../../../workers/speech-fallback/src/polish.js");
+        for said in [
+            "New accounts get fewer Hams cloud polishes on their first day.",
+            "You've used today's Hams cloud polishes.",
+            "Today's free Hams cloud polishes are used up.",
+        ] {
+            assert!(worker.contains(said), "the worker no longer says: {said}");
+            assert!(super::is_hams_limit(&AppError::Polish(format!("Hams cloud: {said}"))), "{said}");
+        }
+        for other in ["Hams cloud: could not reach it", "Hams cloud: Hams cloud polish isn't available right now.", "429: quota used up"] {
+            assert!(!super::is_hams_limit(&AppError::Polish(other.into())), "{other}");
+        }
+    }
+
+        async fn capture(status: &str, body: &str) -> (String, Arc<std::sync::Mutex<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let seen = Arc::new(std::sync::Mutex::new(String::new()));

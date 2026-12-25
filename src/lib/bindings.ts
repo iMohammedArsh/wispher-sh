@@ -759,9 +759,12 @@ export type StyleView_Deserialize = {
 	learning: boolean,
 	/**  The person said Hams may show a handful of them to their AI. */
 	agreed: boolean,
-	/**  They have no AI of their own set up, so Hams cloud writes. It needs no key. */
-	with_hams: boolean,
-	/**  `with_hams`, and they haven't said yes to that yet. */
+	/**
+	 *  They set up an AI of their own too: it writes only once Hams cloud's daily limit is
+	 *  used up.
+	 */
+	own_backup: boolean,
+	/**  Ask for a yes to Hams cloud writing in their style and studying it. */
 	needs_yes: boolean,
 	/**  Ask now: there is enough, nothing was learned and they haven't answered. */
 	offer: boolean,
@@ -789,9 +792,12 @@ export type StyleView_Serialize = {
 	learning: boolean,
 	/**  The person said Hams may show a handful of them to their AI. */
 	agreed: boolean,
-	/**  They have no AI of their own set up, so Hams cloud writes. It needs no key. */
-	with_hams: boolean,
-	/**  `with_hams`, and they haven't said yes to that yet. */
+	/**
+	 *  They set up an AI of their own too: it writes only once Hams cloud's daily limit is
+	 *  used up.
+	 */
+	own_backup: boolean,
+	/**  Ask for a yes to Hams cloud writing in their style and studying it. */
 	needs_yes: boolean,
 	/**  Ask now: there is enough, nothing was learned and they haven't answered. */
 	offer: boolean,
