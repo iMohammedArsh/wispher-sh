@@ -151,7 +151,9 @@ fn temp_dir() -> String {
 }
 
 fn device() -> DeviceDetails {
-    DeviceDetails { name: "Test Phone".into(), app_version: "1".into(), test_server: None, test_cloud: None }
+    // An address on this computer where nothing listens: with no `test_server`, a signed-in engine
+    // asks the real account server, which refuses the made-up sign-in and signs the test out.
+    DeviceDetails { name: "Test Phone".into(), app_version: "1".into(), test_server: Some("http://127.0.0.1:9".into()), test_cloud: None }
 }
 
 /// Dictation needs an account: puts a cached one in the database before the engine opens it.
@@ -1048,4 +1050,55 @@ fn a_chosen_ai_with_no_key_does_not_stop_my_style() {
     *host.text.lock() = "can u send me the adress".into();
     assert!(engine.rewrite_box(BoxAction::Fix).unwrap());
     assert!(!seen.lock().is_empty(), "written by Hams cloud instead");
+}
+
+#[test]
+fn a_yes_that_no_longer_counts_is_asked_for_again() {
+    let host = FakeHost::new(FieldKind::Text);
+    let (url, _) = cloud_that_keeps_requests("Can you send me the address?");
+    let engine = engine_with_cloud(&host, &url);
+    engine.use_hams_for_style().unwrap();
+    let style: serde_json::Value = serde_json::from_str(&engine.my_style_json().unwrap()).unwrap();
+    assert!(!engine.ai_ready(), "they haven't agreed to being studied");
+    assert_eq!(style["needs_yes"], true, "so the yes button shows, not a dead end");
+}
+
+#[test]
+fn mine_takes_a_few_of_their_messages_along_only_after_a_yes() {
+    let host = FakeHost::new(FieldKind::Text);
+    let (url, seen) = cloud_that_keeps_requests("can u send me the address");
+    let engine = engine_with_cloud(&host, &url);
+    engine.store.add_style_sample("typed", "chat", "bro i reach by 6, call me at 9876543210").unwrap();
+    engine.use_hams_for_style().unwrap();
+    change_settings(&engine, |s| {
+        s["style_study"] = true.into();
+        s["style_overrides"]["mine"] = serde_json::json!({ "prompt": "Short and casual.", "polish": null });
+    });
+    let mine = |engine: &HamsEngine| {
+        seen.lock().clear();
+        *host.text.lock() = "can you send me the adress".into();
+        assert!(engine.rewrite_box(BoxAction::Mine).unwrap());
+        seen.lock().join("")
+    };
+
+    let request = mine(&engine);
+    assert!(request.contains("Short and casual."));
+    assert!(!request.contains("bro i reach"), "no examples without their yes");
+
+    change_settings(&engine, |s| s["style_examples"] = true.into());
+    let request = mine(&engine);
+    assert!(request.contains("<example>bro i reach by 6, call me at [number]</example>"), "{request}");
+    assert!(!request.contains("9876543210"));
+
+    // Fix is not their style, and what is saved as the guide stays as it was.
+    seen.lock().clear();
+    *host.text.lock() = "can you send me the adress".into();
+    assert!(engine.rewrite_box(BoxAction::Fix).unwrap());
+    assert!(!seen.lock().join("").contains("bro i reach"));
+    let view: serde_json::Value = serde_json::from_str(&engine.my_style_json().unwrap()).unwrap();
+    assert_eq!(view["guide"], "Short and casual.");
+
+    engine.forget_style().unwrap();
+    let settings: serde_json::Value = serde_json::from_str(&engine.settings_json().unwrap()).unwrap();
+    assert_eq!(settings["settings"]["style_examples"], false, "forgetting takes the yes back");
 }

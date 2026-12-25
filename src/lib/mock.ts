@@ -36,7 +36,7 @@ const settings: Settings = {
   app_rules: [{ app: "Linear", style: "docs" }],
   learn_from_edits: true,
   learn_style: true,
-  style_study: false, share_usage: null,
+  style_study: false, style_examples: false, share_usage: null,
   learn_from_fields: false,
   keep_history_days: null,
   // main.html?hams shows Hams cloud polish; ?aioff shows polish off.

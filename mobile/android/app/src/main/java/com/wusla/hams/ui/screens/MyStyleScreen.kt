@@ -49,7 +49,9 @@ import kotlinx.coroutines.launch
 internal fun styleConsent(provider: String) =
     "To write your style, Hams shows about 40 of your recent messages to ${providerName(provider)}, once. " +
         "Email addresses, links and long numbers are hidden first. Only a short description is kept, " +
-        "and it is saved to your account so your other devices can write like you too. Your messages stay on this phone." +
+        "and it is saved to your account so your other devices can write like you too. " +
+        "After that, each time you use Mine or ✨, a few of your short messages go with it as examples, " +
+        "with the same things hidden. You can turn that off under My style." +
         if (provider == "off") {
             " You need no key. After this, words you tap Fix, Polite, Mine or ✨ on are sent to Hams cloud too. Your dictations are not."
         } else {
@@ -76,7 +78,7 @@ fun MyStyleArea(model: AppModel) {
             note = null
             if (consent) io {
                 if (style.withHams) useHamsForStyle()
-                saveSettingsJson(s.edit { put("style_study", true) }.json.toString())
+                saveSettingsJson(s.edit { put("style_study", true); put("style_examples", true) }.json.toString())
             }
             io { studyStyle() }.onFailure { note = it.message ?: "That didn't work." }
             working = false
@@ -132,6 +134,15 @@ fun MyStyleArea(model: AppModel) {
                     }
                 }
             }
+            Spacer(Modifier.height(12.dp))
+            Panel(padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
+                SwitchRow(
+                    "Copy my own messages",
+                    "Each time you use Mine or ✨, a few of your short messages go to the AI with your words, " +
+                        "as examples of how you write. Email addresses, links and long numbers are hidden.",
+                    s.styleExamples, { v -> model.save { edit { put("style_examples", v) } } },
+                )
+            }
             Spacer(Modifier.height(8.dp))
             Muted("In the keyboard, tap Mine to rewrite what you typed in this style, with the mistakes fixed.")
             // A style made on another device, and no AI on this one: the yes can be said here.
@@ -142,14 +153,15 @@ fun MyStyleArea(model: AppModel) {
                     Spacer(Modifier.height(8.dp))
                     Muted(
                         "Hams cloud needs no key. If you say yes, words you tap Fix, Polite, Mine or ✨ on are sent to it, " +
-                            "and when Hams studies your style again it shows it about 40 of your recent messages. Your dictations are not sent.",
+                            "a few of your short messages go with Mine and ✨ as examples of how you write, " +
+                            "and when Hams studies your style again it shows it about 40 of your recent messages. Your dictations are not sent on their own.",
                     )
                     Spacer(Modifier.height(14.dp))
                     PrimaryButton("Yes, use Hams cloud", {
                         scope.launch {
                             io {
                                 useHamsForStyle()
-                                saveSettingsJson(s.edit { put("style_study", true) }.json.toString())
+                                saveSettingsJson(s.edit { put("style_study", true); put("style_examples", true) }.json.toString())
                             }.onFailure { note = it.message }
                         }
                     })

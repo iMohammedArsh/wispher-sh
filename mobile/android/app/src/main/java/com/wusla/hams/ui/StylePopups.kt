@@ -178,7 +178,7 @@ private fun StyleReadyPopup(model: AppModel, onLater: () -> Unit) {
                         error = null
                         io {
                             if (style.withHams) useHamsForStyle()
-                            saveSettingsJson(s.edit { put("style_study", true) }.json.toString())
+                            saveSettingsJson(s.edit { put("style_study", true); put("style_examples", true) }.json.toString())
                         }
                         io { studyStyle() }
                             .onSuccess {

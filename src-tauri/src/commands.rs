@@ -593,7 +593,9 @@ fn own_ai(state: &AppState) -> bool {
 /// they said yes to it, so My style needs no key. Dictations don't go through here.
 fn settings_for(state: &AppState, style: Style) -> Settings {
     if style == Style::Mine {
-        mystyle::writing_settings(&state.store, state.settings.get(), own_ai(state))
+        let mut settings = mystyle::writing_settings(&state.store, state.settings.get(), own_ai(state));
+        mystyle::add_examples(&state.store, &mut settings);
+        settings
     } else {
         state.settings.get()
     }
@@ -646,7 +648,9 @@ pub async fn study_style(app: AppHandle, state: State<'_, AppState>) -> AppResul
     if state.account.account().is_none() {
         return Err(AppError::Other(crate::controller::SIGN_IN_FIRST.into()));
     }
-    let polisher = state.polisher_for(&settings_for(&state, Style::Mine));
+    // The study picks its own messages: the examples are for rewrites.
+    let writing = mystyle::writing_settings(&state.store, state.settings.get(), own_ai(&state));
+    let polisher = state.polisher_for(&writing);
     mystyle::study(&state.store, &state.settings, polisher.as_ref()).await?;
     analytics::track(&state.settings.get(), &state.store, Event::Used(Feature::MyStyleMade));
     let _ = app.emit("data-changed", ());

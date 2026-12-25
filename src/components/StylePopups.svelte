@@ -71,7 +71,7 @@
     error = "";
     try {
       if (view?.with_hams) await api.useHamsForStyle();
-      if (!(await app.save({ style_study: true }))) return;
+      if (!(await app.save({ style_study: true, style_examples: true }))) return;
       await api.studyStyle();
       markReadySeen();
       readyDone = true;
@@ -134,7 +134,7 @@
         {/if}
 
         <p class="small muted">
-          To write it, Hams shows about 40 of your recent messages to {provider}, once. Email addresses, links and long numbers are hidden first. Only a short description is kept, and it is saved to your account so your other devices can write like you too. Your messages stay on this computer.
+          To write it, Hams shows about 40 of your recent messages to {provider}, once. Email addresses, links and long numbers are hidden first. Only a short description is kept, and it is saved to your account so your other devices can write like you too. After that, each Rewrite as My style also sends a few of your short messages as examples, with the same things hidden. You can turn that off under Styles.
           {#if view.with_hams}You need no key. After this, Rewrite as My style sends the dictation you pick to Hams cloud too. Your dictations aren't sent on their own.{/if}
         </p>
         {#if error}<p class="danger-text small">{error}</p>{/if}

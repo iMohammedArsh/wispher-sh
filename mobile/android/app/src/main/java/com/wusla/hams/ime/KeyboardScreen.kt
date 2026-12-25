@@ -280,6 +280,10 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                 io { rewriteBox(action) }
                     .onSuccess { if (it) { changed = action; canUndo = false } else say("Nothing to change.") }
                     .onFailure { say(it.message ?: "That didn't work.") }
+            } else if (action == BoxAction.MINE) {
+                // Mine needs no setup, only their yes to Hams cloud, which My style asks for.
+                say("Say yes under My style in Hams to use Mine.")
+                service.openApp("mystyle")
             } else {
                 say("Set up AI in Hams to use this.")
                 service.openApp("ai")

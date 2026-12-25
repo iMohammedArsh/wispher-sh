@@ -250,6 +250,7 @@ class SettingsDoc(val json: JSONObject, val hasApiKey: Boolean) {
     val learnStyle get() = json.optBoolean("learn_style", true)
     /** Hams may show a handful of those messages to your AI to write your style guide. */
     val styleStudy get() = json.optBoolean("style_study", false)
+    val styleExamples get() = json.optBoolean("style_examples", false)
     /** null keeps history forever, 0 saves none, otherwise the days dictations are kept. */
     val keepHistoryDays: Int? get() = if (json.isNull("keep_history_days")) null else json.optInt("keep_history_days")
     val doubleTapLock get() = json.optBoolean("double_tap_lock", true)

@@ -132,7 +132,7 @@ pub fn split_summary(text: &str) -> (String, String) {
 }
 
 /// Stop user text from closing our tags early.
-fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     text.replace("</", "<\u{200B}/")
 }
 

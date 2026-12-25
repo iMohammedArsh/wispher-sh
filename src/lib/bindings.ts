@@ -410,6 +410,11 @@ export type Settings_Deserialize = {
 	 */
 	style_study?: boolean,
 	/**
+	 *  The person agreed that a few of their messages go along when they ask for something in
+	 *  their style, as examples to copy (see `mystyle::add_examples`). Off until they say yes.
+	 */
+	style_examples?: boolean,
+	/**
 	 *  Send anonymous usage counts (see `analytics`). `None` until the person answers; nothing
 	 *  is sent unless it is `Some(true)`.
 	 */
@@ -484,6 +489,11 @@ export type Settings_Serialize = {
 	 *  while, to write their style guide. Off until they say yes.
 	 */
 	style_study: boolean,
+	/**
+	 *  The person agreed that a few of their messages go along when they ask for something in
+	 *  their style, as examples to copy (see `mystyle::add_examples`). Off until they say yes.
+	 */
+	style_examples: boolean,
 	/**
 	 *  Send anonymous usage counts (see `analytics`). `None` until the person answers; nothing
 	 *  is sent unless it is `Some(true)`.

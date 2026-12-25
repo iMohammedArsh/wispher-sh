@@ -628,7 +628,9 @@ impl HamsEngine {
     /// A rewrite the person asked for. Mine is written like My style everywhere else.
     fn settings_for(&self, style: Style) -> Settings {
         if style == Style::Mine {
-            self.writing_settings()
+            let mut settings = self.writing_settings();
+            hams_core::mystyle::add_examples(&self.store, &mut settings);
+            settings
         } else {
             self.settings.get()
         }
@@ -636,7 +638,10 @@ impl HamsEngine {
 
     /// `original` as the AI would have it, with the spaces around it kept.
     fn ai_version(&self, action: BoxAction, original: &str) -> Result<String> {
-        let settings = self.writing_settings();
+        let mut settings = self.writing_settings();
+        if matches!(action, BoxAction::Mine) {
+            hams_core::mystyle::add_examples(&self.store, &mut settings);
+        }
         let polisher = make_polisher(&self.secrets, &settings, &self.cloud_url);
         let core = original.trim();
         let dictionary = self.store.dictionary()?;
