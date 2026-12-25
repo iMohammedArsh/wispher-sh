@@ -182,6 +182,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     var preview by remember(editor.field) { mutableStateOf<Preview?>(null) }
     var emojiOpen by remember(editor.field) { mutableStateOf(false) }
     var clipboardOpen by remember(editor.field) { mutableStateOf(false) }
+    var toolsOpen by remember(editor.field) { mutableStateOf(false) }
     val clips by service.clips.collectAsState()
     val keepsCopies by service.keepsCopies.collectAsState()
     val presses = remember { Presses() }
@@ -342,6 +343,40 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     // In the person's own style once Hams knows it; until then only the mistakes are fixed.
     val myWay = if (hasStyle) BoxAction.MINE else BoxAction.FIX
 
+    fun openClipboard() {
+        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        service.openClipboard()
+        clipboardOpen = true
+    }
+
+    fun openSaved() {
+        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        scope.launch {
+            io { Parse.snippets(snippetsJson()) }.onSuccess { saved = it }.onFailure { say(it.message ?: "That didn't work.") }
+        }
+    }
+
+    fun useTool(tool: Tools.Tool) {
+        toolsOpen = false
+        val action = tool.action
+        if (action != null) {
+            // One rewrite at a time, as on the top row.
+            if (busy == null) onAction(action)
+            return
+        }
+        when (tool) {
+            Tools.Tool.CLIPBOARD -> return openClipboard()
+            Tools.Tool.SAVED -> return openSaved()
+            else -> view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+        when (tool) {
+            Tools.Tool.LANGUAGES -> picker = true
+            Tools.Tool.EMOJI -> { presses.flush(); emojiOpen = true }
+            Tools.Tool.SETTINGS -> service.openApp(null)
+            else -> Unit
+        }
+    }
+
     fun askMyWay() {
         val asked = sentence ?: return
         val action = myWay
@@ -382,7 +417,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     var floating by remember { mutableStateOf(false) }
     var lingering by remember { mutableStateOf(false) }
     val reduced = rememberReducedMotion()
-    val panelOpen = picker || saved != null || emojiOpen || clipboardOpen
+    val panelOpen = picker || saved != null || emojiOpen || clipboardOpen || toolsOpen
     LaunchedEffect(status.phase, editor.kind, panelOpen) {
         when (status.phase) {
             Phase.RECORDING ->
@@ -457,10 +492,9 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                     edited()
                 },
                 onDismissClip = { service.dismissClip() },
-                onClipboard = {
+                onTools = {
                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    service.openClipboard()
-                    clipboardOpen = true
+                    toolsOpen = true
                 },
                 packTip = packTip,
                 packTipEnglishOnly = needsMultilingual,
@@ -475,13 +509,6 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                     }
                 },
                 onAction = ::onAction,
-                onSaved = {
-                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    scope.launch {
-                        io { Parse.snippets(snippetsJson()) }.onSuccess { saved = it }.onFailure { say(it.message ?: "That didn't work.") }
-                    }
-                },
-                onSettings = { service.openApp(null) },
             )
             Spacer(Modifier.height(8.dp))
             Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -588,6 +615,14 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                 onNotice = { notice = it },
             )
         }
+        if (toolsOpen) {
+            ToolsPanel(
+                groups = Tools.groups(KeyboardMode.micShown(editor.kind), !editor.private, hasStyle),
+                changed = changed,
+                onPick = ::useTool,
+                onClose = { toolsOpen = false },
+            )
+        }
         if (picker) {
             LanguagePanel(
                 current = language,
@@ -678,20 +713,18 @@ private fun Strip(
     preview: String?,
     onUsePreview: () -> Unit,
     onDismissPreview: () -> Unit,
-    /** No word is under way, so the clipboard keeps its place beside the choices. */
+    /** No word is under way, so the Tools button keeps its place beside the choices. */
     betweenWords: Boolean,
     onChoice: (Choice) -> Unit,
     onPaste: () -> Unit,
     onDismissClip: () -> Unit,
-    onClipboard: () -> Unit,
+    onTools: () -> Unit,
     packTip: Boolean,
     packTipEnglishOnly: Boolean,
     onPackTip: () -> Unit,
     onDismissPackTip: () -> Unit,
     onUndo: () -> Unit,
     onAction: (BoxAction) -> Unit,
-    onSaved: () -> Unit,
-    onSettings: () -> Unit,
 ) {
     val c = Tokens.colors
     Row(modifier.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -718,9 +751,9 @@ private fun Strip(
                 if (myWay != null) {
                     Spacer(Modifier.width(6.dp))
                     ActionChip(myWay, undo = false, working = myWayBusy, enabled = busy == null, main = true, onClick = onMyWay)
-                } else if (betweenWords && showActions) {
+                } else if (betweenWords) {
                     Spacer(Modifier.width(6.dp))
-                    ClipboardButton(onClipboard)
+                    ToolsButton(onTools)
                 }
             }
             else -> {
@@ -741,28 +774,16 @@ private fun Strip(
                             if (canUndo) UndoDictation(onUndo)
                             if (showRewrites) {
                                 ActionChip("Fix", changed == BoxAction.FIX, busy == BoxAction.FIX, busy == null, main = myWay == null) { onAction(BoxAction.FIX) }
-                                ActionChip("Polite", changed == BoxAction.POLITE, busy == BoxAction.POLITE, busy == null) { onAction(BoxAction.POLITE) }
-                                if (hasStyle) ActionChip("Mine", changed == BoxAction.MINE, busy == BoxAction.MINE, busy == null) { onAction(BoxAction.MINE) }
+                                val second = Tools.beside(hasStyle, changed)
+                                val label = if (second == BoxAction.MINE) "Mine" else "Polite"
+                                ActionChip(label, changed == second, busy == second, busy == null) { onAction(second) }
                             }
-                            ActionChip("Saved", undo = false, working = false, enabled = true, onClick = onSaved)
                         }
                     }
                 }
                 Spacer(Modifier.width(8.dp))
-                // Not in password boxes: Hams keeps nothing to do with passwords there.
-                if (showActions) {
-                    ClipboardButton(onClipboard)
-                    Spacer(Modifier.width(6.dp))
-                }
-                Box(
-                    Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(c.active)
-                        .semantics { contentDescription = "Open Hams settings" }
-                        .clickable(onClick = onSettings),
-                    contentAlignment = Alignment.Center,
-                ) { HamsIcon(R.drawable.ic_styles, tint = c.text, size = 18.dp) }
+                // The rest is behind one button that is always in this place.
+                ToolsButton(onTools)
             }
         }
     }
@@ -854,22 +875,22 @@ private fun ChoiceRow(choices: List<Choice>, onChoice: (Choice) -> Unit, modifie
     }
 }
 
-/** Opens what was copied lately. */
+/** Opens everything that isn't on the top row. */
 @Composable
-private fun ClipboardButton(onClick: () -> Unit) {
+private fun ToolsButton(onClick: () -> Unit) {
     val c = Tokens.colors
     Box(
         Modifier
             .size(36.dp)
             .clip(CircleShape)
             .background(c.active)
-            .semantics { contentDescription = "Clipboard" }
+            .semantics { contentDescription = "Tools" }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { HamsIcon(R.drawable.ic_paste, tint = c.text, size = 18.dp) }
+    ) { HamsIcon(R.drawable.ic_tools, tint = c.text, size = 18.dp) }
 }
 
-/** One of Fix, Polite or Saved. After it has changed the box it offers to undo that. */
+/** Fix, Polite, Mine or ✨. After it has changed the box it offers to undo that. */
 @Composable
 private fun ActionChip(label: String, undo: Boolean, working: Boolean, enabled: Boolean, main: Boolean = false, onClick: () -> Unit) {
     val c = Tokens.colors
