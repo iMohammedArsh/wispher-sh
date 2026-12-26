@@ -16,8 +16,8 @@ export const releases: Release[] = [
     slides: [
       { pose: "hello", title: "A cleaner Hams", text: "Home is calmer. Hide the sidebar with the button at its top, then rest your mouse on the left edge to bring it back." },
       { pose: "you", title: "Make it write your way", text: "Dictionary, Snippets and Styles now sit together under Personalise, each with what it does.", show: "dictionary" },
-      { pose: "listen", title: "Hear when it listens", text: "A soft sound at the start and the end. Turn it off in Settings → General.", show: "settings" },
-      { pose: "talk", title: "Cancelled by mistake?", text: "Press Undo on the pill within a few seconds and your words are written after all." },
+      { pose: "listen", title: "Hear it, and undo it", text: "A soft sound when Hams starts and stops listening. Cancelled by mistake? Press Undo on the pill within a few seconds.", show: "settings" },
+      { pose: "talk", title: "Your week, and your voice", text: "Home now wraps up your week: the words you said most. And My style works without an AI key, once you say yes." },
       { pose: "party", title: "Easier to find things", text: "Search in the sidebar finds everything you've dictated. Notes and your word list are easier to read.", show: "history" },
     ],
   },
