@@ -1,0 +1,53 @@
+/* New Year. Everything here needs `.newyear` on <html> (public/boot.js), so it comes and goes with the
+   season without touching the page underneath. Nothing flies under reduced motion. */
+.newyear-only { display: none; }
+.newyear .newyear-only { display: contents; }
+
+.sky { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 250; pointer-events: none; }
+.ny-bar { position: fixed; left: 12px; bottom: 12px; z-index: 260; display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 4px 0 14px; border-radius: var(--pill); background: var(--surface); font-size: var(--t-small); box-shadow: 0 0 0 1px var(--line), var(--shadow-s); }
+.ny-count { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; text-decoration: none; }
+.ny-switch { min-height: 32px; padding: 0 12px; border: 0; border-radius: var(--pill); background: var(--surface-2); color: var(--muted); font-size: var(--t-small); white-space: nowrap; cursor: pointer; }
+.ny-switch:hover { color: var(--ink); }
+html:not(.anim) .ny-bar { padding-right: 14px; }
+html:not(.anim) .ny-switch { display: none; }
+
+/* The night sky: tall, so there is something to scroll while the stage stays put. */
+.night { height: 320vh; }
+.night-stage { position: sticky; top: 0; height: 100vh; height: 100svh; min-height: 520px; overflow: hidden; background: radial-gradient(90% 45% at 50% 100%, #0b7a58, transparent 75%), linear-gradient(#030712, #07172b 55%, #06281f); color: #ecfdf5; text-align: center; cursor: crosshair; }
+.night-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.moon { position: absolute; top: 14%; right: 9%; width: 54px; height: 54px; border-radius: 50%; box-shadow: -14px 10px 0 0 #fdf1cf; rotate: -8deg; scale: 0.8; opacity: 0.9; pointer-events: none; }
+@media (max-width: 700px) { .moon { top: 78px; right: 4%; scale: 0.55; } }
+.night-clock { position: absolute; inset: 0; display: grid; place-content: center; gap: 4px; pointer-events: none; }
+.night-clock p { margin: 0; color: #a9d8c6; font-weight: 600; }
+.night-clock .night-count { font-size: clamp(9rem, 34vw, 19rem); line-height: 1; color: #ffd978; font-variant-numeric: tabular-nums; text-shadow: 0 0 60px rgb(255 217 120 / 0.55); animation: night-beat 600ms var(--bounce); }
+@keyframes night-beat { from { opacity: 0; scale: 1.7; } }
+.night-wish { position: absolute; left: 0; right: 0; top: 52%; display: grid; justify-items: center; gap: 12px; padding-inline: 16px; }
+.night-wish form { display: grid; justify-items: center; gap: 10px; width: 100%; max-width: 520px; cursor: auto; }
+.night-wish label { font-weight: 600; }
+.night-wish form div { display: flex; gap: 6px; width: 100%; padding: 6px; border-radius: var(--pill); background: rgb(4 20 28 / 0.82); box-shadow: 0 0 0 1px rgb(220 255 240 / 0.22), 0 20px 50px -20px #000; }
+.night-wish input { flex: 1; min-width: 0; min-height: 44px; padding: 0 14px; border: 0; border-radius: var(--pill); background: transparent; color: #ecfdf5; font: inherit; }
+.night-wish input::placeholder { color: #7fa99a; }
+.night-wish form button { min-height: 44px; padding: 0 18px; border: 0; border-radius: var(--pill); background: #ffd978; color: #1c1503; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.night-wish p { margin: 0; font-size: var(--t-small); }
+.night-small { color: #a9d8c6; }
+.night-wrote { max-width: 520px; }
+.night-wrote s { color: #7fa99a; text-decoration-color: var(--live); }
+.night-wrote b { display: block; font-size: var(--t-body); }
+.night-sound { min-height: 36px; padding: 0 14px; border: 1px solid rgb(220 255 240 / 0.25); border-radius: var(--pill); background: rgb(4 20 28 / 0.6); color: #ecfdf5; font-size: var(--t-small); cursor: pointer; }
+/* Without motion, or with the fireworks off: one still card. */
+.night.still { height: auto; }
+.night.still .night-stage { position: relative; display: grid; align-content: center; justify-items: center; gap: 28px; height: auto; min-height: 0; padding-block: 96px; cursor: auto; }
+.night.still canvas { display: none; }
+.night.still h2 { margin: 0; }
+.night.still .night-wish { position: static; }
+
+/* The jokes. */
+.ny-say { position: fixed; right: 12px; bottom: 12px; z-index: 260; display: grid; gap: 4px; width: max-content; max-width: min(calc(100vw - 24px), 360px); padding: 12px 20px; border-radius: var(--radius-s); background: var(--surface); text-align: center; box-shadow: 0 0 0 1px var(--line), var(--shadow); pointer-events: none; animation: ny-say var(--move) var(--bounce); }
+.ny-say p { margin: 0; }
+.ny-heard { color: var(--muted); font-size: var(--t-small); text-decoration: line-through; text-decoration-color: var(--live); }
+.ny-written { font-weight: 600; }
+.ny-note { color: var(--emerald); font-size: var(--t-small); }
+/* On a phone it sits above the countdown, not beside it. */
+@media (max-width: 700px) { .ny-say { left: 12px; bottom: 62px; margin-inline: auto; } }
+@keyframes ny-say { from { opacity: 0; transform: translateY(14px) scale(0.9); } }
+@media (prefers-reduced-motion: reduce) { .ny-say { animation: none; } }

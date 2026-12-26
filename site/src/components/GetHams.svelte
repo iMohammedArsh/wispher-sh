@@ -7,13 +7,11 @@
   import InstallLine from "./InstallLine.svelte";
   import ProductHunt from "./ProductHunt.svelte";
   import Share from "./Share.svelte";
-  import SnowCap from "./SnowCap.svelte";
   import Wave from "./Wave.svelte";
 </script>
 
 <section class="get" id="get" aria-labelledby="get-title" use:scrollLinked={{ mode: "enter", end: 0.1 }}>
   <div class="get-panel">
-    <SnowCap />
     <Wave />
     <h2 id="get-title">Ready to talk?</h2>
     <div class="get-grid" use:stagger={{ gap: 90 }}>

@@ -3,11 +3,11 @@
 try {
   if (!matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("anim");
 } catch (e) {}
-// The Christmas dress (xmas.css): December to 6 January by the visitor's own calendar, then gone by
-// itself. `?xmas` shows it any day and `?xmas=0` hides it, for looking at it.
+// The New Year fireworks (newyear.css): 31 December to 10 January by the visitor's own calendar, then
+// gone by themselves. `?newyear` shows them any day and `?newyear=0` hides them, for looking at it.
 try {
-  var asked = /[?&]xmas(=([^&]*))?(&|$)/.exec(location.search);
+  var asked = /[?&]newyear(=([^&]*))?(&|$)/.exec(location.search);
   var today = new Date();
-  var season = today.getMonth() === 11 || (today.getMonth() === 0 && today.getDate() <= 6);
-  if (asked ? asked[2] !== "0" : season) document.documentElement.classList.add("xmas");
+  var season = (today.getMonth() === 11 && today.getDate() === 31) || (today.getMonth() === 0 && today.getDate() <= 10);
+  if (asked ? asked[2] !== "0" : season) document.documentElement.classList.add("newyear");
 } catch (e) {}

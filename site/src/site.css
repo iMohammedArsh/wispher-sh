@@ -3,7 +3,7 @@
    falls back to the finished look. */
 @import url("./tokens.css");
 @import url("./base.css");
-@import url("./xmas.css");
+@import url("./newyear.css");
 
 .skip { position: absolute; left: 16px; top: -96px; z-index: 500; padding: 8px 16px; border-radius: var(--pill); background: var(--ink); color: var(--ground); }
 .skip:focus { top: 12px; }

@@ -10,25 +10,25 @@ function dressed(date: Date, search = "") {
     return date;
   };
   new Function("document", "location", "matchMedia", "Date", boot)(document, { search }, () => ({ matches: false }), FakeDate);
-  return classes.has("xmas");
+  return classes.has("newyear");
 }
 
-describe("the Christmas dress", () => {
-  it("is on from 1 December to 6 January", () => {
-    expect(dressed(new Date(2026, 11, 1))).toBe(true);
+describe("the New Year fireworks", () => {
+  it("are on from New Year's Eve to 10 January", () => {
+    expect(dressed(new Date(2026, 11, 31, 0, 0))).toBe(true);
     expect(dressed(new Date(2026, 11, 31))).toBe(true);
-    expect(dressed(new Date(2027, 0, 6, 23, 59))).toBe(true);
+    expect(dressed(new Date(2027, 0, 10, 23, 59))).toBe(true);
   });
 
-  it("is off the rest of the year", () => {
-    expect(dressed(new Date(2026, 10, 30))).toBe(false);
-    expect(dressed(new Date(2027, 0, 7))).toBe(false);
+  it("are off the rest of the year", () => {
+    expect(dressed(new Date(2026, 11, 30, 23, 59))).toBe(false);
+    expect(dressed(new Date(2027, 0, 11))).toBe(false);
   });
 
   it("can be forced either way from the address", () => {
-    expect(dressed(new Date(2027, 5, 1), "?xmas")).toBe(true);
-    expect(dressed(new Date(2027, 5, 1), "?a=1&xmas=1")).toBe(true);
-    expect(dressed(new Date(2026, 11, 25), "?xmas=0")).toBe(false);
-    expect(dressed(new Date(2027, 5, 1), "?xmassy")).toBe(false);
+    expect(dressed(new Date(2027, 5, 1), "?newyear")).toBe(true);
+    expect(dressed(new Date(2027, 5, 1), "?a=1&newyear=1")).toBe(true);
+    expect(dressed(new Date(2026, 11, 31), "?newyear=0")).toBe(false);
+    expect(dressed(new Date(2027, 5, 1), "?newyears")).toBe(false);
   });
 });

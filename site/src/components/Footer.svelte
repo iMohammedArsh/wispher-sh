@@ -2,7 +2,6 @@
   // The close: the name, large, then the links.
   import { PLAY_LIVE, PLAY_URL, PRIVACY, PRIVACY_ANDROID, REPO, SITE } from "../lib/content";
   import { stagger } from "../lib/motion";
-  import SnowyName from "./SnowyName.svelte";
 </script>
 
 <footer class="foot">
@@ -10,7 +9,6 @@
     <div class="mast" aria-hidden="true" use:stagger={{ gap: 60, margin: "0px" }}>
       {#each ["H", "a", "m", "s"] as letter (letter)}<span data-part>{letter}</span>{/each}
       <span data-part lang="ar">همس</span>
-      <SnowyName />
     </div>
     <nav aria-label="More">
       <a href="{SITE}/install-guide/" data-install>Get it for Mac</a>

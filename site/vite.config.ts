@@ -9,5 +9,7 @@ export default defineConfig({
   base: "./",
   plugins: [svelte()],
   server: { host: "127.0.0.1", port: 1431, strictPort: true, fs: { allow: [".."] } },
-  build: { outDir: "dist", emptyOutDir: true, target: "es2022" },
+  // Scripts are "app-…", not "index-…": the live site's cache holds a "not found" page, for a year, under
+  // one old "index-…" name that was asked for before it was uploaded. Never ask for a file before it is up.
+  build: { outDir: "dist", emptyOutDir: true, target: "es2022", rollupOptions: { output: { entryFileNames: (chunk) => (chunk.name === "entry-server" ? "[name].js" : "assets/app-[hash].js") } } },
 });
