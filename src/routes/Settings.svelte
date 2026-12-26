@@ -301,6 +301,7 @@
       {:else if area.id === "general"}
         <div class="panel">
           {@render toggle("Open Hams at login", `Starts quietly in the ${app.words.tray}, ready for your shortcut.`, openAtLogin, toggleAutostart)}
+          {@render toggle("Sounds", "A soft sound when Hams starts and stops listening.", s.sounds, (v) => app.save({ sounds: v }))}
           <div class="switch-row">
             <span class="text"><strong>Closing the window</strong><span>Keeps Hams running in the {app.words.tray}. Quit from the {app.words.tray} icon.</span></span>
           </div>

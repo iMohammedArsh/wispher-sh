@@ -47,6 +47,12 @@ pub const PREVIEW_WINDOW_SECONDS: u32 = 20;
 /// and only if it is no longer than this: a minute of audio is a few MB, an hour is not.
 const RETRY_KEEP: Duration = Duration::from_secs(10 * 60);
 
+/// A cancelled dictation can be taken back for this long, then its audio is dropped.
+pub const UNDO_WINDOW: Duration = Duration::from_secs(6);
+
+/// A recording shorter than this was a slip: cancelling it offers nothing to undo.
+const UNDO_AFTER: Duration = Duration::from_secs(1);
+
 pub trait Recorder: Send + Sync {
     fn start(&self, device: Option<&str>) -> AppResult<()>;
     fn stop(&self) -> AppResult<Captured>;
@@ -83,6 +89,11 @@ pub trait Ui: Send + Sync {
     fn level(&self, level: f32);
     /// A shortcut or button was used while signed out: show where to sign in.
     fn sign_in_needed(&self) {}
+    /// There is somewhere to show "Undo" after a cancel. Without it, cancelled audio is
+    /// thrown away at once.
+    fn offers_undo(&self) -> bool {
+        false
+    }
     /// Live preview text while recording.
     fn partial(&self, _text: &str) {}
     /// Notes mode: the transcript so far, for the Notes screen.
@@ -167,6 +178,8 @@ pub struct Status {
     pub system_audio: bool,
     /// The recording is still here and "Try again" would send it once more (on an error).
     pub can_retry: bool,
+    /// The dictation was just cancelled and "Undo" would write it after all (on done).
+    pub can_undo: bool,
 }
 
 // ---- inputs ----------------------------------------------------------------------
@@ -182,6 +195,10 @@ pub enum Input {
     Stop,
     /// Cancel button in the overlay.
     Cancel,
+    /// Write the dictation that was just cancelled after all.
+    Undo,
+    /// A cancelled dictation reached [`UNDO_WINDOW`]: drop it.
+    UndoExpired(u64),
     /// Start a note, or finish the one being recorded. `None` starts one like the last.
     Note(Option<NoteOptions>),
     PasteLast,
@@ -213,6 +230,24 @@ impl std::fmt::Debug for Retained {
     }
 }
 
+/// A dictation the person cancelled, kept in memory only for [`UNDO_WINDOW`].
+struct Discarded {
+    session: u64,
+    kind: Kind,
+    /// What had not been transcribed yet.
+    retained: Retained,
+    /// The pieces already written while they talked.
+    chunks: Option<ChunkTask>,
+}
+
+impl Drop for Discarded {
+    fn drop(&mut self) {
+        if let Some(chunks) = &self.chunks {
+            chunks.chunks.abort();
+        }
+    }
+}
+
 /// Cheap, cloneable handle used by everything that talks to the controller.
 #[derive(Clone)]
 pub struct Controller {
@@ -229,7 +264,7 @@ impl Controller {
             Err(error) => tracing::error!("Could not recover unfinished notes: {error}"),
         }
         let (tx, rx) = mpsc::unbounded_channel();
-        let actor = Actor { deps, tx: tx.clone(), state: State::Idle, next_session: 1, retained: None };
+        let actor = Actor { deps, tx: tx.clone(), state: State::Idle, next_session: 1, retained: None, discarded: None };
         tokio::spawn(actor.run(rx));
         Self { tx }
     }
@@ -303,6 +338,8 @@ struct Actor {
     next_session: u64,
     /// The last dictation that failed in speech-to-text, for "Try again" (memory only).
     retained: Option<(Instant, Retained)>,
+    /// The dictation just cancelled, for "Undo".
+    discarded: Option<Discarded>,
 }
 
 impl Actor {
@@ -346,10 +383,19 @@ impl Actor {
             // Escape never throws away a voice note; only its Discard button does.
             Input::Hotkey(HotkeyAction::Escape) => {
                 if !matches!(&self.state, State::Recording(r) if r.kind == Kind::Note) {
-                    self.cancel()
+                    self.dismiss().await
                 }
             }
-            Input::Cancel => self.cancel(),
+            Input::Cancel => self.dismiss().await,
+            Input::Undo => self.undo(),
+            Input::UndoExpired(session) => {
+                if self.discarded.as_ref().is_some_and(|d| d.session == session) {
+                    self.discarded = None;
+                    if matches!(self.state, State::Idle) {
+                        self.deps.ui.status(&Status::default());
+                    }
+                }
+            }
             Input::Note(options) => self.toggle_note(options).await,
             Input::Hotkey(HotkeyAction::Interrupted(binding)) => {
                 if matches!(&self.state, State::Recording(r) if r.binding == binding && r.mode == Mode::Hold) {
@@ -541,8 +587,9 @@ impl Actor {
             self.deps.ui.sign_in_needed();
             return;
         }
-        // A new recording replaces the one kept for "Try again".
+        // A new recording replaces the one kept for "Try again" or "Undo".
         self.retained = None;
+        self.discarded = None;
         let settings = self.deps.settings.get();
         let desktop = Arc::clone(&self.deps.desktop);
         let recorder = Arc::clone(&self.deps.recorder);
@@ -682,6 +729,70 @@ impl Actor {
             }
         }
         self.deps.ui.status(&Status::default());
+    }
+
+    /// Escape or the pill's cancel button: meant, but maybe by mistake, so it can be taken
+    /// back. (A tap, or a key that turned into a combination, goes to [`Self::cancel`].)
+    async fn dismiss(&mut self) {
+        let undoable = matches!(&self.state, State::Recording(r) if r.kind != Kind::Note && r.pressed_at.elapsed() >= UNDO_AFTER)
+            && self.deps.ui.offers_undo();
+        if !undoable {
+            return self.cancel();
+        }
+        let State::Recording(mut rec) = std::mem::replace(&mut self.state, State::Idle) else { return };
+        let chunks = rec.chunks.take();
+        if let Some(task) = &chunks {
+            // It must not take audio from a later recording.
+            let _ = task.stop.send(true);
+        }
+        rec.stop_tasks();
+        self.deps.recording.store(false, Ordering::Release);
+        let recorder = Arc::clone(&self.deps.recorder);
+        // Waited for, so the mic is closed before anything else can open it.
+        let stopped = blocking(move || recorder.stop()).await;
+        if chunks.is_some() && rec.kind == Kind::Dictate {
+            let (desktop, session, target) = (Arc::clone(&self.deps.desktop), rec.session, rec.target.clone());
+            tokio::task::spawn_blocking(move || desktop.stream_retract(session, target.as_ref()));
+        }
+        let audio = stopped.ok().and_then(|captured| captured.raw);
+        let can_undo = audio.is_some();
+        match audio {
+            Some(audio) => {
+                let retained = Retained { audio, target: rec.target.clone(), locked: rec.mode == Mode::Locked, started_at: rec.started_at };
+                self.discarded = Some(Discarded { session: rec.session, kind: rec.kind, retained, chunks });
+                let (tx, session) = (self.tx.clone(), rec.session);
+                tokio::spawn(async move {
+                    tokio::time::sleep(UNDO_WINDOW).await;
+                    let _ = tx.send(Input::UndoExpired(session));
+                });
+            }
+            None => {
+                if let Some(task) = chunks {
+                    task.chunks.abort();
+                }
+            }
+        }
+        let status = if can_undo {
+            Status { phase: Phase::Done, kind: rec.kind, can_undo, ..Status::default() }
+        } else {
+            Status::default()
+        };
+        self.deps.ui.status(&status);
+    }
+
+    /// Write the dictation that was just cancelled, as if the key had been let go.
+    fn undo(&mut self) {
+        if !matches!(self.state, State::Idle) {
+            return;
+        }
+        let Some(mut discarded) = self.discarded.take() else { return };
+        if !self.deps.access.signed_in() {
+            return;
+        }
+        let (session, retained) = (discarded.session, discarded.retained.clone());
+        let job = Job { session, kind: discarded.kind, locked: retained.locked, target: retained.target.clone(), started_at: retained.started_at, note: None };
+        self.state = State::Processing(session);
+        self.run_job(session, job, discarded.chunks.take(), Some(retained));
     }
 
     fn finish(&mut self) {
@@ -994,8 +1105,13 @@ mod tests {
         statuses: Mutex<Vec<Status>>,
         partials: Mutex<Vec<String>>,
         notes: Mutex<Vec<String>>,
+        /// Somewhere to show "Undo", like the desktop.
+        undo: AtomicBool,
     }
     impl Ui for FakeUi {
+        fn offers_undo(&self) -> bool {
+            self.undo.load(Ordering::SeqCst)
+        }
         fn status(&self, status: &Status) {
             self.statuses.lock().push(status.clone());
         }
@@ -2409,6 +2525,89 @@ mod tests {
         h.release();
         settle().await;
         assert_eq!(h.delivered(), vec!["me@example.com".to_string()]);
+    }
+
+    /// A desktop that has held the key for `held`, with audio the recorder can hand back.
+    async fn talking(h: &Harness, held: Duration) {
+        h.ui.undo.store(true, Ordering::SeqCst);
+        *h.recorder.tail_level.lock() = Some(0.3);
+        h.press();
+        tokio::time::sleep(held).await;
+    }
+
+    fn can_undo(h: &Harness) -> bool {
+        h.ui.statuses.lock().last().is_some_and(|s| s.can_undo)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_cancelled_dictation_can_be_written_after_all() {
+        let h = harness("send the report", None);
+        talking(&h, Duration::from_secs(3)).await;
+        h.send(Input::Hotkey(HotkeyAction::Escape));
+        settle().await;
+        assert!(can_undo(&h));
+        assert!(h.delivered().is_empty());
+        assert!(h.store.history("", 10).unwrap().is_empty());
+        h.send(Input::Undo);
+        settle().await;
+        assert_eq!(h.delivered(), vec!["Send the report".to_string()]);
+        assert!(!can_undo(&h));
+        // Once only.
+        h.send(Input::Undo);
+        settle().await;
+        assert_eq!(h.delivered().len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn undo_brings_back_the_pieces_written_while_talking() {
+        let h = in_pieces("unused");
+        *h.recorder.pauses.lock() = 2;
+        heard(&h, &["Send the report.", "Call Ben.", "That is all."]);
+        talking(&h, Duration::from_millis(1_500)).await;
+        h.send(Input::Cancel);
+        settle().await;
+        h.send(Input::Undo);
+        settle().await;
+        assert_eq!(h.delivered(), vec!["Send the report. Call Ben. That is all.".to_string()]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn undo_is_only_offered_for_a_while() {
+        let h = harness("hello", None);
+        talking(&h, Duration::from_secs(2)).await;
+        h.send(Input::Cancel);
+        settle().await;
+        tokio::time::sleep(UNDO_WINDOW).await;
+        settle().await;
+        assert_eq!(h.ui.statuses.lock().last().unwrap().phase, Phase::Idle);
+        h.send(Input::Undo);
+        settle().await;
+        assert!(h.delivered().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_new_recording_drops_the_cancelled_one() {
+        let h = harness("hello", None);
+        talking(&h, Duration::from_secs(2)).await;
+        h.send(Input::Cancel);
+        settle().await;
+        h.press();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        h.release();
+        settle().await;
+        h.send(Input::Undo);
+        settle().await;
+        assert_eq!(h.delivered().len(), 1, "only the new one");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_slip_of_the_key_offers_nothing_to_undo() {
+        let h = harness("hello", None);
+        talking(&h, Duration::from_millis(500)).await;
+        h.send(Input::Hotkey(HotkeyAction::Escape));
+        settle().await;
+        assert!(!can_undo(&h));
+        assert_eq!(*h.recorder.cancels.lock(), 1);
     }
 
     #[tokio::test(start_paused = true)]

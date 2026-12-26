@@ -69,6 +69,8 @@ pub fn present(app: &AppHandle, status: &Status) {
     show_without_focus(app, &window);
 
     let linger = match status.phase {
+        // The controller hides it when the chance to undo is over.
+        Phase::Done if status.can_undo => None,
         Phase::Done if status.message.is_none() => Some(Duration::from_millis(900)),
         Phase::Done => Some(Duration::from_secs(5)),
         Phase::Error => Some(Duration::from_secs(5)),

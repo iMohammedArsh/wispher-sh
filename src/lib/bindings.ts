@@ -363,6 +363,8 @@ export type Settings_Deserialize = {
 	note_shortcut?: string,
 	/**  Tap the dictate shortcut twice quickly to keep recording hands-free. */
 	double_tap_lock?: boolean,
+	/**  Desktop: a soft sound when Hams starts and stops listening. */
+	sounds?: boolean,
 	/**  None = system default input. */
 	microphone?: string | null,
 	/**  "auto", or a Whisper language code such as "en" or "ml". */
@@ -448,6 +450,8 @@ export type Settings_Serialize = {
 	note_shortcut: string,
 	/**  Tap the dictate shortcut twice quickly to keep recording hands-free. */
 	double_tap_lock: boolean,
+	/**  Desktop: a soft sound when Hams starts and stops listening. */
+	sounds: boolean,
 	/**  None = system default input. */
 	microphone: string | null,
 	/**  "auto", or a Whisper language code such as "en" or "ml". */
@@ -651,6 +655,8 @@ export type Status_Deserialize = {
 	system_audio: boolean,
 	/**  The recording is still here and "Try again" would send it once more (on an error). */
 	can_retry: boolean,
+	/**  The dictation was just cancelled and "Undo" would write it after all (on done). */
+	can_undo: boolean,
 };
 
 export type Status_Serialize = {
@@ -671,6 +677,8 @@ export type Status_Serialize = {
 	system_audio: boolean,
 	/**  The recording is still here and "Try again" would send it once more (on an error). */
 	can_retry: boolean,
+	/**  The dictation was just cancelled and "Undo" would write it after all (on done). */
+	can_undo: boolean,
 };
 
 export type Style = "default" | "messaging" | "email" | "code" | "docs" | "shift_log" | "inspection" | "incident" | 

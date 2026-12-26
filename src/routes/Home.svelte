@@ -2,6 +2,7 @@
   // Home answers one question: did my last dictation come out right?
   // The biggest block is that dictation as Heard / Written, with its fixes one click away.
   import { autoEngineSeen, markAutoEngineSeen, speechReady } from "../lib/speech";
+  import { changeSummary, diffWords } from "../lib/diff";
   import { api, type HistoryItem, type ModelStatus, type Stats } from "../lib/ipc";
   import { app } from "../lib/state.svelte";
   import { clockTime, duration, groupedNumber, lastDays, niceCeiling, shortcutLabel, shortWhen } from "../lib/format";
@@ -9,6 +10,7 @@
   import HeardWritten from "../components/HeardWritten.svelte";
   import LearnHams from "../components/LearnHams.svelte";
   import RewriteMenu from "../components/RewriteMenu.svelte";
+  import StyleIntro from "../components/StyleIntro.svelte";
   import TeachWord from "../components/TeachWord.svelte";
   import WeeklyWrap from "../components/WeeklyWrap.svelte";
 
@@ -17,6 +19,8 @@
   let models = $state.raw<ModelStatus[]>([]);
   let loaded = $state(false);
   let rewriting = $state(false);
+  /** The last dictation shows only what was written until this is opened. */
+  let expanded = $state(false);
   let now = $state(Date.now());
 
   $effect(() => {
@@ -47,12 +51,23 @@
   const last = $derived(recent[0]);
   const earlier = $derived(recent.slice(1, 6));
 
+  // "2 words removed": why it's worth opening the card.
+  const changes = $derived.by(() => {
+    if (!last?.raw.trim()) return "";
+    const diff = diffWords(last.raw, last.text);
+    return diff.dropped || diff.added ? changeSummary(diff) : "";
+  });
+
   const styleNames: Record<string, string> = { messaging: "Message", email: "Email", code: "Code", docs: "Document", shift_log: "Shift log", inspection: "Inspection", incident: "Incident", default: "" };
 
   // This week: words per day for the last 7 days, today's column in the data green.
   const week = $derived(stats ? lastDays(stats.activity, 7) : []);
   const weekWords = $derived(week.reduce((a, d) => a + d.words, 0));
   const weekTop = $derived(niceCeiling(Math.max(0, ...week.map((d) => d.words))));
+
+  const hour = new Date().getHours();
+  const hello = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const firstName = $derived(app.account?.name.trim().split(/\s+/)[0] ?? "");
 
   const finding = $derived.by(() => {
     if (!stats || stats.total_words === 0) return "Nothing dictated yet";
@@ -124,14 +139,12 @@
   }
 </script>
 
-<div class="page">
-  <header class="title-row">
-    <div>
-      <h1>Today</h1>
-      <p class="sub">{finding}</p>
-    </div>
+<div class="page home">
+  <header class="hello">
+    <h1>{hello}{firstName ? `, ${firstName}` : ""}</h1>
+    <p class="muted">{finding}</p>
     {#if settings}
-      <p class="hint">Hold <kbd>{key(settings.dictate_shortcut)}</kbd> anywhere to talk</p>
+      <p class="talk">Hold <kbd>{key(settings.dictate_shortcut)}</kbd> in any app and talk</p>
     {/if}
   </header>
 
@@ -188,6 +201,8 @@
     </div>
   {/if}
 
+  <WeeklyWrap />
+
   <section class="panel lead" class:live={recording} aria-label="Last dictation" aria-live="polite">
     {#if recording || busy}
       <div class="lead-head">
@@ -219,14 +234,25 @@
           {#if last.delivery === "failed"}<span class="pill warn">Not pasted</span>{:else if last.delivery === "copied"}<span class="pill">Copied only</span>{/if}
         </span>
       </div>
-      <div class:fading={rewriting}>
-        <HeardWritten raw={last.raw} text={last.text} summary />
-      </div>
+      {#if expanded}
+        <div class:fading={rewriting}>
+          <HeardWritten raw={last.raw} text={last.text} summary />
+        </div>
+      {:else}
+        <p class="preview">{last.text}</p>
+      {/if}
       <div class="actions">
-        <button onclick={() => app.run(() => api.copy(last.text), "Copied")}><Icon name="copy" size={15} />Copy</button>
-        <RewriteMenu id={last.id} current={last.style} label onbusy={(b) => (rewriting = b)} />
-        <TeachWord />
-        <button class="ghost" onclick={() => (app.route = "history")}>Edit in History</button>
+        <button class="small" onclick={() => app.run(() => api.copy(last.text), "Copied")}><Icon name="copy" size={15} />Copy</button>
+        {#if expanded}
+          <RewriteMenu id={last.id} current={last.style} label onbusy={(b) => (rewriting = b)} />
+          <TeachWord />
+          <button class="ghost small" onclick={() => (app.route = "history")}>Edit in History</button>
+        {:else if changes}
+          <span class="small muted">{changes}</span>
+        {/if}
+        <button class="ghost small more" class:open={expanded} aria-expanded={expanded} onclick={() => { expanded = !expanded; rewriting = false; }}>
+          {expanded ? "Show less" : "Show more"}<Icon name="chevron" size={14} />
+        </button>
       </div>
       {#if phase === "error" && app.status.message}
         <p class="error">{app.status.message}</p>
@@ -252,7 +278,9 @@
     {/if}
   </section>
 
-  <WeeklyWrap />
+  {#if stats}
+    <StyleIntro dictations={stats.total_dictations} />
+  {/if}
 
   <!-- After the first dictation and a finished setup: what else Hams can do, ticked off as it is tried. -->
   {#if last && accessOk && micOk && modelReady}
@@ -320,10 +348,17 @@
 
 <style>
   .notice.tip { border-color: var(--border); background: var(--surface); color: var(--text); }
-  .hint { color: var(--muted); font-size: 13px; padding-top: 4px; white-space: nowrap; }
-  .hint kbd { margin: 0 2px; }
+  .home { max-width: 760px; gap: 20px; }
+  .hello { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 0 4px; }
+  .hello h1 { font-size: 30px; letter-spacing: -0.025em; }
+  .talk { margin-top: 10px; padding: 7px 14px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; color: var(--muted); }
+  .talk kbd { margin: 0 3px; }
 
-  .lead { display: flex; flex-direction: column; gap: 16px; padding: 20px var(--pad) 18px; }
+  .lead { display: flex; flex-direction: column; gap: 10px; padding: 14px var(--pad); }
+  .preview { font-size: 16px; line-height: 1.5; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; user-select: text; }
+  .more { margin-left: auto; }
+  .more :global(.icon) { transform: rotate(90deg); transition: transform 160ms; }
+  .more.open :global(.icon) { transform: rotate(-90deg); }
   .lead.live { border-color: color-mix(in srgb, var(--live) 35%, var(--border)); }
   .lead-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
   .lead-head h2 { display: flex; align-items: center; gap: 8px; }

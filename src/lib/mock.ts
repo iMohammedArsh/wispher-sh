@@ -20,6 +20,7 @@ const settings: Settings = {
   hands_free_shortcut: "",
   note_shortcut: "",
   double_tap_lock: true,
+  sounds: true,
   microphone: null,
   language: "auto",
   languages: ["en", "ml"],
@@ -193,7 +194,7 @@ const SAID = [
 ];
 const status = (phase: Status["phase"], started_at = 0): Status => ({
   phase, kind: "note", locked: true, started_at, message: null, text: null, app: null, preview: false,
-  meeting: options.meeting, system_audio: options.system_audio, can_retry: false,
+  meeting: options.meeting, system_audio: options.system_audio, can_retry: false, can_undo: false,
 });
 
 function finishMockNote(save: boolean) {
@@ -347,7 +348,7 @@ export function mockCall(command: string, args: Record<string, unknown> = {}): u
   switch (command) {
     case "get_settings": return structuredClone(view);
     case "save_settings": view = { ...view, settings: args.settings as Settings }; return;
-    case "get_status": return { phase: "idle", kind: "dictate", locked: false, started_at: 0, message: null, text: history[0]?.text ?? null, app: null, preview: false, meeting: false, system_audio: false, can_retry: false };
+    case "get_status": return { phase: "idle", kind: "dictate", locked: false, started_at: 0, message: null, text: history[0]?.text ?? null, app: null, preview: false, meeting: false, system_audio: false, can_retry: false, can_undo: false };
     case "stats": return stats();
     case "weekly_wrap": return weeklyWrap();
     case "history": {
@@ -415,7 +416,8 @@ export function mockCall(command: string, args: Record<string, unknown> = {}): u
     case "test_speech_server": return new Promise((done, fail) => setTimeout(() => (String(args.url).startsWith("https://") ? done({ millis: 412, endpoint: `${args.url}/v1/audio/transcriptions` }) : fail("Use https:// unless the server is on this computer or your own network.")), 600));
     case "ollama_models": return ["llama3.2:latest", "qwen2.5:7b"];
     case "autostart_enabled": return true;
-    case "app_version": return "0.2.0";
+    // main.html?whatsnew shows the tour someone sees after updating.
+    case "app_version": return location.search.includes("whatsnew") ? "0.6.0" : "0.2.0";
     case "rules_version": return 2026120100;
     case "update_check": return { version: "0.3.0", current_version: "0.2.0", notes: "Rewrite past dictations in another style." };
     case "history_restyle": {

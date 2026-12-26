@@ -501,7 +501,7 @@ impl Store {
         let replacement = replacement.map(str::trim).filter(|r| !r.is_empty());
         self.conn.lock().execute(
             "INSERT INTO dictionary(term, replacement, source, created_at) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(term) DO UPDATE SET replacement = excluded.replacement",
+             ON CONFLICT(term) DO UPDATE SET term = excluded.term, replacement = excluded.replacement",
             params![term, replacement, source, now_ms()],
         )?;
         Ok(())
@@ -1293,6 +1293,7 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         store.upsert_dictionary("Tauri", None, "user").unwrap();
         store.upsert_dictionary("tauri", Some("Tauri 2"), "user").unwrap();
+        assert_eq!(store.dictionary().unwrap()[0].term, "tauri", "the spelling given last is the one kept");
         let entries = store.dictionary().unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].replacement.as_deref(), Some("Tauri 2"));

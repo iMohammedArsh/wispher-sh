@@ -1,5 +1,5 @@
-// The two first-time pop-ups about My style: what it is, and "your style is ready".
-// Each is shown once. What has been seen is remembered on this computer.
+// My style's two first-time notices: a card on Home saying what it is, and a pop-up saying
+// "your style is ready". Each is shown once. What has been seen is remembered on this computer.
 
 const INTRO = "hams.style.intro";
 const READY = "hams.style.ready";
@@ -25,6 +25,13 @@ export const markIntroSeen = () => write(INTRO);
 export const readySeen = () => read(READY);
 export const markReadySeen = () => write(READY);
 
+/** The card waits this long: on the first day it got in the way of the first dictation. */
+export const INTRO_AFTER = 20;
+
+export function showIntroCard(s: { learning: boolean; dictations: number; introSeen: boolean }): boolean {
+  return s.learning && !s.introSeen && s.dictations >= INTRO_AFTER;
+}
+
 export type PopupState = {
   /** The person is in the app proper: signed in, past onboarding. */
   inApp: boolean;
@@ -37,10 +44,7 @@ export type PopupState = {
   readySeen: boolean;
 };
 
-/** Which pop-up to show now, if any. The intro always comes before the "ready" one. */
-export function nextPopup(s: PopupState): "intro" | "ready" | null {
-  if (!s.inApp || s.busy) return null;
-  if (!s.introSeen) return "intro";
-  if (s.offer && s.learning && !s.readySeen) return "ready";
-  return null;
+/** Whether to show the "ready" pop-up now. Never before the person has answered the card. */
+export function showReady(s: PopupState): boolean {
+  return s.inApp && !s.busy && s.introSeen && s.offer && s.learning && !s.readySeen;
 }

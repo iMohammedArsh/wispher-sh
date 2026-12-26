@@ -14,6 +14,7 @@
     loaded = true;
   }
   $effect(() => {
+    void app.dataVersion;
     load().catch(() => {});
   });
 
@@ -33,12 +34,7 @@
 </script>
 
 <div class="page narrow">
-  <header class="title-row">
-    <div>
-      <h1>Snippets</h1>
-      <p class="sub">Say a short phrase on its own, get the full text. “Insert” in front works too, as in “insert my address”.</p>
-    </div>
-  </header>
+  <p class="muted">Say the phrase <strong>on its own</strong> and Hams types the whole text, exactly as saved. “Insert my address” works too.</p>
 
   <form class="panel form" onsubmit={save}>
     <label class="field">

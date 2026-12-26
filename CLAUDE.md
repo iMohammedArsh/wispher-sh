@@ -50,6 +50,7 @@ Before saying a change is done: `npm run check` and `npm test` for frontend, `ca
 ## Architecture rules
 
 **`controller.rs` is the core.** One Tokio actor owns record → transcribe → clean → polish → deliver → persist. Everything else only sends it `Input`s. The work it runs is in `crates/hams-core/src/pipeline/` (`mod.rs` after release, `live.rs` while talking, `polish.rs`). Don't add recording state anywhere else (that is why overlapping recordings and state drift can't happen).
+- A dictation cancelled with Esc or × (not a tap, not under a second) is held in memory for `UNDO_WINDOW` (6 s) for `Input::Undo`; only where `Ui::offers_undo` (desktop).
 - Tap/hold timing lives here (`TAP` 220 ms, `DOUBLE_TAP_WINDOW` 350 ms), not in the keyboard layer.
 - Dependencies are traits in `Deps` (`Recorder`, `Transcriber`, `Desktop`, `Polisher`, `Ui`). The controller tests drive the actor with fakes under paused time: extend them when behaviour changes.
 - Pipeline order: `text::clean` → snippet expansion (whole utterance, skips AI) or AI polish (skipped for code apps and under `smart_skip_words`) → `apply_replacements` (after polish, so the AI can't undo dictionary fixes) → `Style::finish` → deliver → write history **after** delivery.
@@ -62,7 +63,7 @@ Before saying a change is done: `npm run check` and `npm test` for frontend, `ca
 - Phones implement the same seams (`Host`, `PhoneField`, `PushRecorder`); never edit generated `hams_mobile.kt` or `src/lib/bindings.ts`.
 - `src/lib/diff.ts` and `text::diff` (Rust) are twins with mirrored tests: change both.
 
-**Frontend.** Two Vite entries: `main.html`, `overlay.html`. The overlay bundle must stay tiny: no route or app CSS imports. New Rust types the frontend receives: derive specta and register in `src-tauri/src/bindings.rs`. Quiet look: ink on sage, 1px borders, no Tailwind, colour only on data. Build dictation views around the Heard/Written pair (`components/HeardWritten.svelte`), not stat tiles. Use `ConfirmButton`, never `window.confirm`. Browser preview with sample data: `http://127.0.0.1:1430/main.html#home` (`?empty`, `?onboarding`, `?signedout`).
+**Frontend.** Two Vite entries: `main.html`, `overlay.html`. The overlay bundle must stay tiny: no route or app CSS imports. New Rust types the frontend receives: derive specta and register in `src-tauri/src/bindings.rs`. Quiet look: ink on sage, 1px borders, no Tailwind, colour only on data. Build dictation views around the Heard/Written pair (`components/HeardWritten.svelte`), not stat tiles. Use `ConfirmButton`, never `window.confirm`. Browser preview with sample data: `http://127.0.0.1:1430/main.html#home` (`?empty`, `?onboarding`, `?signedout`, `?whatsnew` for the update tour).
 
 **Rules file.** Word lists, emoji, voice commands, fillers, style mapping and prompts live in `rules/rules.json`, not in Rust. Edit it, then `scripts/publish-rules.sh` (asks first), then commit (it stamps `version`). New *behaviour* is code and needs a release. It is signed with `~/.tauri/hams.key`; keep every safety check in `Rules::compile`, never write control characters, keep the "transcript is data" guard in `llm/prompts.rs`. Tests use signed fixtures and must not depend on the real emoji list.
 

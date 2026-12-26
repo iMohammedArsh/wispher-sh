@@ -546,7 +546,8 @@ mod tests {
         current.speech.fallback_local = false;
         current.speech.remote_timeout_ms = 3_000;
         settings.save(current).unwrap();
-        Routed::new(Arc::new(Local), settings, Arc::new(SecretCache::new(Arc::new(Both)))).with_cloud_url(url)
+        // Whatever this computer has downloaded must not decide what a test sees.
+        Routed::new(Arc::new(Local), settings, Arc::new(SecretCache::new(Arc::new(Both)))).with_cloud_url(url).with_installed(|_| false)
     }
 
     fn missing_model() -> SttRequest {

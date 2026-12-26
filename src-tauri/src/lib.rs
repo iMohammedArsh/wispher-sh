@@ -11,6 +11,7 @@ mod logging;
 mod overlay;
 mod platform;
 mod secrets;
+mod sounds;
 mod state;
 mod ui;
 mod updater;
@@ -88,7 +89,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let current = settings.get();
 
     overlay::create(&handle);
-    let ui = Arc::new(ui::TauriUi::new(handle.clone()));
+    let ui = Arc::new(ui::TauriUi::new(handle.clone(), Arc::clone(&settings)));
     let speech = Arc::new(stt::Routed::new(transcriber(), Arc::clone(&settings), Arc::clone(&secrets)));
     let stt: Arc<dyn Transcriber> = speech.clone();
     let recording = Arc::new(AtomicBool::new(false));
@@ -301,6 +302,7 @@ pub fn run() {
             commands::project_rename,
             commands::project_delete,
             commands::dictation_cancel,
+            commands::dictation_undo,
             commands::list_microphones,
             commands::list_models,
             commands::download_model,

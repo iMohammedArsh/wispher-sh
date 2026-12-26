@@ -1,19 +1,25 @@
 //! The real `Ui`: Tauri events for the webviews plus overlay window control.
 
+use std::sync::Arc;
+
 use parking_lot::Mutex;
 use tauri::{AppHandle, Emitter};
 
 use crate::controller::{Kind, Phase, Status, Ui};
 use crate::overlay;
+use crate::settings::SettingsStore;
+use crate::sounds::Cues;
 
 pub struct TauriUi {
     app: AppHandle,
     last: Mutex<Status>,
+    settings: Arc<SettingsStore>,
+    cues: Cues,
 }
 
 impl TauriUi {
-    pub fn new(app: AppHandle) -> Self {
-        Self { app, last: Mutex::new(Status::default()) }
+    pub fn new(app: AppHandle, settings: Arc<SettingsStore>) -> Self {
+        Self { app, last: Mutex::new(Status::default()), settings, cues: Cues::default() }
     }
 
     pub fn last(&self) -> Status {
@@ -27,8 +33,15 @@ impl TauriUi {
 }
 
 impl Ui for TauriUi {
+    fn offers_undo(&self) -> bool {
+        true
+    }
+
     fn status(&self, status: &Status) {
         *self.last.lock() = status.clone();
+        // Not for notes: a meeting recording would hear its own sounds.
+        let listening = status.phase == Phase::Recording && status.kind != Kind::Note;
+        self.cues.follow(listening, self.settings.get().sounds);
         let _ = self.app.emit("status", status);
         overlay::present(&self.app, status);
     }

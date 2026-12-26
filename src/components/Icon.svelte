@@ -20,6 +20,11 @@
     close: "M6 6l12 12M18 6 6 18",
     plus: "M12 5v14M5 12h14",
     chevron: "M9 6l6 6-6 6",
+    sidebar: "M4 5.5h16v13H4zM9.5 5.5v13",
+    sliders: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
+    people: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3.5 19a5.5 5.5 0 0 1 11 0M16 5.5a3 3 0 0 1 0 5.5M17 13.6a5.5 5.5 0 0 1 3.5 5.4",
+    volume: "M5 9.5h3l4-3.5v12l-4-3.5H5zM16 9a4 4 0 0 1 0 6",
+    mute: "M5 9.5h3l4-3.5v12l-4-3.5H5zM16 10l4 4M20 10l-4 4",
     clock: "M12 7.5V12l3 2M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0z",
   } as const;
   export type IconName = keyof typeof icons;

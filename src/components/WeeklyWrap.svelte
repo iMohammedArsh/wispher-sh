@@ -19,12 +19,11 @@
 </script>
 
 {#if wrap && (wrap.dictations > 0 || wrap.styles.length)}
-  <section class="panel wrap" aria-labelledby="wrap-title">
-    <div class="section-head">
-      <h2 id="wrap-title">Last week, wrapped</h2>
-      <span class="aside">{weekRange(wrap.from, wrap.to)}</span>
-    </div>
-    <p class="total"><strong class="num">{groupedNumber(wrap.words)}</strong> <span class="muted">words spoken</span></p>
+  <details class="panel wrap">
+    <summary>
+      <h2>Last week, wrapped</h2>
+      <span class="muted small num">{groupedNumber(wrap.words)} words · {weekRange(wrap.from, wrap.to)}</span>
+    </summary>
 
     <div class="cols">
       <div>
@@ -50,12 +49,17 @@
       </div>
     </div>
     <p class="small muted">Counted on this {app.words.computer}. Your words are never sent for it.</p>
-  </section>
+  </details>
 {/if}
 
 <style>
-  .wrap { display: flex; flex-direction: column; gap: 14px; }
-  .total strong { font-size: 32px; font-weight: 600; letter-spacing: -0.02em; }
+  .wrap { padding: 14px var(--pad); }
+  summary { display: flex; align-items: baseline; gap: 12px; cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary h2 { flex: 1; }
+  summary::after { content: "›"; color: var(--muted); font-size: 18px; line-height: 1; transition: transform 160ms; }
+  .wrap[open] summary::after { transform: rotate(90deg); }
+  .wrap > :global(.cols) { margin: 16px 0 14px; }
   .cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 28px; }
   h3 { margin: 0 0 8px; font-size: 12px; font-weight: 500; color: var(--muted); }
   .head, li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }

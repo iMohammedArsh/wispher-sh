@@ -17,6 +17,10 @@
   let query = $state("");
   /** Which notes are listed: all, unfiled, or one project's. */
   let filter = $state<number | typeof UNFILED | null>(null);
+  /** Which kind is listed: all, meetings or voice notes. */
+  let kind = $state<"all" | "meeting" | "voice">("all");
+  /** What the open note shows. */
+  let view = $state<"summary" | "transcript">("summary");
   let selectedId = $state<number | null>(null);
   let live = $state("");
   // The note is written out a word at a time as the engine hears it.
@@ -84,8 +88,23 @@
   const recordingNote = $derived(noteActive && status.phase === "recording");
   const dictating = $derived(status.kind !== "note" && status.phase !== "idle" && status.phase !== "done" && status.phase !== "error");
   const shown = $derived(
-    notes.filter((n) => filter === null || (filter === UNFILED ? n.project_id === null : n.project_id === filter)),
+    notes.filter(
+      (n) =>
+        (kind === "all" || (n.kind === "meeting") === (kind === "meeting")) &&
+        (filter === null || (filter === UNFILED ? n.project_id === null : n.project_id === filter)),
+    ),
   );
+  // One group per day, newest first (the order they arrive in).
+  const groups = $derived.by(() => {
+    const out: { label: string; notes: Note[] }[] = [];
+    for (const note of shown) {
+      const label = dayLabel(note.created_at);
+      const last = out[out.length - 1];
+      if (last?.label === label) last.notes.push(note);
+      else out.push({ label, notes: [note] });
+    }
+    return out;
+  });
   const selected = $derived(shown.find((n) => n.id === selectedId) ?? shown[0] ?? null);
   const filtered = $derived(projects.find((p) => p.id === filter) ?? null);
   const totalMs = $derived(notes.reduce((a, n) => a + n.duration_ms, 0));
@@ -107,6 +126,7 @@
     if (wasActive && !noteActive) {
       selectedId = null;
       filter = null;
+      kind = "all";
       writing.clear();
       micLevel = callLevel = 0;
       void load();
@@ -161,6 +181,11 @@
     renaming = null;
   }
 
+  function pickProject(value: string) {
+    renaming = null;
+    filter = value === "" ? null : value === UNFILED ? UNFILED : Number(value);
+  }
+
   async function summarize(note: Note) {
     summarizing = note.id;
     await change(() => api.noteSummarize(note.id), "Summary written");
@@ -175,7 +200,7 @@
     <div>
       <h1>Notes</h1>
       <p class="sub">
-        {#if notes.length}{notes.length} {notes.length === 1 ? "note" : "notes"} · {lengthLabel(totalMs)} recorded{:else}Meetings, lectures and thinking out loud, transcribed as you go{/if}
+        {#if notes.length}{notes.length} {notes.length === 1 ? "note" : "notes"} · {lengthLabel(totalMs)} recorded.{" "}{/if}Hams writes down what you record. It is never typed into another app.
       </p>
     </div>
     {#if recordingNote}
@@ -187,9 +212,31 @@
   </header>
 
   {#if !noteActive}
-    <div class="panel start">
-      <label class="project">
-        <span class="small muted">Project</span>
+    <div class="kinds">
+      <section class="panel kind-card" aria-labelledby="voice-title">
+        <h2 id="voice-title"><Icon name="mic" size={16} />Voice note</h2>
+        <p><strong>Just you.</strong> An idea, a reminder, a long thought.</p>
+        <p class="small muted">{noSummary ? "You get the transcript." : "You get a title, key points and any to-dos."}</p>
+        <div class="go"><button onclick={() => start(false)} disabled={dictating}>Record voice note</button></div>
+      </section>
+      <section class="panel kind-card" aria-labelledby="meeting-title">
+        <h2 id="meeting-title"><Icon name="people" size={16} />Meeting</h2>
+        <p><strong>You and others.</strong> A call, or a room of people.</p>
+        <p class="small muted">{noSummary ? "You get the transcript." : "You get an overview, decisions, action items and open questions."}</p>
+        <div class="go">
+          <button class="primary" onclick={() => start(true)} disabled={dictating}>Start meeting</button>
+          {#if callAudioAvailable}
+            <label class="call" title="Records what your {app.words.computer} plays, so the other people on a call are in the note">
+              <input class="switch" type="checkbox" role="switch" bind:checked={callAudio} />
+              <span class="small">With call audio</span>
+            </label>
+          {/if}
+        </div>
+      </section>
+    </div>
+    <div class="file-into">
+      <label class="row">
+        <span class="small muted">Save the new one in</span>
         <select bind:value={startProject}>
           <option value="">No project</option>
           {#each projects as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
@@ -199,20 +246,8 @@
       {#if startProject === NEW}
         <input class="new-name" type="text" placeholder="Project name" aria-label="New project name" bind:value={newName} />
       {/if}
-      {#if callAudioAvailable}
-        <label class="call" title="Records what your {app.words.computer} plays, so the other people on a call are in the meeting note">
-          <input class="switch" type="checkbox" role="switch" bind:checked={callAudio} />
-          <span>Include call audio in meetings</span>
-        </label>
-      {/if}
-      <span class="grow"></span>
-      <button onclick={() => start(false)} disabled={dictating}><Icon name="mic" />Voice note</button>
-      <button class="primary" onclick={() => start(true)} disabled={dictating}><Icon name="mic" />Start meeting</button>
+      {#if callAudioAvailable && callAudio}<span class="small muted">Tell people before you record them.</span>{/if}
     </div>
-  {/if}
-
-  {#if !noteActive && callAudioAvailable && callAudio}
-    <p class="small muted">Tell people before you record them. With speakers instead of headphones, your mic also hears the call, which is fine for the transcript.</p>
   {/if}
 
   {#if noteError}
@@ -221,14 +256,21 @@
 
   <div class="layout">
     <aside class="list" aria-label="Your notes">
+      <label class="search">
+        <Icon name="search" size={14} />
+        <input type="search" placeholder="Search notes" bind:value={query} aria-label="Search notes" />
+      </label>
+      <div class="kinds-filter" role="group" aria-label="Kind of note">
+        {#each [["all", "All"], ["meeting", "Meetings"], ["voice", "Voice notes"]] as const as [id, label] (id)}
+          <button class="small" class:on={kind === id} aria-pressed={kind === id} onclick={() => (kind = id)}>{label}</button>
+        {/each}
+      </div>
       {#if projects.length}
-        <ul class="filters" aria-label="Projects">
-          <li><button class:selected={filter === null} aria-pressed={filter === null} onclick={() => (filter = null)}><span>All notes</span><span class="num muted">{notes.length}</span></button></li>
-          {#each projects as p (p.id)}
-            <li><button class:selected={filter === p.id} aria-pressed={filter === p.id} onclick={() => ((filter = p.id), (renaming = null))}><span class="name">{p.name}</span><span class="num muted">{p.notes}</span></button></li>
-          {/each}
-          <li><button class:selected={filter === UNFILED} aria-pressed={filter === UNFILED} onclick={() => (filter = UNFILED)}><span>Unfiled</span><span class="num muted">{unfiled}</span></button></li>
-        </ul>
+        <select aria-label="Show project" value={filter === null ? "" : String(filter)} onchange={(e) => pickProject(e.currentTarget.value)}>
+          <option value="">All projects</option>
+          {#each projects as p (p.id)}<option value={String(p.id)}>{p.name} ({p.notes})</option>{/each}
+          <option value={UNFILED}>Not in a project ({unfiled})</option>
+        </select>
         {#if filtered}
           <div class="manage">
             {#if renaming !== null}
@@ -247,35 +289,34 @@
         {/if}
       {/if}
 
-      <label class="search">
-        <Icon name="search" size={14} />
-        <input type="search" placeholder="Search notes" bind:value={query} aria-label="Search notes" />
-      </label>
-      {#if loaded && shown.length === 0 && !noteActive}
-        <p class="empty small">{query ? "No note matches that search." : filter !== null ? "No notes here yet." : "Notes you record appear here."}</p>
-      {:else}
+      {#if noteActive}
         <ul class="items">
-          {#if noteActive}
-            <li>
-              <button class="selected row-item" aria-current="true">
-                <span class="name"><span class="live-dot"></span>{recordingNote ? "Recording" : "Finishing…"}</span>
-                <span class="small muted num">Now{recordingNote ? ` · ${duration(now - status.started_at)}` : ""}</span>
-              </button>
-            </li>
-          {/if}
-          {#each shown as note (note.id)}
+          <li>
+            <button class="selected row-item" aria-current="true">
+              <span class="name"><span class="live-dot"></span>{recordingNote ? "Recording" : "Finishing…"}</span>
+              <span class="small muted num">Now{recordingNote ? ` · ${duration(now - status.started_at)}` : ""}</span>
+            </button>
+          </li>
+        </ul>
+      {/if}
+      {#if loaded && shown.length === 0 && !noteActive}
+        <p class="empty small">{query ? "No note matches that search." : filter !== null || kind !== "all" ? "No notes here yet." : "Notes you record appear here."}</p>
+      {/if}
+      {#each groups as group (group.label)}
+        <h3 class="day">{group.label}</h3>
+        <ul class="items">
+          {#each group.notes as note (note.id)}
             <li>
               <button class="row-item" class:selected={note.id === selected?.id && !noteActive} onclick={() => (selectedId = note.id)}>
-                <span class="name">{note.title || "Untitled note"}</span>
+                <span class="name"><Icon name={note.kind === "meeting" ? "people" : "mic"} size={13} />{note.title || "Untitled note"}</span>
                 <span class="small muted num">
-                  {dayLabel(note.created_at)} · {lengthLabel(note.duration_ms)}{note.kind === "meeting" ? " · Meeting" : ""}
+                  {clockTime(note.created_at)} · {lengthLabel(note.duration_ms)}{note.project_id !== null && filter === null ? ` · ${projectName(note.project_id)}` : ""}
                 </span>
-                {#if note.project_id !== null && filter === null}<span class="pill">{projectName(note.project_id)}</span>{/if}
               </button>
             </li>
           {/each}
         </ul>
-      {/if}
+      {/each}
     </aside>
 
     <article class="detail" aria-live={noteActive ? "polite" : undefined}>
@@ -370,7 +411,16 @@
           <ConfirmButton small ghost label="Delete note" confirm="Delete this note?" onconfirm={() => change(() => api.noteDelete(note.id), "Note deleted")}><Icon name="trash" size={14} /></ConfirmButton>
         </div>
 
-        {#if note.summary}
+        <div class="views" role="tablist" aria-label="What to show">
+          <button role="tab" aria-selected={view === "summary"} class:on={view === "summary"} onclick={() => (view = "summary")}>Summary</button>
+          <button role="tab" aria-selected={view === "transcript"} class:on={view === "transcript"} onclick={() => (view = "transcript")}>Transcript</button>
+        </div>
+
+        {#if view === "transcript"}
+          <div class="transcript">
+            {#each note.transcript.split("\n\n") as paragraph}<p>{paragraph}</p>{/each}
+          </div>
+        {:else if note.summary}
           <section class="summary" aria-label="Summary">
             {#each parseSummary(note.summary) as part}
               <h3 class="label">{part.heading ?? "Key points"}</h3>
@@ -380,21 +430,16 @@
             {/each}
           </section>
         {:else if aiOff}
-          <p class="small muted">Turn on an AI provider to get a title, key points, decisions and action items. <button class="ghost small" onclick={() => app.openSettings("ai")}>Open AI settings</button></p>
+          <p class="small muted">No summary. Turn on an AI provider to get a title, key points, decisions and action items. <button class="ghost small" onclick={() => app.openSettings("ai")}>Open AI settings</button></p>
         {:else if cloudOnly}
-          <p class="small muted">Hams cloud polishes dictations but doesn't write summaries. Use your own AI provider to get a title, key points, decisions and action items. <button class="ghost small" onclick={() => app.openSettings("ai")}>Open AI settings</button></p>
+          <p class="small muted">Hams cloud polishes dictations but doesn't write summaries. Use your own AI provider to get one. <button class="ghost small" onclick={() => app.openSettings("ai")}>Open AI settings</button></p>
+        {:else}
+          <p class="small muted">No summary yet. Press “Write summary” above.</p>
         {/if}
-
-        <section aria-label="Transcript">
-          <h3 class="label">Transcript</h3>
-          <div class="transcript">
-            {#each note.transcript.split("\n\n") as paragraph}<p>{paragraph}</p>{/each}
-          </div>
-        </section>
       {:else if loaded}
         <div class="first">
-          <h2>{notes.length ? "Nothing here yet" : "Record your first meeting"}</h2>
-          <p class="muted">Pick a project, then start. Hams saves the transcript while you talk. When you finish, with AI on, you also get the decisions, action items and open questions.</p>
+          <h2>{notes.length ? "Nothing here yet" : "Record your first note"}</h2>
+          <p class="muted">Choose Voice note or Meeting above. Hams saves the transcript while you talk, so nothing is lost if it closes.</p>
           <p class="small muted">You can also start a note from the Hams menu in the {app.words.tray}, or with a key set in Settings → Shortcuts.</p>
         </div>
       {/if}
@@ -404,31 +449,35 @@
 
 <style>
   .wide { max-width: 1040px; }
-  .start { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; }
-  .project { display: flex; align-items: center; gap: 8px; }
-  .start select, .meta select { width: auto; max-width: 220px; }
+  .kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .kind-card { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; }
+  .kind-card h2 { display: flex; align-items: center; gap: 8px; }
+  .go { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: auto; padding-top: 8px; }
+  .call { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .file-into { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: -12px; }
+  .file-into select, .meta select { width: auto; max-width: 220px; }
   .new-name { max-width: 200px; }
-  .call { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
 
-  .layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 28px; align-items: start; }
-  .list { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 0; }
+  .layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 28px; align-items: start; border-top: 1px solid var(--border); padding-top: 24px; }
+  .list { display: flex; flex-direction: column; gap: 10px; }
   .search { position: relative; display: block; color: var(--muted); }
   .search :global(.icon) { position: absolute; left: 10px; top: 10px; }
   .search input { padding-left: 30px; }
+  .kinds-filter { display: flex; gap: 2px; }
+  .kinds-filter button, .views button { border-color: transparent; background: transparent; color: var(--muted); }
+  .kinds-filter button.on, .views button.on { background: var(--active); color: var(--text); }
   .list ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-  .filters button { width: 100%; height: 28px; justify-content: space-between; border: none; background: transparent; font-weight: 400; }
-  .filters button.selected { background: var(--active); font-weight: 500; }
-  .filters button:hover:not(.selected), .row-item:hover:not(.selected) { background: var(--raised); }
-  .filters .name { width: auto; min-width: 0; }
+  .day { font-size: 12px; font-weight: 500; color: var(--muted); padding: 6px 10px 0; }
   .manage { display: flex; gap: 6px; align-items: center; }
   .row-item {
     width: 100%; height: auto; padding: 8px 10px; border: none; background: transparent;
     flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
   }
+  .row-item:hover:not(.selected) { background: var(--raised); }
   .row-item.selected { background: var(--active); }
-  .row-item .name { display: flex; align-items: center; gap: 8px; }
-  .name { font-weight: 500; font-size: 14px; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
+  .name { display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: 14px; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .name :global(.icon) { color: var(--muted); }
+  .views { display: flex; gap: 2px; padding-bottom: 10px; border-bottom: 1px solid var(--rule); }
   .detail { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
   .title-input {
     border: 1px solid transparent; background: transparent; padding: 2px 6px; margin: -3px -7px;
@@ -438,7 +487,7 @@
   .meta { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
   .suggest { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); font-size: 13px; }
   .tools { flex-wrap: wrap; }
-  .summary { max-width: 68ch; padding-bottom: 16px; border-bottom: 1px solid var(--rule); user-select: text; }
+  .summary { max-width: 68ch; user-select: text; }
   .summary h3 { margin-top: 14px; }
   .summary h3:first-child { margin-top: 0; }
   .summary ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; }
@@ -456,6 +505,5 @@
   .first p { max-width: 56ch; }
   @media (max-width: 820px) {
     .layout { grid-template-columns: 1fr; }
-    .list { position: static; }
   }
 </style>

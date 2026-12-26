@@ -210,6 +210,11 @@ pub fn dictation_cancel(state: State<AppState>) {
 }
 
 #[tauri::command]
+pub fn dictation_undo(state: State<AppState>) {
+    state.controller.send(Input::Undo);
+}
+
+#[tauri::command]
 pub fn list_microphones() -> Vec<String> {
     crate::audio::list_microphones()
 }

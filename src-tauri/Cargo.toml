@@ -1,6 +1,6 @@
 [package]
 name = "hams"
-version = "0.5.0"
+version = "0.6.0"
 description = "Fast, private voice typing for macOS and Windows"
 authors = ["Wusla"]
 edition = "2021"

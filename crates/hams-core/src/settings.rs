@@ -147,6 +147,8 @@ pub struct Settings {
     pub note_shortcut: String,
     /// Tap the dictate shortcut twice quickly to keep recording hands-free.
     pub double_tap_lock: bool,
+    /// Desktop: a soft sound when Hams starts and stops listening.
+    pub sounds: bool,
     /// None = system default input.
     pub microphone: Option<String>,
     /// "auto", or a Whisper language code such as "en" or "ml".
@@ -214,6 +216,7 @@ impl Default for Settings {
             hands_free_shortcut: String::new(),
             note_shortcut: String::new(),
             double_tap_lock: true,
+            sounds: true,
             microphone: None,
             language: "auto".into(),
             languages: Vec::new(),

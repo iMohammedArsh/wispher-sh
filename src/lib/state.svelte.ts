@@ -16,15 +16,22 @@ const idle: Status = {
   meeting: false,
   system_audio: false,
   can_retry: false,
+  can_undo: false,
 };
 
 export type Route = "home" | "history" | "notes" | "dictionary" | "snippets" | "styles" | "settings";
+/** The three screens under "Personalise". */
+export type WritingTab = "dictionary" | "snippets" | "styles";
 export type SettingsArea = "account" | "general" | "shortcuts" | "speech" | "output" | "ai" | "learning" | "privacy" | "updates" | "health";
 
 class AppStore {
   status = $state<Status>(idle);
   view = $state<SettingsView | null>(null);
   route = $state<Route>("home");
+  /** Which tab "Personalise" opens on: the last one used. */
+  writingTab = $state<WritingTab>("dictionary");
+  /** Bumped to ask History to focus its search box. */
+  searchRequest = $state(0);
   /** Who is signed in. null shows the sign-in screen (once `accountKnown`). */
   account = $state.raw<Account | null>(null);
   accountKnown = $state(false);
@@ -162,6 +169,16 @@ class AppStore {
     this.account = null;
     this.route = "home";
     this.settingsArea = "general";
+  }
+
+  openWriting(tab: WritingTab = this.writingTab) {
+    this.writingTab = tab;
+    this.route = tab;
+  }
+
+  searchHistory() {
+    this.route = "history";
+    this.searchRequest++;
   }
 
   openSettings(area: SettingsArea) {

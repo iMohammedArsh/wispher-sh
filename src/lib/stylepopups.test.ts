@@ -1,26 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { nextPopup, type PopupState } from "./stylepopups";
+import { INTRO_AFTER, showIntroCard, showReady, type PopupState } from "./stylepopups";
 
-const base: PopupState = { inApp: true, busy: false, learning: true, offer: false, introSeen: false, readySeen: false };
+const card = { learning: true, dictations: INTRO_AFTER, introSeen: false };
+const ready: PopupState = { inApp: true, busy: false, learning: true, offer: true, introSeen: true, readySeen: false };
 
-describe("nextPopup", () => {
-  it("explains My style first, once", () => {
-    expect(nextPopup(base)).toBe("intro");
-    expect(nextPopup({ ...base, introSeen: true })).toBe(null);
+describe("showIntroCard", () => {
+  it("waits for enough dictations, and shows until answered", () => {
+    expect(showIntroCard({ ...card, dictations: INTRO_AFTER - 1 })).toBe(false);
+    expect(showIntroCard(card)).toBe(true);
+    expect(showIntroCard({ ...card, introSeen: true })).toBe(false);
+  });
+
+  it("is not shown to someone who turned learning off", () => {
+    expect(showIntroCard({ ...card, learning: false })).toBe(false);
+  });
+});
+
+describe("showReady", () => {
+  it("offers the style once it is ready, but never before the card was answered", () => {
+    expect(showReady(ready)).toBe(true);
+    expect(showReady({ ...ready, offer: false })).toBe(false);
+    expect(showReady({ ...ready, introSeen: false })).toBe(false);
+    expect(showReady({ ...ready, readySeen: true })).toBe(false);
   });
 
   it("waits until the person is in the app and nothing else is going on", () => {
-    expect(nextPopup({ ...base, inApp: false })).toBe(null);
-    expect(nextPopup({ ...base, busy: true })).toBe(null);
-  });
-
-  it("offers the style once it is ready, but never before the intro", () => {
-    expect(nextPopup({ ...base, offer: true })).toBe("intro");
-    expect(nextPopup({ ...base, offer: true, introSeen: true })).toBe("ready");
-    expect(nextPopup({ ...base, offer: true, introSeen: true, readySeen: true })).toBe(null);
+    expect(showReady({ ...ready, inApp: false })).toBe(false);
+    expect(showReady({ ...ready, busy: true })).toBe(false);
   });
 
   it("does not offer it to someone who turned learning off", () => {
-    expect(nextPopup({ ...base, offer: true, introSeen: true, learning: false })).toBe(null);
+    expect(showReady({ ...ready, learning: false })).toBe(false);
   });
 });

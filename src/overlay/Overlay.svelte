@@ -94,6 +94,9 @@
       {#each Array(5) as _, i (i)}<span style="animation-delay: {i * 110}ms"></span>{/each}
     </div>
     <span class="word">{label}</span>
+  {:else if phase === "done" && status?.can_undo}
+    <span class="word">Cancelled</span>
+    <button class="undo" onclick={() => invoke("dictation_undo")}>Undo</button>
   {:else if phase === "done"}
     <svg class="tick" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" /></svg>
     {#if status?.message}
@@ -145,6 +148,8 @@
   .icon.finish:hover { background: #fff; }
   .icon svg, .tick { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .tick { color: #5fcf96; }
+  .undo { height: 26px; padding: 0 14px; border: none; border-radius: 999px; background: #f2f4f2; color: #141614; font: inherit; cursor: pointer; }
+  .undo:hover { background: #fff; }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: #ff5a5f; flex: none; animation: pulse 1.2s ease-in-out infinite; }
   .dot.bad { animation: none; }
   .tag { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); flex: none; }

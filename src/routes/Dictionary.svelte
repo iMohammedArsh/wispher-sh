@@ -1,15 +1,21 @@
 <script lang="ts">
+  // The words Hams should get right. A row leads with the word as it will be written,
+  // because that is what people look for; what Hams hears sits under it.
   import { api, type DictionaryEntry, type Suggestion } from "../lib/ipc";
   import { app } from "../lib/state.svelte";
   import Icon from "../components/Icon.svelte";
+  import ConfirmButton from "../components/ConfirmButton.svelte";
   import { missingWords, powerSectorWords } from "../lib/wordpacks";
 
-  let entries = $state<DictionaryEntry[]>([]);
-  let suggestions = $state<Suggestion[]>([]);
+  let entries = $state.raw<DictionaryEntry[]>([]);
+  let suggestions = $state.raw<Suggestion[]>([]);
   let loaded = $state(false);
-  let term = $state("");
-  let replacement = $state("");
+  let word = $state("");
+  let heardAs = $state("");
   let filter = $state("");
+  let order = $state<"new" | "az">("new");
+  /** The word just added, so it can be pointed out in the list. */
+  let fresh = $state("");
 
   async function load() {
     [entries, suggestions] = await Promise.all([api.dictionary(), api.suggestions()]);
@@ -21,10 +27,14 @@
     load().catch(() => {});
   });
 
+  const written = (e: DictionaryEntry) => e.replacement ?? e.term;
   const shown = $derived(
-    entries.filter((e) => !filter || `${e.term} ${e.replacement ?? ""}`.toLowerCase().includes(filter.toLowerCase())),
+    entries
+      .filter((e) => !filter || `${e.term} ${e.replacement ?? ""}`.toLowerCase().includes(filter.trim().toLowerCase()))
+      // Ids only grow, so the newest word has the highest.
+      .slice()
+      .sort((a, b) => (order === "new" ? b.id - a.id : written(a).localeCompare(written(b)))),
   );
-  const fixes = $derived(entries.filter((e) => e.replacement).length);
   const sourceLabel: Record<string, string> = { user: "Added by you", learned: "Learned from an edit", imported: "From Hams v1" };
 
   const packWords = $derived(missingWords(powerSectorWords, entries));
@@ -38,42 +48,43 @@
 
   async function add(event: SubmitEvent) {
     event.preventDefault();
-    if (!term.trim()) return;
-    await app.run(() => api.dictionaryUpsert(term, replacement.trim() || null), "Added to your dictionary");
-    term = "";
-    replacement = "";
+    const write = word.trim();
+    const heard = heardAs.trim();
+    if (!write) return;
+    const fix = heard !== "" && heard !== write;
+    try {
+      await api.dictionaryUpsert(fix ? heard : write, fix ? write : null);
+    } catch (error) {
+      // What was typed stays, to try again.
+      return app.run(() => Promise.reject(error));
+    }
+    app.notify(`Added “${write}”`);
+    word = "";
+    heardAs = "";
+    filter = "";
+    order = "new";
+    fresh = write;
     await load();
   }
 
   async function resolve(s: Suggestion, approve: boolean) {
     await app.run(() => api.resolveSuggestion(s.id, approve), approve ? `Hams will write “${s.correct}”` : undefined);
+    if (approve) fresh = s.correct;
     await load();
   }
 </script>
 
 <div class="page narrow">
-  <header class="title-row">
-    <div>
-      <h1>Dictionary</h1>
-      <p class="sub">
-        {#if entries.length}{entries.length} {entries.length === 1 ? "word" : "words"}, {fixes} with a fixed spelling. Hams listens for these and writes them your way.{:else}Names, jargon and fixes. Hams listens for these words and spells them your way.{/if}
-      </p>
-    </div>
-  </header>
-
   {#if suggestions.length}
     <section aria-labelledby="suggest-title">
       <div class="section-head">
         <h2 id="suggest-title">Waiting for you <span class="count num">{suggestions.length}</span></h2>
-        <span class="aside">Learned from your corrections. Nothing changes until you add it.</span>
+        <span class="aside">From your corrections. Not used until you add it.</span>
       </div>
       <ul class="panel flush rows">
         {#each suggestions as s (s.id)}
-          <li class="pair">
-            <span class="said"><span class="tag">Heard</span><span class="was">{s.heard}</span></span>
-            <Icon name="chevron" size={14} />
-            <span class="said grow"><span class="tag">Write</span><span class="fix">{s.correct}</span></span>
-            <span class="small muted num">{s.count === 1 ? "Seen once" : `Seen ${s.count} times`}</span>
+          <li class="row">
+            <span class="grow"><span class="fix">{s.correct}</span><span class="small muted block">Hams heard “{s.heard}” · {s.count === 1 ? "seen once" : `seen ${s.count} times`}</span></span>
             <button class="small" onclick={() => resolve(s, false)}>Dismiss</button>
             <button class="small primary" onclick={() => resolve(s, true)}>Add</button>
           </li>
@@ -84,15 +95,48 @@
 
   <form class="panel add" onsubmit={add}>
     <label class="field grow">
-      <span>Word or phrase</span>
-      <input type="text" bind:value={term} placeholder="Tauri, or what Hams hears, like “jon doe”" />
+      <span>Word or name</span>
+      <input type="text" bind:value={word} placeholder="Tauri" spellcheck="false" />
     </label>
     <label class="field grow">
-      <span>Always write it as <span class="hint">optional</span></span>
-      <input type="text" bind:value={replacement} placeholder="Jon Doh" />
+      <span>If Hams hears it as <span class="hint">optional</span></span>
+      <input type="text" bind:value={heardAs} placeholder="tory" spellcheck="false" />
     </label>
-    <button class="primary" type="submit" disabled={!term.trim()}><Icon name="plus" />Add</button>
+    <button class="primary" type="submit" disabled={!word.trim()}><Icon name="plus" />Add</button>
   </form>
+
+  <section aria-labelledby="words-title">
+    <div class="section-head">
+      <h2 id="words-title">Your words {#if entries.length}<span class="count num">{entries.length}</span>{/if}</h2>
+      {#if entries.length > 1}
+        <div class="tools">
+          <input class="filter" type="search" placeholder="Find a word" bind:value={filter} aria-label="Find a word" />
+          <div class="order" role="group" aria-label="Order">
+            <button class="small" class:on={order === "new"} aria-pressed={order === "new"} onclick={() => (order = "new")}>Newest</button>
+            <button class="small" class:on={order === "az"} aria-pressed={order === "az"} onclick={() => (order = "az")}>A–Z</button>
+          </div>
+        </div>
+      {/if}
+    </div>
+    {#if loaded && entries.length === 0}
+      <p class="empty">Add people's names, product names and terms you use. They help from your next dictation.</p>
+    {:else if shown.length === 0 && loaded}
+      <p class="empty">No word matches “{filter}”.</p>
+    {:else}
+      <ul class="panel flush rows">
+        {#each shown as e (e.id)}
+          <li class="row" class:fresh={written(e) === fresh}>
+            <span class="grow">
+              <span class="word">{written(e)}</span>
+              <span class="small muted block">{e.replacement ? `Written when Hams hears “${e.term}”` : "Listened for, and spelled like this"}</span>
+            </span>
+            <span class="small muted source">{sourceLabel[e.source] ?? e.source}</span>
+            <ConfirmButton small ghost label="Remove {written(e)}" confirm="Remove?" onconfirm={() => app.run(async () => { await api.dictionaryDelete(e.id); await load(); })}><Icon name="trash" size={15} /></ConfirmButton>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
 
   {#if loaded && packWords.length}
     <section class="panel pack" aria-labelledby="pack-title">
@@ -103,56 +147,23 @@
       <button onclick={addPack}>Add {packWords.length === 1 ? "it" : `all ${packWords.length}`}</button>
     </section>
   {/if}
-
-  <section aria-labelledby="words-title">
-    <div class="section-head">
-      <h2 id="words-title">Your words</h2>
-      {#if entries.length > 8}
-        <input class="filter" type="search" placeholder="Filter" bind:value={filter} aria-label="Filter words" />
-      {/if}
-    </div>
-    {#if loaded && entries.length === 0}
-      <p class="empty">Add product names, people and terms you use. They help recognition from the next dictation.</p>
-    {:else if shown.length === 0}
-      <p class="empty">No word matches “{filter}”.</p>
-    {:else}
-      <table class="panel flush">
-        <thead>
-          <tr><th>Hams hears</th><th>Writes</th><th>Source</th><th><span class="visually-hidden">Actions</span></th></tr>
-        </thead>
-        <tbody>
-          {#each shown as e (e.id)}
-            <tr>
-              <td class="muted">{e.term}</td>
-              <td>{#if e.replacement}<span class="fix">{e.replacement}</span>{:else}<span class="muted">Spelled as is</span>{/if}</td>
-              <td class="small muted">{sourceLabel[e.source] ?? e.source}</td>
-              <td class="end">
-                <button class="ghost small" aria-label="Remove {e.term}" title="Remove" onclick={() => app.run(async () => { await api.dictionaryDelete(e.id); await load(); })}><Icon name="trash" size={15} /></button>
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    {/if}
-  </section>
 </div>
 
 <style>
   .narrow { max-width: 820px; }
-  .pair { display: flex; align-items: center; gap: 10px; }
-  .pair :global(.icon) { color: var(--faint); }
   .count { font-weight: 400; color: var(--muted); margin-left: 4px; }
-  .said { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; }
-  .tag { font-size: 12px; color: var(--muted); }
-  .was { color: var(--faint); text-decoration: line-through; text-decoration-color: var(--faint); }
-  .fix { color: var(--text); font-weight: 500; text-decoration: underline; text-decoration-thickness: 2px; text-decoration-color: var(--data); text-underline-offset: 4px; }
+  .row { display: flex; align-items: center; gap: 12px; }
+  .block { display: block; }
+  .word { font-weight: 500; font-size: 15px; user-select: text; }
+  .fix { font-weight: 500; font-size: 15px; text-decoration: underline; text-decoration-thickness: 2px; text-decoration-color: var(--data); text-underline-offset: 4px; }
+  .fresh { animation: fresh 2.4s ease-out; }
+  @keyframes fresh { from, 30% { background: color-mix(in srgb, var(--data) 18%, transparent); } }
+  .source { flex: none; }
   .add { display: flex; gap: 12px; align-items: flex-end; padding: 16px var(--pad); }
   .pack { display: flex; gap: 12px; align-items: center; padding: 14px var(--pad); }
-  .filter { width: 200px; min-height: 30px; }
-  table { width: 100%; border-collapse: separate; border-spacing: 0; overflow: hidden; }
-  th { text-align: left; font-size: 12px; font-weight: 400; color: var(--muted); padding: 10px var(--pad) 8px; }
-  td { padding: 9px var(--pad); border-top: 1px solid var(--rule); }
-  th:first-child, td:first-child { width: 34%; }
-  td.end { text-align: right; width: 56px; padding-right: 12px; }
-  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .tools { display: flex; gap: 8px; align-items: center; }
+  .filter { width: 180px; min-height: 28px; }
+  .order { display: flex; gap: 2px; }
+  .order button { border-color: transparent; background: transparent; color: var(--muted); }
+  .order button.on { background: var(--active); color: var(--text); }
 </style>

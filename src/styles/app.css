@@ -152,7 +152,7 @@ progress { accent-color: var(--data); height: 6px; }
 
 /* ---- page frame ------------------------------------------------------------ */
 
-.page { display: flex; flex-direction: column; gap: 24px; max-width: 1040px; }
+.page { display: flex; flex-direction: column; gap: 24px; width: 100%; max-width: 1040px; margin-inline: auto; }
 .title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .title-row .sub { margin-top: 4px; color: var(--muted); }
 .title-row .actions { display: flex; gap: 8px; flex: none; }

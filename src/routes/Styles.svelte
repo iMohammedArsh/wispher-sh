@@ -87,7 +87,7 @@
   // A typical rambling sentence for each style, to try the style on.
   const samples: Record<StyleId, string> = {
     messaging: "um yeah i can do thursday uh does three work for you",
-    email: "hi sam new paragraph thanks for sending the contract over i've read it and i'm happy with everything except the payment terms could we talk tomorrow new paragraph best arsh",
+    email: "hi maya new paragraph thanks for sending the contract over i've read it and i'm happy with everything except the payment terms could we talk tomorrow new paragraph best sam",
     code: "rename the function handle submit to commit prompt and add a test for it",
     docs: "so the onboarding has three steps first permissions then the model download and uh finally a test dictation",
     default: "best low profile mechanical keyboard for mac",
@@ -96,6 +96,28 @@
     incident: "at six fifteen this morning breaker four opened and the east feeder lost supply we found a damaged cable joint and power was restored at eight",
     mine: "hey um can we push the call to thursday i'm stuck in traffic and i don't think i'll make it",
   };
+
+  /** What each style makes of its sample, shown before anything is run. Written by hand. */
+  const outputs: Record<StyleId, string> = {
+    messaging: "Yeah, I can do Thursday, does three work for you",
+    email: "Hi Maya,\n\nThanks for sending the contract over. I've read it and I'm happy with everything except the payment terms. Could we talk tomorrow?\n\nBest,\nSam",
+    code: "rename the function handleSubmit to commitPrompt and add a test for it",
+    docs: "The onboarding has three steps: first permissions, then the model download, and finally a test dictation.",
+    default: "Best low profile mechanical keyboard for Mac",
+    shift_log: "Alarms and events\n- 02:10: Feeder 3 tripped on earth fault\n- 02:40: Feeder 3 closed again\n\nPermits\n- Permit 12 still open for the day shift",
+    inspection: "Asset\n- Transformer 2\n\nLocation\n- North substation\n\nFindings\n- Oil level low\n- Small leak at the drain valve\n\nAction required\n- Repair this week",
+    incident: "Time of occurrence\n- 06:15\n\nSequence of events\n- Breaker 4 opened and the east feeder lost supply\n\nCause\n- Damaged cable joint\n\nRestoration\n- Power restored at 08:00",
+    mine: "hey can we push the call to thursday, i'm stuck in traffic and i don't think i'll make it",
+  };
+
+  const groups: { label: string; ids: StyleId[] }[] = [
+    { label: "Everyday", ids: ["messaging", "email", "docs", "default", "code"] },
+    { label: "Reports", ids: ["shift_log", "inspection", "incident"] },
+    { label: "Yours", ids: ["mine"] },
+  ];
+  const grouped = $derived(
+    groups.map((g) => ({ label: g.label, styles: g.ids.flatMap((id) => styles.find((x) => x.id === id) ?? []) })),
+  );
 
   const isReport = (id: StyleId) => id === "shift_log" || id === "inspection" || id === "incident";
 
@@ -170,19 +192,16 @@
   }
 </script>
 
-<div class="page">
-  <header class="title-row">
-    <div>
-      <h1>Styles</h1>
-      <p class="sub">Hams writes casually in chat, formally in email and leaves code alone. Pick a style to see and change how it writes.</p>
-    </div>
+<div class="page narrow">
+  <div class="spread">
+    <p class="muted">A style changes how the <strong>whole message</strong> is written. Hams picks one from the app you're in.</p>
     {#if s}
       <label class="row toggle">
         <input class="switch" type="checkbox" role="switch" checked={s.app_styles} onchange={(e) => app.save({ app_styles: e.currentTarget.checked })} />
         Match the app
       </label>
     {/if}
-  </header>
+  </div>
 
   {#if s && !s.app_styles}
     <div class="notice">
@@ -197,22 +216,20 @@
   {/if}
 
   <div class="split">
-    <ul class="panel flush list" aria-label="Styles">
-      {#each styles as style (style.id)}
-        <li>
+    <nav class="panel flush list" aria-label="Styles">
+      {#each grouped as group (group.label)}
+        <p class="group">{group.label}</p>
+        {#each group.styles as style (style.id)}
           <button class:active={selected === style.id} aria-current={selected === style.id} onclick={() => { selected = style.id; trial = null; }}>
             <span class="name">{style.label}{#if style.id === "mine" && mine?.guide}<span class="edited">Learned</span>{:else if style.id !== "mine" && isEdited(style)}<span class="edited">Edited</span>{/if}</span>
-            <span class="apps">{[...rulesFor(style.id).map((r) => r.app), examples[style.id]].join(", ")}</span>
           </button>
-        </li>
+        {/each}
       {/each}
-      <li class="rules-item">
-        <button class:active={selected === "rules"} aria-current={selected === "rules"} onclick={() => (selected = "rules")}>
-          <span class="name">App rules <span class="count num">{rules.length}</span></span>
-          <span class="apps">Pin an app to a style</span>
-        </button>
-      </li>
-    </ul>
+      <button class="rules-item" class:active={selected === "rules"} aria-current={selected === "rules"} onclick={() => (selected = "rules")}>
+        <span class="name">App rules <span class="count num">{rules.length}</span></span>
+        <span class="apps">Choose the style for an app</span>
+      </button>
+    </nav>
 
     {#if current}
       {@const style = current}
@@ -292,40 +309,44 @@
           <p class="muted small used">Used in {examples[style.id]}{#if rulesFor(style.id).length}, and by your rules for {rulesFor(style.id).map((r) => r.app).join(", ")}{/if}.</p>
         {/if}
 
-        <label class="field">
-          <span>{style.id === "mine" ? "What Hams learned about how you write (you can change it)" : "Instructions for the AI"}</span>
-          <textarea
-            rows={Math.min(7, Math.max(3, Math.ceil(promptOf(style).length / 56)))}
-            maxlength={MAX_PROMPT}
-            value={promptOf(style)}
-            placeholder={style.id === "mine" ? "Nothing learned yet" : style.prompt}
-            aria-label="{style.label} style instructions"
-            oninput={(e) => (drafts[style.id] = e.currentTarget.value)}
-            onblur={() => commitPrompt(style)}
-          ></textarea>
-        </label>
-        <label class="switch-row">
-          <span class="text">
-            <strong>Polish with AI</strong>
-            <span>{style.polish ? "Rewrites for grammar and this style." : "Off by default here: an AI rewrite can break code and commands."}</span>
-          </span>
-          <input class="switch" type="checkbox" role="switch" checked={polishOf(style)} onchange={(e) => setOverride(style, { polish: e.currentTarget.checked })} />
-        </label>
-
-        <div class="try">
+        <div class="example">
           <div class="spread">
-            <h3>Try it</h3>
-            <button class="small" onclick={() => tryStyle(style)} disabled={trying}>{#if trying}<span class="spinner"></span>Writing…{:else}Run{/if}</button>
+            <h3>{trial && trial.style === style.id && "text" in trial ? "With your settings" : "Example"}</h3>
+            <button class="small" onclick={() => tryStyle(style)} disabled={trying}>{#if trying}<span class="spinner"></span>Writing…{:else}Try it now{/if}</button>
           </div>
           {#if trial && trial.style === style.id && "text" in trial}
-            <HeardWritten raw={samples[style.id]} text={trial.text} summary />
+            <HeardWritten raw={samples[style.id]} text={trial.text} />
             {#if !trial.polished && polishOf(style)}<p class="muted small">AI polish is off in Settings, so this is the local clean-up only.</p>{/if}
-          {:else if trial && trial.style === style.id && "error" in trial}
-            <p class="danger-text small">{trial.error}</p>
           {:else}
-            <p class="muted">Run it on something you might say here: <q>{samples[style.id]}</q></p>
+            <HeardWritten raw={samples[style.id]} text={outputs[style.id]} />
+            {#if trial && trial.style === style.id && "error" in trial}<p class="danger-text small">{trial.error}</p>{/if}
           {/if}
         </div>
+
+        <details class="change" open={style.id === "mine" && !!mine?.guide}>
+          <summary>{style.id === "mine" ? "What Hams learned about you" : "Change how it writes"}</summary>
+          <div class="change-body">
+            <label class="field">
+              <span>{style.id === "mine" ? "What Hams learned about how you write (you can change it)" : "Instructions for the AI"}</span>
+              <textarea
+                rows={Math.min(7, Math.max(3, Math.ceil(promptOf(style).length / 56)))}
+                maxlength={MAX_PROMPT}
+                value={promptOf(style)}
+                placeholder={style.id === "mine" ? "Nothing learned yet" : style.prompt}
+                aria-label="{style.label} style instructions"
+                oninput={(e) => (drafts[style.id] = e.currentTarget.value)}
+                onblur={() => commitPrompt(style)}
+              ></textarea>
+            </label>
+            <label class="switch-row">
+              <span class="text">
+                <strong>Polish with AI</strong>
+                <span>{style.polish ? "Rewrites for grammar and this style." : "Off by default here: an AI rewrite can break code and commands."}</span>
+              </span>
+              <input class="switch" type="checkbox" role="switch" checked={polishOf(style)} onchange={(e) => setOverride(style, { polish: e.currentTarget.checked })} />
+            </label>
+          </div>
+        </details>
       </section>
     {:else}
       <section class="panel detail" aria-labelledby="rules-title">
@@ -372,9 +393,11 @@
 </div>
 
 <style>
-  .toggle { gap: 8px; font-weight: 500; flex: none; margin-top: 4px; }
-  .split { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-items: start; }
-  .list { list-style: none; margin: 0; padding: 4px; }
+  .narrow { max-width: 820px; gap: 16px; }
+  .toggle { gap: 8px; font-weight: 500; flex: none; }
+  .split { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 16px; align-items: start; }
+  .list { padding: 4px; display: flex; flex-direction: column; gap: 1px; }
+  .group { font-size: 12px; color: var(--muted); padding: 8px 10px 3px; }
   .list button {
     width: 100%; height: auto; padding: 8px 10px; border: none; background: transparent;
     display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; white-space: normal;
@@ -385,7 +408,7 @@
   .apps { font-size: 12px; color: var(--muted); font-weight: 400; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 1; line-clamp: 1; -webkit-box-orient: vertical; }
   .edited { font-size: 12px; font-weight: 400; color: var(--muted); }
   .count { font-weight: 400; color: var(--muted); }
-  .rules-item { border-top: 1px solid var(--rule); margin-top: 4px; padding-top: 4px; }
+  .list .rules-item { margin-top: 8px; }
   .detail { display: flex; flex-direction: column; gap: 16px; }
   .used { margin-top: -10px; }
   .learn { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--raised); }
@@ -395,14 +418,16 @@
   .insights { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--rule); padding-top: 12px; }
   .fact { margin: 0; }
   textarea { font-size: 13px; }
-  .try { display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--rule); padding-top: 16px; }
+  .example { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: var(--radius-card); background: var(--raised); }
+  .change { border-top: 1px solid var(--rule); padding-top: 14px; }
+  .change summary { cursor: pointer; font-weight: 500; }
+  .change-body { display: flex; flex-direction: column; gap: 14px; padding-top: 14px; }
   .rule { display: flex; align-items: center; gap: 8px; }
   .rule-list { border: 1px solid var(--border); border-radius: var(--radius-card); }
   .rule-list .rule { padding: 8px 8px 8px 14px; }
   .rule select { width: 150px; flex: none; }
   .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .chip { border-radius: 999px; }
-  q { color: var(--text); }
   code { font-size: 12px; background: var(--raised); padding: 1px 4px; border-radius: 4px; }
-  @media (max-width: 760px) { .split { grid-template-columns: 1fr; } }
+  @media (max-width: 700px) { .split { grid-template-columns: 1fr; } }
 </style>

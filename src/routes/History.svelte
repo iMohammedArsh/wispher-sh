@@ -19,6 +19,12 @@
   let draft = $state("");
   let rewriting = $state(false);
 
+  let searchBox = $state<HTMLInputElement>();
+  // ⌘F and the sidebar's Search land here.
+  $effect(() => {
+    if (app.searchRequest) searchBox?.focus();
+  });
+
   async function load() {
     try {
       items = await api.history(query, 300);
@@ -111,7 +117,7 @@
   <div class="filters">
     <label class="search">
       <Icon name="search" size={14} />
-      <input type="search" placeholder="Search everything you've dictated" bind:value={query} aria-label="Search history" />
+      <input type="search" bind:this={searchBox} placeholder="Search everything you've dictated" bind:value={query} aria-label="Search history" />
     </label>
     {#if apps.length > 1}
       <div class="chips" role="group" aria-label="Filter by app">
