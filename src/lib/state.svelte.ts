@@ -2,7 +2,7 @@
 import { platformWords } from "./platform";
 import { notesToShow, markSeen, type Release } from "./whatsnew";
 import { markHandsFreeSeen } from "./guide";
-import { api, errorText, on, type Account, type Permissions, type Settings, type SettingsView, type Status, type UpdateInfo, type UpdateProgress } from "./ipc";
+import { api, errorText, on, type Account, type Permissions, type Settings, type SettingsView, type Status, type StyleId, type UpdateInfo, type UpdateProgress } from "./ipc";
 
 const idle: Status = {
   phase: "idle",
@@ -19,7 +19,7 @@ const idle: Status = {
   can_undo: false,
 };
 
-export type Route = "home" | "history" | "notes" | "dictionary" | "snippets" | "styles" | "settings";
+export type Route = "home" | "history" | "notes" | "dictionary" | "snippets" | "styles" | "rewrite" | "settings";
 /** The three screens under "Personalise". */
 export type WritingTab = "dictionary" | "snippets" | "styles";
 export type SettingsArea = "account" | "general" | "shortcuts" | "speech" | "output" | "ai" | "learning" | "privacy" | "updates" | "health";
@@ -30,6 +30,8 @@ class AppStore {
   route = $state<Route>("home");
   /** Which tab "Personalise" opens on: the last one used. */
   writingTab = $state<WritingTab>("dictionary");
+  /** The style Styles should open on, once: set by a link to it. */
+  styleFocus: StyleId | null = null;
   /** Bumped to ask History to focus its search box. */
   searchRequest = $state(0);
   /** Who is signed in. null shows the sign-in screen (once `accountKnown`). */

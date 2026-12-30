@@ -107,6 +107,8 @@ export const api = {
   historyUpdate: (id: number, text: string) => call<number>("history_update", { id, text }),
   historyRestyle: (id: number, style: StyleId) => call<RestyleResult>("history_restyle", { id, style }),
   styleTry: (style: StyleId, text: string) => call<RestyleResult>("style_try", { style, text }),
+  /** Pasted text written the way they write (the Rewrite page). Nothing is saved. */
+  rewritePasted: (text: string, professional: boolean) => call<string>("rewrite_pasted", { text, professional }),
   historyPin: (id: number, pinned: boolean) => call<void>("history_pin", { id, pinned }),
   historyDelete: (id: number) => call<void>("history_delete", { id }),
   historyClear: () => call<void>("history_clear"),

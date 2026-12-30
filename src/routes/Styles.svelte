@@ -12,7 +12,8 @@
   let drafts = $state<Partial<Record<StyleId, string>>>({});
   let newRule = $state<AppRule>({ app: "", style: "messaging" });
   /** The style (or the app rules) shown in the detail pane. */
-  let selected = $state<StyleId | "rules">("messaging");
+  let selected = $state<StyleId | "rules">(app.styleFocus ?? "messaging");
+  app.styleFocus = null;
   let trial = $state<{ style: StyleId; text: string; polished: boolean } | { style: StyleId; error: string } | null>(null);
   let trying = $state(false);
   /** How far Hams has got with learning how the person writes. */

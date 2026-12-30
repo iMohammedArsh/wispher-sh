@@ -11,6 +11,7 @@
   import Dictionary from "./routes/Dictionary.svelte";
   import Snippets from "./routes/Snippets.svelte";
   import Styles from "./routes/Styles.svelte";
+  import Rewrite from "./routes/Rewrite.svelte";
   import Settings from "./routes/Settings.svelte";
   import Onboarding from "./routes/Onboarding.svelte";
   import SignIn from "./routes/SignIn.svelte";
@@ -26,6 +27,7 @@
     { id: "notes", label: "Notes", icon: "notes", key: "3" },
     // Dictionary, Snippets and Styles: one place for "write it my way".
     { id: "dictionary", label: "Personalise", icon: "sliders", key: "4" },
+    { id: "rewrite", label: "Rewrite", icon: "edit", key: "5" },
   ];
   const writing = $derived(app.route === "dictionary" || app.route === "snippets" || app.route === "styles");
 
@@ -212,6 +214,8 @@
           <Snippets />
         {:else if app.route === "styles"}
           <Styles />
+        {:else if app.route === "rewrite"}
+          <Rewrite />
         {:else}
           <Settings />
         {/if}

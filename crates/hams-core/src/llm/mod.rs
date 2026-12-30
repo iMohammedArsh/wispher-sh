@@ -21,6 +21,14 @@ pub enum Task {
     Report { transcript: String },
     /// Clean up a dictation.
     Polish { transcript: String },
+    /// Pasted text written again the way the person writes (see `rewrite`).
+    Rewrite {
+        text: String,
+        /// Fit for work, whatever their chat style is like.
+        professional: bool,
+        /// Asked a second time, after the first answer changed a number or a "not".
+        careful: bool,
+    },
     /// Command mode: apply a spoken instruction to the selection (or write new text).
     Edit { instruction: String, selection: Option<String> },
     /// Notes mode: title and key points for a long transcript.
@@ -61,7 +69,7 @@ impl Task {
     fn min_timeout(&self) -> Duration {
         match self {
             // A report is minutes of speech, often written by a model on this computer.
-            Task::Summarize { .. } | Task::Report { .. } | Task::Study { .. } => Duration::from_secs(60),
+            Task::Summarize { .. } | Task::Report { .. } | Task::Study { .. } | Task::Rewrite { .. } => Duration::from_secs(60),
             _ => Duration::ZERO,
         }
     }

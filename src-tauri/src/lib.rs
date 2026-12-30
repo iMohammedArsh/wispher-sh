@@ -18,7 +18,7 @@ mod updater;
 
 // The engine lives in hams-core (shared with the mobile apps); re-exported so
 // desktop code keeps using `crate::controller`, `crate::settings` and so on.
-pub(crate) use hams_core::{notes, account, cloud_usage, controller, error, input, insights, llm, mystyle, paths, rules, settings, store, stt, text};
+pub(crate) use hams_core::{notes, account, cloud_usage, controller, error, input, insights, llm, mystyle, paths, rewrite, rules, settings, store, stt, text};
 
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
@@ -317,6 +317,7 @@ pub fn run() {
             commands::history_update,
             commands::history_restyle,
             commands::style_try,
+            commands::rewrite_pasted,
             commands::history_pin,
             commands::history_delete,
             commands::history_clear,

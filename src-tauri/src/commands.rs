@@ -13,6 +13,7 @@ use crate::error::{AppError, AppResult};
 use crate::llm::styles::Style;
 use crate::llm::{self, Backed, LlmClient, Polisher, Task};
 use crate::mystyle;
+use crate::rewrite;
 use hams_core::voices;
 use crate::notes::{self, NoteOptions};
 use crate::settings::{AiProvider, Settings};
@@ -373,6 +374,28 @@ pub async fn style_try(state: State<'_, AppState>, style: Style, text: String) -
     let dictionary = state.store.dictionary()?;
     let restyled = crate::controller::restyle(&text, style, &settings, &dictionary, polisher.as_ref()).await?;
     Ok(RestyleResult { text: restyled.text, polished: restyled.polished })
+}
+
+/// The Rewrite page: pasted text written the way they write. Nothing is saved. Once Hams
+/// knows their style it is written like My style; before that, plainly, by their AI.
+#[tauri::command]
+pub async fn rewrite_pasted(state: State<'_, AppState>, text: String, professional: bool) -> AppResult<String> {
+    let learned = mystyle::guide(&state.settings.get()).is_some();
+    let (settings, polisher) = if learned {
+        restyler(&state, Style::Mine)?
+    } else {
+        let settings = mystyle::writing_settings(&state.store, state.settings.get(), backup_ai(&state));
+        let polisher = state.polisher_for(&settings);
+        (settings, polisher)
+    };
+    if !polisher.enabled() {
+        return Err(AppError::Other("Rewrite needs AI. Choose one in Settings, under AI polish.".into()));
+    }
+    let style = if learned { mystyle::guide(&settings).unwrap_or_default() } else { String::new() };
+    let vocabulary = crate::text::vocabulary(&state.store.dictionary()?);
+    let written = rewrite::pasted(&text, &style, professional, vocabulary, polisher.as_ref()).await?;
+    analytics::track(&settings, &state.store, Event::Used(Feature::Rewrite));
+    Ok(written)
 }
 
 #[tauri::command]

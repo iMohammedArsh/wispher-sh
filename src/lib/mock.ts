@@ -362,6 +362,10 @@ export function mockCall(command: string, args: Record<string, unknown> = {}): u
       return list.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.created_at - a.created_at).slice(0, Number(args.limit ?? 300));
     }
     case "history_recent": return [...history].sort((a, b) => b.created_at - a.created_at).slice(0, Number(args.limit ?? 5));
+    case "rewrite_pasted": {
+      const text = String(args.text).replaceAll("**", "").replace(/\b(Moreover|Furthermore), /g, "").trim();
+      return new Promise<string>((done) => setTimeout(() => done(args.professional ? text : text.toLowerCase()), 700));
+    }
     case "style_try": {
       const said = String(args.text ?? "").replace(/\b(um|uh)\b\s*/g, "").trim();
       const text = said.charAt(0).toUpperCase() + said.slice(1) + (args.style === "messaging" || args.style === "code" ? "" : ".");
