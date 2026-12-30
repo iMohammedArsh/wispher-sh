@@ -85,8 +85,8 @@ import com.wusla.hams.ui.screens.MeetingsScreen
 import com.wusla.hams.ui.screens.OnboardingScreen
 import com.wusla.hams.ui.screens.SettingsScreen
 import com.wusla.hams.ui.screens.SignInScreen
-import com.wusla.hams.ui.screens.StylesScreen
-import com.wusla.hams.ui.screens.WordsScreen
+import com.wusla.hams.ui.screens.WritingPart
+import com.wusla.hams.ui.screens.WritingScreen
 import com.wusla.hams.ui.theme.HamsType
 import com.wusla.hams.ui.theme.Tokens
 import kotlinx.coroutines.delay
@@ -94,8 +94,7 @@ import kotlinx.coroutines.delay
 enum class Tab(val label: String, val icon: Int) {
     Home("Home", R.drawable.ic_home),
     Meetings("Meetings", R.drawable.ic_meeting),
-    Words("Words", R.drawable.ic_book),
-    Styles("Styles", R.drawable.ic_styles),
+    Writing("Writing", R.drawable.ic_book),
     You("You", R.drawable.ic_person),
 }
 
@@ -110,6 +109,11 @@ fun AppRoot(section: String?, onSectionHandled: () -> Unit, requestMic: ((Boolea
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     var settingsArea by rememberSaveable { mutableStateOf<String?>(null) }
     var homePage by rememberSaveable { mutableStateOf(HomePage.Words) }
+    var writingPart by rememberSaveable { mutableStateOf(WritingPart.Words) }
+    fun openWriting(part: WritingPart) {
+        writingPart = part
+        tab = Tab.Writing
+    }
     // The walk round the app: once by itself, and again when asked for.
     var tourSeen by rememberSaveable { mutableStateOf(GuidePrefs.tourSeen(context)) }
     var guideAsked by rememberSaveable { mutableStateOf(false) }
@@ -144,7 +148,7 @@ fun AppRoot(section: String?, onSectionHandled: () -> Unit, requestMic: ((Boolea
             "ai" -> { tab = Tab.You; settingsArea = "ai" }
             "mystyle" -> { tab = Tab.You; settingsArea = "mystyle" }
             "cloud" -> { tab = Tab.You; settingsArea = "cloud" }
-            "words" -> tab = Tab.Words
+            "words" -> openWriting(WritingPart.Words)
             "settings" -> tab = Tab.You
         }
         if (section != null) onSectionHandled()
@@ -189,13 +193,12 @@ fun AppRoot(section: String?, onSectionHandled: () -> Unit, requestMic: ((Boolea
                     ) { (current, area) ->
                         when (current) {
                             Tab.Home -> HomeScreen(model, homePage, { homePage = it }, requestMic) { a ->
-                                when (a) { "guide" -> guideAsked = true; "words" -> tab = Tab.Words; "styles" -> tab = Tab.Styles; else -> { tab = Tab.You; settingsArea = a } }
+                                when (a) { "guide" -> guideAsked = true; "words" -> openWriting(WritingPart.Words); "styles" -> openWriting(WritingPart.Styles); else -> { tab = Tab.You; settingsArea = a } }
                             }
                             Tab.Meetings -> MeetingsScreen(model, requestMic) { a -> tab = Tab.You; settingsArea = a }
-                            Tab.Words -> WordsScreen(model)
-                            Tab.Styles -> StylesScreen(model)
+                            Tab.Writing -> WritingScreen(model, writingPart) { writingPart = it }
                             Tab.You -> SettingsScreen(model, area, requestMic) { next ->
-                                when (next) { "guide" -> guideAsked = true; "words" -> tab = Tab.Words; "styles" -> tab = Tab.Styles; else -> settingsArea = next }
+                                when (next) { "guide" -> guideAsked = true; "words" -> openWriting(WritingPart.Words); "styles" -> openWriting(WritingPart.Styles); else -> settingsArea = next }
                             }
                         }
                     }
@@ -206,6 +209,7 @@ fun AppRoot(section: String?, onSectionHandled: () -> Unit, requestMic: ((Boolea
                     if (it == tab) {
                         settingsArea = null
                         homePage = HomePage.Words
+                        writingPart = WritingPart.Words
                     }
                     tab = it
                 }
@@ -282,7 +286,7 @@ private fun TabBar(current: Tab, pendingSuggestions: Int, modifier: Modifier, on
             ) {
                 Box {
                     HamsIcon(tab.icon, tint = ink, size = 24.dp)
-                    if (tab == Tab.Words && pendingSuggestions > 0) {
+                    if (tab == Tab.Writing && pendingSuggestions > 0) {
                         Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(CircleShape).background(c.live))
                     }
                 }

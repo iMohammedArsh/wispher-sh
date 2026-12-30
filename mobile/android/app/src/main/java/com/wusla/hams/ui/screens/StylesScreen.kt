@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,9 +39,9 @@ import com.wusla.hams.core.io
 import com.wusla.hams.ui.AppModel
 import com.wusla.hams.ui.components.Field
 import com.wusla.hams.ui.components.HeardWritten
+import com.wusla.hams.ui.components.Muted
 import com.wusla.hams.ui.components.Panel
 import com.wusla.hams.ui.components.PrimaryButton
-import com.wusla.hams.ui.components.ScreenTitle
 import com.wusla.hams.ui.components.SwitchRow
 import com.wusla.hams.ui.components.bounceClick
 import com.wusla.hams.ui.theme.HamsType
@@ -48,7 +49,7 @@ import com.wusla.hams.ui.theme.Tokens
 import kotlinx.coroutines.launch
 
 /**
- * Styles (a tab of its own): how Hams writes what you say. Say a sentence, pick a style, and see
+ * Styles (half of the Writing tab): how Hams writes what you say. Say a sentence, pick a style, and see
  * that sentence written in it. Whether each app gets its own style is one switch at the bottom.
  */
 @Composable
@@ -56,19 +57,28 @@ fun StylesScreen(model: AppModel) {
     val c = Tokens.colors
     val s = model.settings ?: return
     val scope = rememberCoroutineScope()
-    var sample by remember { mutableStateOf("um so I think we should uh move the meeting to thursday if that works for everyone") }
-    var chosen by remember { mutableStateOf("messaging") }
-    var result by remember { mutableStateOf<String?>(null) }
+    // Saved, so a look at Words and back doesn't lose the sentence.
+    var sample by rememberSaveable { mutableStateOf("um so I think we should uh move the meeting to thursday if that works for everyone") }
+    var chosen by rememberSaveable { mutableStateOf("messaging") }
+    var result by rememberSaveable { mutableStateOf<String?>(null) }
+    var failed by rememberSaveable { mutableStateOf<String?>(null) }
     var trying by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 136.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ScreenTitle("Styles", "How Hams writes what you say. Pick one to see your sentence in it.")
+        Muted("How Hams writes what you say. Pick one to see your sentence in it.")
+
+        Panel {
+            SwitchRow(
+                "A style for each app", "Casual in chats, formal in email, and so on",
+                s.appStyles, { v -> model.save { edit { put("app_styles", v) } } },
+            )
+        }
 
         Panel(color = c.dataSoft) {
-            Field(sample, { sample = it; result = null }, "You said", singleLine = false)
+            Field(sample, { sample = it; result = null; failed = null }, "You said", singleLine = false)
         }
 
         model.styles.forEach { style ->
@@ -81,7 +91,7 @@ fun StylesScreen(model: AppModel) {
                     .background(c.surface)
                     .border(if (on) 2.dp else 1.dp, if (on) c.primary else c.border, shape)
                     .semantics { role = Role.RadioButton; selected = on; contentDescription = style.label }
-                    .bounceClick { chosen = style.id; result = null }
+                    .bounceClick { if (!trying) { chosen = style.id; result = null; failed = null } }
                     .padding(16.dp),
                 verticalAlignment = Alignment.Top,
             ) {
@@ -92,30 +102,48 @@ fun StylesScreen(model: AppModel) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(style.label, style = HamsType.section, color = c.text)
-                    Text(style.prompt, style = HamsType.small, color = c.muted)
+                    Text(plainLine(style.id) ?: style.prompt, style = HamsType.small, color = c.muted)
                     if (on) {
-                        result?.let {
-                            Spacer(Modifier.height(10.dp))
-                            HeardWritten(sample, it, summary = true)
+                        Spacer(Modifier.height(12.dp))
+                        val written = result
+                        if (written != null) {
+                            HeardWritten(sample, written, summary = true)
+                        } else {
+                            failed?.let {
+                                Text(it, style = HamsType.small, color = c.live)
+                                Spacer(Modifier.height(8.dp))
+                            }
+                            PrimaryButton(if (trying) "Writing…" else "Write it in this style", {
+                                trying = true
+                                failed = null
+                                scope.launch {
+                                    io { Parse.restyled(styleTry(style.id, sample)).text }
+                                        .onSuccess { result = it }
+                                        .onFailure { failed = it.message }
+                                    trying = false
+                                }
+                            }, enabled = !trying && sample.isNotBlank(), modifier = Modifier.fillMaxWidth())
                         }
                     }
                 }
             }
         }
-
-        PrimaryButton(if (trying) "Writing…" else "Write it in this style", {
-            trying = true
-            scope.launch {
-                result = io { Parse.restyled(styleTry(chosen, sample)).text }.getOrElse { it.message }
-                trying = false
-            }
-        }, enabled = !trying && sample.isNotBlank(), modifier = Modifier.fillMaxWidth())
-
-        Panel {
-            SwitchRow(
-                "A style for each app", "Casual in chats, formal in email, and so on",
-                s.appStyles, { v -> model.save { edit { put("app_styles", v) } } },
-            )
-        }
     }
+}
+
+/**
+ * A style in a few plain words. A style's `prompt` is what the AI is told, which is too long and
+ * too technical to put on a card; it is only shown for a style this list doesn't know.
+ */
+private fun plainLine(id: String): String? = when (id) {
+    "default" -> "Clear, natural writing."
+    "messaging" -> "Short and casual, for chats."
+    "email" -> "Professional, in paragraphs."
+    "code" -> "Keeps commands, names and symbols exact."
+    "docs" -> "Full sentences and paragraphs."
+    "shift_log" -> "A shift handover under set headings."
+    "inspection" -> "An inspection report under set headings."
+    "incident" -> "An incident report under set headings."
+    "mine" -> "The way you write."
+    else -> null
 }

@@ -222,8 +222,8 @@ private fun TabsLeaf() {
         Text("It floats at the bottom of every screen.", style = HamsType.written, color = c.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(4.dp))
         Place(R.drawable.ic_home, Crayon.Green, "Home", "Talk, and see what Hams wrote.")
-        Place(R.drawable.ic_book, Crayon.Sun, "Words", "Names and words it should always get right.")
-        Place(R.drawable.ic_styles, Crayon.Sky, "Styles", "How your writing should sound.")
+        Place(R.drawable.ic_meeting, Crayon.Sky, "Meetings", "Record a meeting and see who said what.")
+        Place(R.drawable.ic_book, Crayon.Sun, "Writing", "Your words, and how your writing should sound.")
         Place(R.drawable.ic_person, Crayon.Rose, "You", "Settings, colour, dark mode and help.")
     }
 }

@@ -1,6 +1,7 @@
 package com.wusla.hams.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -41,12 +42,11 @@ import com.wusla.hams.ui.components.Muted
 import com.wusla.hams.ui.components.Panel
 import com.wusla.hams.ui.components.PrimaryButton
 import com.wusla.hams.ui.components.Rule
-import com.wusla.hams.ui.components.ScreenTitle
 import com.wusla.hams.ui.theme.HamsType
 import com.wusla.hams.ui.theme.Tokens
 
 /**
- * Words (a tab): names and terms Hams should get right, fixes for words it keeps mishearing,
+ * Words (half of the Writing tab): names and terms Hams should get right, fixes for words it keeps mishearing,
  * snippets (say the trigger, get the text), and the fixes it learned and wants approved.
  */
 @Composable
@@ -63,10 +63,7 @@ fun WordsScreen(model: AppModel) {
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 136.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { ScreenTitle("Your words", "Names and terms Hams should always get right.") }
-        item {
-            Segmented(listOf("Dictionary", "Fixes", "Snippets"), section) { section = it }
-        }
+        item { Sections(listOf("Dictionary", "Fixes", "Snippets"), section) { section = it } }
 
         if (model.suggestions.isNotEmpty()) {
             item {
@@ -194,25 +191,25 @@ fun WordsScreen(model: AppModel) {
     }
 }
 
-/** A track with the chosen part lifted: Dictionary · Fixes · Snippets. */
+/** Smaller than the Words / Styles switch above it, so it reads as sitting under Words. */
 @Composable
-private fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+private fun Sections(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     val c = Tokens.colors
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.active).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEachIndexed { i, label ->
             val on = i == selected
+            val shape = RoundedCornerShape(50)
             Box(
                 Modifier
-                    .weight(1f).height(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (on) c.surface else Color.Transparent)
+                    .height(40.dp)
+                    .clip(shape)
+                    .background(if (on) c.primary else Color.Transparent)
+                    .border(1.dp, if (on) c.primary else c.border, shape)
                     .semantics { role = Role.Tab; this.selected = on }
-                    .bounceClick { onSelect(i) },
+                    .bounceClick { onSelect(i) }
+                    .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(label, style = HamsType.label, color = if (on) c.text else c.muted) }
+            ) { Text(label, style = HamsType.label, color = if (on) c.primaryInk else c.muted) }
         }
     }
 }
