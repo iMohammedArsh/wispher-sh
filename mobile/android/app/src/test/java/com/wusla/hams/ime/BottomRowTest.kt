@@ -32,4 +32,14 @@ class BottomRowTest {
         assertEquals("،", marks.before)
         assertEquals(listOf("۔", "؟"), marks.hold.take(2))
     }
+
+    @Test
+    fun theKeysMoveUpOnlyWhereThereAreButtonsUnderThem() {
+        // Arrow and globe: a 48 strip where Android asks for only 24. Back and home: 48 and 48.
+        assertEquals(32f, BottomRow.lift(24f, 48f), 0f)
+        assertEquals(8f, BottomRow.lift(48f, 48f), 0f)
+        // The thin gesture line, or nothing at all.
+        assertEquals(0f, BottomRow.lift(24f, 0f), 0f)
+        assertEquals(0f, BottomRow.lift(0f, 0f), 0f)
+    }
 }

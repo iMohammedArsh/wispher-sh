@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.tappableElement
 import kotlin.math.roundToInt
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -485,7 +488,14 @@ fun KeyboardScreen(service: HamsKeyboardService) {
 
     // The one deliberate exception to the fixed height: the window keeps its size, but while the bar
     // floats it only claims the bar's own space (see `onComputeInsets`), and its background clears.
-    Box(Modifier.fillMaxWidth().background(c.ground.copy(alpha = 1f - fold)).navigationBarsPadding().height(KEYBOARD_HEIGHT)) {
+    val density = LocalDensity.current
+    val lift = with(density) {
+        BottomRow.lift(WindowInsets.navigationBars.getBottom(density).toDp().value, WindowInsets.tappableElement.getBottom(density).toDp().value).dp
+    }
+    Box(
+        Modifier.fillMaxWidth().background(c.ground.copy(alpha = 1f - fold))
+            .navigationBarsPadding().padding(bottom = lift).height(KEYBOARD_HEIGHT),
+    ) {
         Column(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - fold }.padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 8.dp)) {
             Strip(
                 modifier = Modifier.fillMaxWidth().height(46.dp),

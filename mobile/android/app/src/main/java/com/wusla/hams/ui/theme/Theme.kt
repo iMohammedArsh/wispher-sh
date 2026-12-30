@@ -2,6 +2,7 @@ package com.wusla.hams.ui.theme
 
 import android.app.Activity
 import android.content.ContextWrapper
+import android.inputmethodservice.InputMethodService
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -153,8 +154,9 @@ fun SystemBarsFollowTheme() {
     if (!view.isInEditMode) {
         SideEffect {
             var context = view.context
-            while (context is ContextWrapper && context !is Activity) context = context.baseContext
-            val window = (context as? Activity)?.window ?: return@SideEffect
+            while (context is ContextWrapper && context !is Activity && context !is InputMethodService) context = context.baseContext
+            // The keyboard too: left alone, the phone's arrow and globe under it are white on white.
+            val window = (context as? Activity)?.window ?: (context as? InputMethodService)?.window?.window ?: return@SideEffect
             val controller = WindowCompat.getInsetsController(window, view)
             controller.isAppearanceLightStatusBars = !dark
             controller.isAppearanceLightNavigationBars = !dark

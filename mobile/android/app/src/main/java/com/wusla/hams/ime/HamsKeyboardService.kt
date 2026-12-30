@@ -41,6 +41,7 @@ import com.wusla.hams.core.SettingsDoc
 import com.wusla.hams.core.io
 import com.wusla.hams.ui.MainActivity
 import com.wusla.hams.ui.theme.HamsTheme
+import com.wusla.hams.ui.theme.SystemBarsFollowTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -310,7 +311,12 @@ class HamsKeyboardService :
             setViewTreeLifecycleOwner(this@HamsKeyboardService)
             setViewTreeSavedStateRegistryOwner(this@HamsKeyboardService)
             setViewTreeViewModelStoreOwner(this@HamsKeyboardService)
-            setContent { HamsTheme { KeyboardScreen(this@HamsKeyboardService) } }
+            setContent {
+                HamsTheme {
+                    SystemBarsFollowTheme()
+                    KeyboardScreen(this@HamsKeyboardService)
+                }
+            }
         }
     }
 
