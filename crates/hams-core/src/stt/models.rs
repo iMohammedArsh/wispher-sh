@@ -235,7 +235,7 @@ pub async fn download_cancellable(id: &str, cancel: Arc<AtomicBool>, progress: i
 
 /// Fetch `url` into `target` through `<target>.part`. `size_hint` only matters when
 /// the server doesn't say how long the file is.
-async fn fetch(
+pub(crate) async fn fetch(
     url: &str,
     target: &Path,
     size_hint: u64,

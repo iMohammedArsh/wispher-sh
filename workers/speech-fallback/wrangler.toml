@@ -44,6 +44,13 @@ MAC_POLISH_PER_DAY = "2000"
 # backup also draws on). Measure in the Cloudflare dashboard, then raise or lower it.
 POLISH_BACKUP_PER_DAY = "100"
 POLISH_BACKUP_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+# Meeting and note summaries go straight to the model above. A long meeting takes more than one
+# request. Per account, on an account's first day, and everyone together: one request of a
+# half-hour meeting was about 150 to 200 neurons, so the total keeps summaries near half of the
+# free 10,000 a day.
+SUMMARY_PER_DAY = "12"
+NEW_USER_SUMMARY_PER_DAY = "4"
+SUMMARY_TOTAL_PER_DAY = "30"
 
 # Asks the account server whether a sign-in is real. No audio or text goes there.
 [[services]]

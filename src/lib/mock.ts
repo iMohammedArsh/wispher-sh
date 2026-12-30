@@ -127,14 +127,15 @@ let notes: Note[] = [
     duration_ms: 23 * 60_000 + 14_000,
     title: "Launch review prep",
     transcript:
-      "Okay, so the main thing for Thursday is that the overlay has to feel finished. Right now the pill jumps when the preview turns on, and that's the first thing people will notice.\n\nSecond, the onboarding. Maya said the permissions step is confusing because macOS only asks for the microphone on first use, so the screen looks stuck. We should say that in words.\n\nThird, pricing isn't part of this release. We keep it free while it's local only. I'll write the release notes tonight and send the build to the testers on Wednesday.",
+      "Voice 1: Okay, so the main thing for Thursday is that the overlay has to feel finished. Right now the pill jumps when the preview turns on, and that's the first thing people will notice.\n\nMaya: And the onboarding. The permissions step is confusing because macOS only asks for the microphone on first use, so the screen looks stuck. We should say that in words.\n\nVoice 3: Is pricing part of this release?\n\nVoice 1: No. We keep it free while it's local only. I'll write the release notes tonight and send the build to the testers on Wednesday.",
     summary:
-      "Overview\nWhat has to be finished before Thursday's launch review.\nDecisions\n- Pricing stays out of this release; Hams stays free while it's local only\nAction items\n- Sam: write the release notes tonight\n- Sam: send the build to testers on Wednesday\nOpen questions\n- How should onboarding explain that macOS asks for the microphone on first use?",
+      "Overview\nWhat has to be finished before Thursday's launch review.\nDecisions\n- Pricing stays out of this release; Hams stays free while it's local only\nAction items\n- Voice 1: write the release notes tonight\n- Voice 1: send the build to testers on Wednesday\n- Maya: reword the permissions step\nOpen questions\n- How should onboarding explain that macOS asks for the microphone on first use?",
     words: 98,
     project_id: 1,
     kind: "meeting",
     suggested_project: "",
     audio_sources: "mic+system",
+    speakers: ["Voice 1", "Maya", "Voice 3"],
   },
   {
     id: 2,
@@ -150,6 +151,7 @@ let notes: Note[] = [
     kind: "voice",
     suggested_project: "Signals course",
     audio_sources: "mic",
+    speakers: [],
   },
   {
     id: 1,
@@ -163,6 +165,7 @@ let notes: Note[] = [
     kind: "voice",
     suggested_project: "",
     audio_sources: "mic",
+    speakers: [],
   },
 ];
 
@@ -185,12 +188,13 @@ export function mockOn(event: string, handler: (payload: unknown) => void): () =
 }
 const emit = (event: string, payload?: unknown) => listeners.get(event)?.forEach((h) => h(payload));
 
-let options: NoteOptions = { project_id: null, meeting: true, system_audio: true };
+let options: NoteOptions = { project_id: null, meeting: true, system_audio: true, voices: true };
+let voicesInstalled = !location.search.includes("empty");
 let recording: { started: number; timer: ReturnType<typeof setInterval> } | null = null;
 const SAID = [
-  "Okay, let's start with where the release stands.",
-  "The build is ready for testers. I'll send it on Wednesday.",
-  "We decided to keep pricing out of this one.",
+  "Voice 1: Okay, let's start with where the release stands.",
+  "Voice 2: The build is ready for testers. I'll send it on Wednesday.",
+  "Voice 1: We decided to keep pricing out of this one.",
 ];
 const status = (phase: Status["phase"], started_at = 0): Status => ({
   phase, kind: "note", locked: true, started_at, message: null, text: null, app: null, preview: false,
@@ -203,12 +207,13 @@ function finishMockNote(save: boolean) {
   const length = Date.now() - recording.started;
   recording = null;
   if (save) {
-    const transcript = SAID.join("\n\n");
+    const labelled = options.meeting && options.voices && voicesInstalled;
+    const transcript = SAID.map((line) => (labelled ? line : line.replace(/^Voice \d: /, ""))).join("\n\n");
     notes = [{
       id: Date.now(), created_at: Date.now(), duration_ms: length, title: "Release check-in", transcript,
       summary: "Decisions\n- Pricing stays out of this release\nAction items\n- Send the build to testers on Wednesday",
       words: transcript.split(/\s+/).length, project_id: options.project_id, kind: options.meeting ? "meeting" : "voice",
-      suggested_project: options.project_id === null ? "Hams launch" : "", audio_sources: options.system_audio ? "mic+system" : "mic",
+      suggested_project: options.project_id === null ? "Hams launch" : "", audio_sources: options.system_audio ? "mic+system" : "mic", speakers: labelled ? ["Voice 1", "Voice 2"] : [],
     }, ...notes];
   }
   emit("status", status(save ? "done" : "idle"));
@@ -373,6 +378,22 @@ export function mockCall(command: string, args: Record<string, unknown> = {}): u
     case "note_toggle": return toggleMockNote(args.options as NoteOptions | null);
     case "dictation_cancel": return finishMockNote(false);
     case "note_options": return options;
+    case "voices_status": return { installed: voicesInstalled, download_mb: 34 };
+    case "download_voices": {
+      voicesInstalled = true;
+      return;
+    }
+    case "note_rename_speaker": {
+      const { id, from, to } = args as { id: number; from: string; to: string };
+      notes = notes.map((n) => n.id !== id ? n : {
+        ...n,
+        transcript: n.transcript.split("\n\n").map((p) => (p.startsWith(`${from}: `) ? `${to}: ${p.slice(from.length + 2)}` : p)).join("\n\n"),
+        summary: n.summary.replaceAll(`${from}:`, `${to}:`),
+        speakers: [...new Set(n.speakers.map((s) => (s === from ? to : s)))],
+      });
+      emit("data-changed");
+      return;
+    }
     case "system_audio_available": return !location.search.includes("windows");
     case "note_set_project": notes = notes.map((n) => (n.id === args.id ? { ...n, project_id: args.projectId as number | null, suggested_project: "" } : n)); return;
     case "note_summarize": notes = notes.map((n) => (n.id === args.id ? { ...n, summary: "- A fresh summary of this note", suggested_project: "" } : n)); return;

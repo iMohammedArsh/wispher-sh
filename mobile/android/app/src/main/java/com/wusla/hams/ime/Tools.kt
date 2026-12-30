@@ -12,6 +12,7 @@ internal object Tools {
         SAVED("Saved"),
         LANGUAGES("Languages"),
         EMOJI("Emoji"),
+        ENDINGS("Endings"),
         SETTINGS("Settings"),
     }
 
@@ -24,7 +25,8 @@ internal object Tools {
     fun groups(showActions: Boolean, showRewrites: Boolean, hasStyle: Boolean): List<Group> = listOfNotNull(
         Group("Write", listOfNotNull(Tool.FIX, Tool.POLITE, Tool.MINE.takeIf { hasStyle })).takeIf { showActions && showRewrites },
         Group("Paste", listOf(Tool.CLIPBOARD, Tool.SAVED)).takeIf { showActions },
-        Group("Keyboard", listOf(Tool.LANGUAGES, Tool.EMOJI, Tool.SETTINGS)),
+        // Endings go to the AI, so their switch is where rewrites are.
+        Group("Keyboard", listOfNotNull(Tool.LANGUAGES, Tool.EMOJI, Tool.ENDINGS.takeIf { showActions && showRewrites }, Tool.SETTINGS)),
     )
 
     /**

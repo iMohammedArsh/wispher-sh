@@ -11,9 +11,10 @@ name = "hams_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
-default = ["local-stt"]
+default = ["local-stt", "voices"]
 # In-process whisper.cpp. Disable to type-check without a C++ toolchain.
 local-stt = ["hams-core/local-stt"]
+voices = ["hams-core/voices"]
 
 [build-dependencies]
 cc = "1"

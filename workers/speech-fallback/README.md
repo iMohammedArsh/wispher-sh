@@ -20,13 +20,16 @@ ended windows. Polishes and rewrites add no words; they keep their daily request
 show a button only then. The daily totals for everyone together stay.
 
 **Hams cloud polish** (`src/polish.js`) is the same door for text: `POST /v1/chat/completions` with a
-sign-in. Exactly one system and one user message in (64 KB, 8,000 and 12,000 characters at most);
+sign-in. Exactly one system and one user message in (128 KB, 8,000 and 12,000 characters at most);
 the Worker picks the model, temperature and answer length and returns only the answer's text.
 Limits per account per day, a total for the Mac, and a separate small share of the Cloudflare
 allowance (`POLISH_BACKUP_PER_DAY`, a guess to be measured). `CLOUD_POLISH = "off"` and redeploy
 turns it off for everyone. Only counts are stored (`<account>:polish`, `*mac-polish`,
 `*polish-backup` in the `usage` table); no text is saved or logged.
-The Mac gets 2.5 s to answer and, after a failure, isn't asked again for a minute. Cloudflare has a
+The Mac gets 2.5 s to answer and, after a failure, isn't asked again for a minute. A request with
+`x-hams-task: summary` (a meeting or note summary, up to 24,000 characters) skips the Mac and goes
+straight to the backup model, with its own limits (`SUMMARY_PER_DAY`, `NEW_USER_SUMMARY_PER_DAY`,
+`SUMMARY_TOTAL_PER_DAY`). Cloudflare has a
 spare model for when the first is retired or fails (error 5028).
 
 A Cloudflare Worker in front of the Hams speech server (`stt.wusla.co`). While the Mac's

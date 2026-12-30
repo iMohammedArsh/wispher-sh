@@ -792,6 +792,14 @@ class HamsKeyboardService :
         prefs.edit().putString(RECENT_EMOJI, recent.joinToString(" ")).apply()
     }
 
+    /** Words from the ending offered above the keys. They are the AI's, so My style doesn't learn them. */
+    fun addEnding(words: String) {
+        putIn.addLast(words)
+        if (putIn.size > 10) putIn.removeFirst()
+        forgetWord()
+        currentInputConnection?.commitText(words, 1)
+    }
+
     /** Text put in whole: a saved snippet, something pasted. */
     fun type(text: String) {
         putIn.addLast(text)

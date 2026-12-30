@@ -24,6 +24,8 @@
   --data-3: #4fae7c;
   --data-4: #1f7a50;
   --live: #d63a3f;
+  /* Who is speaking in a meeting: six quiet colours, for dots and bars. */
+  --voice-1: #1f7a50; --voice-2: #2f6fbd; --voice-3: #a8620c; --voice-4: #7a4bb5; --voice-5: #b23a68; --voice-6: #0f7a80;
   --negative: #b4232a;
   --pill-positive-bg: #dcf5e5; --pill-positive-ink: #0b3d22;
   --pill-negative-bg: #ffecea; --pill-negative-ink: #831c1e;
@@ -68,6 +70,7 @@
     --data-3: #2f7f52;
     --data-4: #4fb883;
     --live: #ff6b6f;
+    --voice-1: #5fcf96; --voice-2: #7fb2f0; --voice-3: #e3a85a; --voice-4: #bc9bea; --voice-5: #ec87ae; --voice-6: #5cc6cc;
     --negative: #ff8a85;
     --pill-positive-bg: #17301f; --pill-positive-ink: #7fdcaa;
     --pill-negative-bg: #34191b; --pill-negative-ink: #ff9a95;

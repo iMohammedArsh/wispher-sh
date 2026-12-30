@@ -26,3 +26,4 @@ pub mod settings;
 pub mod store;
 pub mod stt;
 pub mod text;
+pub mod voices;

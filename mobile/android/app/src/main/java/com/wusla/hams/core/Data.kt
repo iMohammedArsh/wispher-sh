@@ -109,6 +109,16 @@ object Parse {
         )
     }
 
+    fun notes(json: String): List<MeetingNote> = JSONArray(json).map {
+        val speakers = it.optJSONArray("speakers")
+        MeetingNote(
+            id = it.getLong("id"), createdAt = it.getLong("created_at"), durationMs = it.optLong("duration_ms"),
+            title = it.optString("title"), transcript = it.optString("transcript"), summary = it.optString("summary"),
+            words = it.optLong("words"), kind = it.optString("kind", "voice"),
+            speakers = List(speakers?.length() ?: 0) { i -> speakers!!.getString(i) },
+        )
+    }
+
     fun dictionary(json: String): List<DictionaryEntry> = JSONArray(json).map {
         DictionaryEntry(it.getLong("id"), it.getString("term"), it.optStringOrNull("replacement"), it.optString("source"))
     }

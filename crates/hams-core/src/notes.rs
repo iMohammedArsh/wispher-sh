@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::llm::{self, Polisher, SummaryOf, Task};
 use crate::store;
 
@@ -11,7 +11,7 @@ use crate::store;
 pub const OPTIONS_KEY: &str = "note_options";
 
 /// What the user chose when starting a note.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct NoteOptions {
@@ -20,6 +20,14 @@ pub struct NoteOptions {
     pub meeting: bool,
     /// Also record what the computer plays (the other people on a call).
     pub system_audio: bool,
+    /// Label who said what in a meeting, where the voice models are on this device.
+    pub voices: bool,
+}
+
+impl Default for NoteOptions {
+    fn default() -> Self {
+        Self { project_id: None, meeting: false, system_audio: false, voices: true }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -43,15 +51,16 @@ pub async fn summarize(
     vocabulary: &[String],
 ) -> AppResult<Summary> {
     let limit = polisher.context_words().max(200);
+    let chars = polisher.context_chars();
     let mut text = transcript.to_string();
     let mut of = SummaryOf::Recording;
     // Each round shrinks the text a lot; the bound only guards against a model that doesn't.
     for _ in 0..3 {
-        if store::word_count(&text) as usize <= limit {
+        if store::word_count(&text) as usize <= limit && text.chars().count() <= chars {
             break;
         }
         let mut parts = Vec::new();
-        for section in sections(&text, limit) {
+        for section in sections(&text, limit, chars) {
             parts.push(run(polisher, section, SummaryOf::Section, meeting, None, vocabulary).await?);
         }
         text = parts.join("\n\n");
@@ -77,29 +86,66 @@ async fn run(
     polisher.run(request).await
 }
 
-/// Split into pieces of at most `limit` words, at paragraph breaks where possible.
-fn sections(text: &str, limit: usize) -> Vec<String> {
+/// Split into pieces of at most `limit` words and about `max_chars` characters, at
+/// paragraph breaks where possible.
+fn sections(text: &str, limit: usize, max_chars: usize) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut current = String::new();
-    let mut words = 0;
+    let (mut words, mut chars) = (0, 0);
     for paragraph in text.split("\n\n") {
         let all: Vec<&str> = paragraph.split_whitespace().collect();
-        for piece in all.chunks(limit) {
-            if words + piece.len() > limit && !current.is_empty() {
+        let mut rest = all.as_slice();
+        while !rest.is_empty() {
+            // As many words as fit a section of their own; a single over-long word still goes.
+            let (mut take, mut size) = (0, 0);
+            while take < rest.len().min(limit) {
+                let next = size + rest[take].chars().count() + usize::from(take > 0);
+                if take > 0 && next > max_chars {
+                    break;
+                }
+                (take, size) = (take + 1, next);
+            }
+            let piece = &rest[..take];
+            rest = &rest[take..];
+            if !current.is_empty() && (words + take > limit || chars + 2 + size > max_chars) {
                 out.push(std::mem::take(&mut current));
-                words = 0;
+                (words, chars) = (0, 0);
             }
             if !current.is_empty() {
                 current.push_str("\n\n");
+                chars += 2;
             }
             current.push_str(&piece.join(" "));
-            words += piece.len();
+            words += take;
+            chars += size;
         }
     }
     if !current.is_empty() {
         out.push(current);
     }
     out
+}
+
+/// Small models write a heading as a bullet ("- Action items:"), which the screens would read
+/// as one more point, and "- None." under a section with nothing in it.
+fn tidy(line: &str) -> Option<&str> {
+    let plain = line.trim().trim_start_matches(['-', '•', '*', '#', ' ']).trim_end_matches(['*', ' ']);
+    let bare = plain.trim_end_matches([':', '.']);
+    if bare.eq_ignore_ascii_case("none") {
+        return None;
+    }
+    let heading = ["overview", "key points", "decisions", "action items", "open questions"].iter().any(|h| bare.eq_ignore_ascii_case(h));
+    Some(if heading { plain.trim_end_matches(':') } else { line })
+}
+
+/// "- Owner: Sara, task: send it, by: Friday" as the screens read a to-do: "- Sara: send it, by
+/// Friday". They only know a speaker who starts the line.
+fn owner_first(line: &str) -> String {
+    let Some(rest) = line.trim().strip_prefix("- Owner: ") else { return line.to_string() };
+    match rest.split_once(", ") {
+        Some((owner, task)) => format!("- {owner}: {}", task.strip_prefix("task: ").unwrap_or(task).replace(", by: ", ", by ")),
+        None => format!("- {rest}"),
+    }
 }
 
 /// Take the "Project:" line out of the reply, then split off the title.
@@ -118,6 +164,22 @@ fn parse(reply: &str, projects: Option<&[String]>) -> Summary {
             }
         })
         .collect();
+    // A small model can get stuck saying one point over and over. The same point may still
+    // stand under two headings.
+    let mut said = std::collections::HashSet::new();
+    let body: Vec<String> = body
+        .into_iter()
+        .filter_map(tidy)
+        .filter(|line| {
+            let line = line.trim();
+            if !line.starts_with("- ") {
+                said.clear();
+                return true;
+            }
+            said.insert(line.to_lowercase())
+        })
+        .map(owner_first)
+        .collect();
     let (title, body) = llm::prompts::split_summary(&body.join("\n"));
     let project = match projects {
         Some(known) if !suggested.is_empty() && !suggested.eq_ignore_ascii_case("none") && suggested.chars().count() <= 40 => {
@@ -126,6 +188,112 @@ fn parse(reply: &str, projects: Option<&[String]>) -> Summary {
         _ => String::new(),
     };
     Summary { title, body, project }
+}
+
+/// A paragraph of one person's talk is at most about this long before another starts.
+const TURN_CHARS: usize = 600;
+
+/// A meeting's pieces as one text with who said each, and the labels used. Pieces in a
+/// row by one voice share a paragraph, "Voice 1: …"; a piece with no voice (a stretch
+/// that couldn't be transcribed) stands alone. `voice` counts from 0.
+pub fn labelled(pieces: &[(Option<usize>, &str)]) -> (String, Vec<String>) {
+    let name = |voice: usize| format!("Voice {}", voice + 1);
+    let mut paragraphs: Vec<(Option<usize>, String)> = Vec::new();
+    for &(voice, text) in pieces {
+        match paragraphs.last_mut() {
+            Some((last, paragraph))
+                if voice.is_some() && *last == voice && !(paragraph.chars().count() >= TURN_CHARS && paragraph.ends_with(['.', '?', '!'])) =>
+            {
+                paragraph.push(' ');
+                paragraph.push_str(text);
+            }
+            _ => paragraphs.push((voice, text.to_string())),
+        }
+    }
+    let mut used: Vec<usize> = paragraphs.iter().filter_map(|(v, _)| *v).collect();
+    used.sort_unstable();
+    used.dedup();
+    let text: Vec<String> = paragraphs
+        .into_iter()
+        .map(|(voice, paragraph)| match voice {
+            Some(voice) => format!("{}: {paragraph}", name(voice)),
+            None => paragraph,
+        })
+        .collect();
+    (text.join("\n\n"), used.into_iter().map(name).collect())
+}
+
+/// The label a paragraph starts with, if it is one of the meeting's, and what was said.
+fn split_label<'a>(paragraph: &'a str, speakers: &[String]) -> Option<(&'a str, &'a str)> {
+    speakers.iter().find_map(|s| {
+        let said = paragraph.strip_prefix(s.as_str())?.strip_prefix(": ")?;
+        Some((&paragraph[..s.len()], said))
+    })
+}
+
+/// Only what was said.
+pub fn without_labels(transcript: &str, speakers: &[String]) -> String {
+    if speakers.is_empty() {
+        return transcript.to_string();
+    }
+    transcript.split("\n\n").map(|p| split_label(p, speakers).map_or(p, |(_, said)| said)).collect::<Vec<_>>().join("\n\n")
+}
+
+/// Words said (the labels aren't words anyone spoke).
+pub fn words(transcript: &str, speakers: &[String]) -> i64 {
+    store::word_count(&without_labels(transcript, speakers))
+}
+
+/// A note with one voice renamed.
+pub struct Renamed {
+    pub transcript: String,
+    pub summary: String,
+    pub speakers: Vec<String>,
+}
+
+const NAME_CHARS: usize = 40;
+
+pub fn rename_speaker(note: &store::Note, from: &str, to: &str) -> AppResult<Renamed> {
+    let to = to.trim();
+    if to.is_empty() || to.chars().count() > NAME_CHARS || to.contains(':') || to.chars().any(char::is_control) {
+        return Err(AppError::Other(format!("A name needs 1 to {NAME_CHARS} characters, and no colon.")));
+    }
+    if !note.speakers.iter().any(|s| s == from) {
+        return Err(AppError::Other("That voice isn't in this meeting.".into()));
+    }
+    let transcript = note
+        .transcript
+        .split("\n\n")
+        .map(|p| match split_label(p, &note.speakers) {
+            Some((label, said)) if label == from => format!("{to}: {said}"),
+            _ => p.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let mut speakers: Vec<String> = Vec::new();
+    for speaker in note.speakers.iter().map(|s| if s == from { to } else { s.as_str() }) {
+        if !speakers.iter().any(|s| s == speaker) {
+            speakers.push(speaker.to_string());
+        }
+    }
+    Ok(Renamed { transcript, summary: replace_name(&note.summary, from, to), speakers })
+}
+
+/// `from` replaced where it stands as a name of its own: "Voice 1" is not in "Voice 10".
+fn replace_name(text: &str, from: &str, to: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    for (at, found) in text.match_indices(from) {
+        let before = text[..at].chars().next_back();
+        let after = text[at + found.len()..].chars().next();
+        if before.is_none_or(|c| !c.is_alphanumeric()) && after.is_none_or(|c| !c.is_alphanumeric()) {
+            out.push_str(&text[done..at]);
+            out.push_str(to);
+            done = at + found.len();
+        }
+    }
+    out.push_str(&text[done..]);
+    out
 }
 
 /// A short title from the start of the transcript, for notes without an AI summary.
@@ -179,6 +347,37 @@ mod tests {
         Fake { limit, asked: Mutex::new(Vec::new()), last_reply: reply.into() }
     }
 
+    #[test]
+    fn a_to_do_starts_with_who_will_do_it() {
+        let reply = "Sync\n\nAction items\n- Owner: Sara, task: send it, by: Friday\n- Owner: Ravi, fix it, by Thursday\n- Ravi: test it";
+        assert_eq!(parse(reply, None).body, "Action items\n- Sara: send it, by Friday\n- Ravi: fix it, by Thursday\n- Ravi: test it");
+    }
+
+    #[test]
+    fn a_point_repeated_under_one_heading_is_kept_once() {
+        let reply = "Sync\n\nKey points\n- Ship Monday\n- Ship Monday\n- ship monday\nDecisions\n- Ship Monday";
+        assert_eq!(parse(reply, None).body, "Key points\n- Ship Monday\nDecisions\n- Ship Monday");
+    }
+
+    #[test]
+    fn headings_written_as_bullets_are_headings_again() {
+        let reply = "Weekly sync\n\n- Overview:\n- We met.\n**Action items:**\n- Ravi: fix it\n- Open questions:\n- None.";
+        let summary = parse(reply, None);
+        assert_eq!(summary.title, "Weekly sync");
+        assert_eq!(summary.body, "Overview\n- We met.\nAction items\n- Ravi: fix it\nOpen questions");
+    }
+
+    #[test]
+    fn a_section_stays_under_the_character_limit_however_long_the_words() {
+        // 40 words of 20 characters: 20 words fit by count, but only 9 by size.
+        let word = "a".repeat(20);
+        let text = [word.as_str(); 40].join(" ");
+        let parts = sections(&text, 20, 200);
+        assert!(parts.iter().all(|p| p.chars().count() <= 200), "{:?}", parts.iter().map(|p| p.len()).collect::<Vec<_>>());
+        assert_eq!(parts.iter().map(|p| p.split_whitespace().count()).sum::<usize>(), 40);
+        assert_eq!(sections(&text, 20, usize::MAX).len(), 2);
+    }
+
     #[tokio::test]
     async fn a_long_recording_is_summarised_in_parts() {
         let polisher = fake(300, "Weekly sync\n\n- All of it\nProject: launch");
@@ -207,6 +406,51 @@ mod tests {
         let summary = parse("Overview\nWe met.\nDecisions\n- Ship", None);
         assert_eq!(summary.title, "");
         assert!(summary.body.starts_with("Overview"));
+    }
+
+    fn meeting(transcript: &str, summary: &str, speakers: &[&str]) -> store::Note {
+        store::Note {
+            id: 1,
+            created_at: 0,
+            duration_ms: 0,
+            title: String::new(),
+            transcript: transcript.into(),
+            summary: summary.into(),
+            words: 0,
+            project_id: None,
+            kind: "meeting".into(),
+            suggested_project: String::new(),
+            audio_sources: "mic".into(),
+            speakers: speakers.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn a_meeting_reads_as_who_said_what() {
+        let (text, speakers) = labelled(&[(Some(0), "Can we ship?"), (Some(0), "On Friday."), (Some(1), "Not yet."), (None, "[lost]"), (Some(0), "Monday.")]);
+        assert_eq!(text, "Voice 1: Can we ship? On Friday.\n\nVoice 2: Not yet.\n\n[lost]\n\nVoice 1: Monday.");
+        assert_eq!(speakers, ["Voice 1", "Voice 2"]);
+        assert_eq!(words(&text, &speakers), 9);
+        assert_eq!(without_labels("Note: keep this", &speakers), "Note: keep this");
+    }
+
+    #[test]
+    fn naming_a_voice_changes_its_lines_and_the_summary() {
+        let note = meeting(
+            "Voice 1: ship it\n\nVoice 2: no\n\nVoice 1: fine",
+            "- Voice 1: send the build\n- Voice 10 and Voice 1's notes",
+            &["Voice 1", "Voice 2"],
+        );
+        let named = rename_speaker(&note, "Voice 1", " Ravi ").unwrap();
+        assert_eq!(named.transcript, "Ravi: ship it\n\nVoice 2: no\n\nRavi: fine");
+        assert_eq!(named.summary, "- Ravi: send the build\n- Voice 10 and Ravi's notes");
+        assert_eq!(named.speakers, ["Ravi", "Voice 2"]);
+        // One person taken for two: naming the second as the first joins them.
+        let joined = rename_speaker(&note, "Voice 2", "Voice 1").unwrap();
+        assert_eq!(joined.speakers, ["Voice 1"]);
+        assert!(rename_speaker(&note, "Voice 1", "a: b").is_err());
+        assert!(rename_speaker(&note, "Voice 1", "  ").is_err());
+        assert!(rename_speaker(&note, "Voice 3", "Sam").is_err());
     }
 
     #[test]

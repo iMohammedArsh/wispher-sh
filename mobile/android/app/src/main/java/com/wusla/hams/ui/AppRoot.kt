@@ -71,6 +71,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.wusla.hams.core.Downloads
 import com.wusla.hams.core.GuidePrefs
 import com.wusla.hams.core.Hams
+import com.wusla.hams.core.Phase
 import com.wusla.hams.ui.components.Mark
 import com.wusla.hams.ui.components.Muted
 import com.wusla.hams.ui.components.Panel
@@ -80,6 +81,7 @@ import com.wusla.hams.ui.components.ScreenTitle
 import com.wusla.hams.ui.screens.GuideScreen
 import com.wusla.hams.ui.screens.HomePage
 import com.wusla.hams.ui.screens.HomeScreen
+import com.wusla.hams.ui.screens.MeetingsScreen
 import com.wusla.hams.ui.screens.OnboardingScreen
 import com.wusla.hams.ui.screens.SettingsScreen
 import com.wusla.hams.ui.screens.SignInScreen
@@ -91,6 +93,7 @@ import kotlinx.coroutines.delay
 
 enum class Tab(val label: String, val icon: Int) {
     Home("Home", R.drawable.ic_home),
+    Meetings("Meetings", R.drawable.ic_meeting),
     Words("Words", R.drawable.ic_book),
     Styles("Styles", R.drawable.ic_styles),
     You("You", R.drawable.ic_person),
@@ -146,6 +149,10 @@ fun AppRoot(section: String?, onSectionHandled: () -> Unit, requestMic: ((Boolea
         }
         if (section != null) onSectionHandled()
     }
+    // A meeting being recorded is what the app is for right now: open on it (also from its notification).
+    val meeting by Hams.meeting.collectAsState()
+    val meetingOn = meeting?.phase.let { it != null && it != Phase.DONE && it != Phase.ERROR }
+    LaunchedEffect(meetingOn) { if (meetingOn) { tab = Tab.Meetings; settingsArea = null } }
     // Android back: out of a settings area first, then back to Home, then to Home's first page.
     BackHandler(enabled = settingsArea != null || tab != Tab.Home || homePage != HomePage.Words) {
         when {
@@ -184,6 +191,7 @@ fun AppRoot(section: String?, onSectionHandled: () -> Unit, requestMic: ((Boolea
                             Tab.Home -> HomeScreen(model, homePage, { homePage = it }, requestMic) { a ->
                                 when (a) { "guide" -> guideAsked = true; "words" -> tab = Tab.Words; "styles" -> tab = Tab.Styles; else -> { tab = Tab.You; settingsArea = a } }
                             }
+                            Tab.Meetings -> MeetingsScreen(model, requestMic) { a -> tab = Tab.You; settingsArea = a }
                             Tab.Words -> WordsScreen(model)
                             Tab.Styles -> StylesScreen(model)
                             Tab.You -> SettingsScreen(model, area, requestMic) { next ->
@@ -192,7 +200,8 @@ fun AppRoot(section: String?, onSectionHandled: () -> Unit, requestMic: ((Boolea
                         }
                     }
                 }
-                TabBar(tab, model.suggestions.size, Modifier.align(Alignment.BottomCenter)) {
+                // The recording screen is the whole screen: its own buttons are at the bottom.
+                if (!(meetingOn && tab == Tab.Meetings)) TabBar(tab, model.suggestions.size, Modifier.align(Alignment.BottomCenter)) {
                     // Tapping the tab you're on goes back to its first page.
                     if (it == tab) {
                         settingsArea = null

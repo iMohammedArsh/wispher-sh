@@ -6,14 +6,21 @@
 // AI when that can't answer. The sign-in never travels past this Worker, and the account
 // server never sees any text. Nothing is saved or logged except one count per day.
 //
+// A meeting or note summary (`x-hams-task: summary`) is long and the Hams server's small model
+// gets its facts wrong, so it goes straight to Cloudflare, with daily limits of its own so
+// summaries can't use up what dictations need.
+//
 // This is a door to a language model, so it is narrow on purpose: exactly one system and one
 // user message in, limits on both, and the Worker (not the caller) picks the model, the
 // temperature and the length of the answer. Only the answer's text is sent back.
 import { charge, DAY, fail, json, userFor } from "./cloud.js";
 
-export const MAX_POLISH_BODY = 64 * 1024;
+export const MAX_POLISH_BODY = 128 * 1024;
 const MAX_SYSTEM = 8000; // characters; the app's longest instructions are well under this
 const MAX_USER = 12000; // about 1,900 words, past the 1,500 the app sends at a time
+// The app sends a summary at most 20,000 characters at a time (tags and escaping add a little).
+const MAX_SUMMARY_USER = 24000;
+const MAX_SUMMARY_TOKENS = 1536;
 const MAX_ANSWER = 16000;
 // Cloudflare retires models (error 5028), so there is a spare for when the first one fails.
 const BACKUP_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
@@ -62,7 +69,7 @@ async function fromCloudflare(env, messages, limit) {
 }
 
 /** The system and user text of an upload, or null when it is anything but exactly those. */
-export function readMessages(body) {
+export function readMessages(body, maxUser = MAX_USER) {
   let parsed;
   try {
     parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
@@ -75,7 +82,7 @@ export function readMessages(body) {
   if (system?.role !== "system" || user?.role !== "user") return null;
   if (typeof system.content !== "string" || typeof user.content !== "string") return null;
   if (!system.content.trim() || !user.content.trim()) return null;
-  if (system.content.length > MAX_SYSTEM || user.content.length > MAX_USER) return null;
+  if (system.content.length > MAX_SYSTEM || user.content.length > maxUser) return null;
   return { system: system.content, user: user.content };
 }
 
@@ -89,6 +96,21 @@ const reply = (content) => json({ choices: [{ message: { role: "assistant", cont
 function contentOf(answer) {
   const content = answer?.choices?.[0]?.message?.content;
   return typeof content === "string" && content.trim() ? content : null;
+}
+
+/** A summary, or one part of a long one: counted apart and written by the big model only. */
+async function summarize(env, userId, isNew, messages, limit) {
+  const allowance = Number(isNew ? (env.NEW_USER_SUMMARY_PER_DAY ?? 4) : (env.SUMMARY_PER_DAY ?? 12));
+  if (!(await charge(env, `${userId}:summary`, 1, allowance))) {
+    return fail(429, isNew
+      ? "You've used today's Hams cloud summaries. New accounts get fewer on their first day; they come back at midnight UTC."
+      : "You've used today's Hams cloud summaries. They come back at midnight UTC.");
+  }
+  if (!(await charge(env, "*summary", 1, Number(env.SUMMARY_TOTAL_PER_DAY ?? 30)))) {
+    return fail(503, "Today's free Hams cloud summaries are used up.");
+  }
+  const content = await fromCloudflare(env, messages, limit);
+  return content ? reply(content) : fail(503, "Hams cloud can't write summaries right now.");
 }
 
 /**
@@ -106,18 +128,20 @@ export async function polish(request, body, env, token, { mac }) {
   if (!user) return fail(401, "The server refused the token.");
   if (env.CLOUD_POLISH !== "on" || !env.HAMS_TOKEN) return fail(503, "Hams cloud polish is switched off for now.");
 
-  const text = readMessages(body);
+  const summary = request.headers.get("x-hams-task") === "summary";
+  const text = readMessages(body, summary ? MAX_SUMMARY_USER : MAX_USER);
   if (!text) return fail(400, "Hams cloud polish takes one system and one user message.");
 
   // Accounts are free, so a new one starts small: making many doesn't buy much.
   const isNew = user.createdAt > Date.now() / 1000 - DAY;
   const allowance = Number(isNew ? (env.NEW_USER_POLISH_PER_DAY ?? 30) : (env.POLISH_PER_DAY ?? 200));
-  const limit = answerLimit(text.user);
+  const limit = summary ? Math.min(MAX_SUMMARY_TOKENS, words(text.user) * 3 + 64) : answerLimit(text.user);
   const messages = [
     { role: "system", content: text.system },
     { role: "user", content: text.user },
   ];
   try {
+    if (summary) return await summarize(env, user.id, isNew, messages, limit);
     if (!(await charge(env, `${user.id}:polish`, 1, allowance))) {
       return fail(429, isNew
         ? "New accounts get fewer Hams cloud polishes on their first day. They come back at midnight UTC."

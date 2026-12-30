@@ -25,6 +25,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import kotlin.math.roundToInt
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -180,6 +185,9 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     // The sentence "My way" is offered for, and the AI's version of it once asked for.
     var sentence by remember(editor.field) { mutableStateOf<String?>(null) }
     var preview by remember(editor.field) { mutableStateOf<Preview?>(null) }
+    // The ending shown for the sentence being typed, and the sentence the last one was asked for.
+    var ending by remember(editor.field) { mutableStateOf<Ending?>(null) }
+    var endingAsked by remember(editor.field) { mutableStateOf<String?>(null) }
     var emojiOpen by remember(editor.field) { mutableStateOf(false) }
     var clipboardOpen by remember(editor.field) { mutableStateOf(false) }
     var toolsOpen by remember(editor.field) { mutableStateOf(false) }
@@ -199,6 +207,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     // The pack only writes English but the user speaks other languages: not dismissible for good.
     var needsMultilingual by remember { mutableStateOf(false) }
     val tipPrefs = remember { service.getSharedPreferences("hams_keyboard", android.content.Context.MODE_PRIVATE) }
+    var endingsOn by remember { mutableStateOf(tipPrefs.getBoolean("endings", false)) }
 
     // After each dictation (history is written right after delivery), refresh the strip.
     LaunchedEffect(dataVersion, status.phase, ready) {
@@ -336,12 +345,32 @@ fun KeyboardScreen(service: HamsKeyboardService) {
     // A pause after typing a sentence brings up "My way". Nothing is sent until it is tapped.
     val mayRewrite = typing && !numbers && keyed && aiReady && account != null && !recording &&
         editor.suggests && !editor.private && !editor.hasSelection && KeyboardMode.micShown(editor.kind)
-    LaunchedEffect(typed, editor.cursor, editor.field, mayRewrite) {
+    LaunchedEffect(typed, editor.cursor, editor.field, mayRewrite, endingsOn) {
         sentence = null
         preview = null
+        // An ending on screen shortens as they type along, and goes when their words part from it.
+        ending?.let { open ->
+            val now = if (mayRewrite && endingsOn) service.typedSentence() else null
+            if (now != null && Finish.pieces(open.asked, open.text, now).isNotEmpty()) {
+                ending = open.copy(now = now)
+                return@LaunchedEffect
+            }
+            ending = null
+        }
         if (mayRewrite) {
             delay(MyWay.PAUSE_MS)
-            sentence = service.typedSentence()
+            val asked = service.typedSentence()
+            sentence = asked
+            if (!endingsOn || asked == null || asked == endingAsked || !Finish.worthAsking(asked)) return@LaunchedEffect
+            val today = java.time.LocalDate.now().toEpochDay()
+            val usedDay = tipPrefs.getLong("endings_day", 0)
+            val used = tipPrefs.getInt("endings_used", 0)
+            if (!Finish.allowed(today, usedDay, used)) return@LaunchedEffect
+            tipPrefs.edit().putLong("endings_day", today).putInt("endings_used", if (usedDay == today) used + 1 else 1).apply()
+            // Nobody asked for this by hand, so a failure says nothing.
+            val words = io { suggestEnding(asked) }.getOrNull()
+            endingAsked = asked
+            if (words != null) ending = Ending(asked, words, asked)
         }
     }
     // In the person's own style once Hams knows it; until then only the mistakes are fixed.
@@ -376,6 +405,12 @@ fun KeyboardScreen(service: HamsKeyboardService) {
         when (tool) {
             Tools.Tool.LANGUAGES -> picker = true
             Tools.Tool.EMOJI -> { presses.flush(); emojiOpen = true }
+            Tools.Tool.ENDINGS -> {
+                endingsOn = !endingsOn
+                tipPrefs.edit().putBoolean("endings", endingsOn).apply()
+                // Turning it on says what leaves the phone.
+                say(if (endingsOn) "When you pause, your sentence goes to the AI to suggest an ending." else "Endings are off.")
+            }
             Tools.Tool.SETTINGS -> service.openApp(null)
             else -> Unit
         }
@@ -481,6 +516,14 @@ fun KeyboardScreen(service: HamsKeyboardService) {
                 myWay = if (sentence != null && offer.asked == 0) if (hasStyle) "✨ My way" else "✨ Fix" else null,
                 myWayBusy = busy == myWay,
                 onMyWay = ::askMyWay,
+                ending = ending?.let { Finish.pieces(it.asked, it.text, it.now) }.orEmpty(),
+                onAddEnding = { words ->
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    // Only onto the sentence it was offered for.
+                    if (service.typedSentence() == ending?.now) service.addEnding(words) else ending = null
+                    edited()
+                },
+                onDismissEnding = { ending = null },
                 preview = preview?.rewritten?.trim(),
                 onUsePreview = ::usePreview,
                 onDismissPreview = { preview = null; sentence = null },
@@ -623,6 +666,7 @@ fun KeyboardScreen(service: HamsKeyboardService) {
             ToolsPanel(
                 groups = Tools.groups(KeyboardMode.micShown(editor.kind), !editor.private, hasStyle),
                 changed = changed,
+                endings = endingsOn,
                 onPick = ::useTool,
                 onClose = { toolsOpen = false },
             )
@@ -713,6 +757,10 @@ private fun Strip(
     myWay: String?,
     myWayBusy: Boolean,
     onMyWay: () -> Unit,
+    /** The words that might end that sentence, shown before anything is added. */
+    ending: List<Finish.Piece>,
+    onAddEnding: (String) -> Unit,
+    onDismissEnding: () -> Unit,
     /** The AI's version of that sentence, shown before anything is replaced. */
     preview: String?,
     onUsePreview: () -> Unit,
@@ -749,6 +797,7 @@ private fun Strip(
                 }
             }
             preview != null -> PreviewCard(preview, onUsePreview, onDismissPreview, Modifier.weight(1f))
+            ending.isNotEmpty() -> EndingCard(ending, onAddEnding, onDismissEnding, Modifier.weight(1f))
             choices.isNotEmpty() -> {
                 // The button takes a word's room.
                 ChoiceRow(if (myWay != null) fewer(choices) else choices, onChoice, Modifier.weight(1f))
@@ -806,6 +855,47 @@ private data class Choice(val word: String, val fix: Boolean, val emoji: Boolean
 private fun fewer(choices: List<Choice>): List<Choice> {
     val emoji = choices.firstOrNull { it.emoji }
     return if (emoji == null) choices.take(2) else choices.filterNot { it.emoji }.take(1) + emoji
+}
+
+/** An ending on offer: what was in the box when it was asked for, the words, and the box now. */
+private data class Ending(val asked: String, val text: String, val now: String)
+
+/** How the sentence might end. Tapping a word adds everything up to it, so the last adds it all. */
+@Composable
+private fun EndingCard(pieces: List<Finish.Piece>, onAdd: (String) -> Unit, onDismiss: () -> Unit, modifier: Modifier) {
+    val c = Tokens.colors
+    Row(modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(12.dp))
+                .background(c.active)
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("…", style = HamsType.body, color = c.muted)
+            pieces.forEach { piece ->
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .clickable(onClickLabel = "Add up to here") { onAdd(piece.insert) }
+                        .padding(horizontal = 3.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(piece.label, style = HamsType.body, color = c.text, maxLines = 1) }
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .semantics { contentDescription = "Hide the suggestion" }
+                .clickable(onClick = onDismiss),
+            contentAlignment = Alignment.Center,
+        ) { Text("✕", style = HamsType.body, color = c.text) }
+    }
 }
 
 /** A sentence as the AI would write it: tap it to use it. A long one scrolls. */
@@ -1579,13 +1669,7 @@ private fun TypingRow(
     onNotice: (String) -> Unit,
     onEmoji: () -> Unit,
 ) {
-    // In an email or web address the comma's place holds what those need.
-    val comma = when (editor.kind) {
-        FieldKind.EMAIL -> "@"
-        FieldKind.URL -> "/"
-        else -> layout.comma
-    }
-    val stop = if (KeyboardMode.wantsLatin(editor.kind)) "." else layout.stop
+    val marks = BottomRow.marks(editor.kind, numbers, layout.comma, layout.stop)
     fun type(text: String) {
         service.key(text, english, layout.stop)
         onTyped()
@@ -1599,10 +1683,90 @@ private fun TypingRow(
             description = (if (otherScript != null) "Switch to $otherScript letters." else "Dictation language: $language. Tap to change it.") + " Hold for emoji.",
             onLongPress = onEmoji, onTap = if (otherScript != null) onOtherScript else onLanguage,
         )
-        Key(comma, Modifier.weight(0.9f), presses = presses) { type(comma) }
-        SpaceKey(presses, service, editor, ready, working, layout.name, Modifier.weight(3.9f), onSpace = { type(" ") }, onNotice = onNotice)
-        Key(stop, Modifier.weight(0.9f), presses = presses) { type(stop) }
+        if (marks.hold.isEmpty()) {
+            Key(marks.before, Modifier.weight(0.9f), presses = presses) { type(marks.before) }
+        } else {
+            MarkKey(marks.before, marks.hold, presses, Modifier.weight(0.9f), ::type)
+        }
+        // With one mark, the space bar takes the other's room.
+        SpaceKey(presses, service, editor, ready, working, layout.name, Modifier.weight(if (marks.after == null) 4.8f else 3.9f), onSpace = { type(" ") }, onNotice = onNotice)
+        marks.after?.let { after -> Key(after, Modifier.weight(0.9f), presses = presses) { type(after) } }
         EnterKey(service, editor, Modifier.weight(1.3f), presses, english)
+    }
+}
+
+/**
+ * The one punctuation key: a tap types [mark], holding it opens [more] above, and sliding picks
+ * one. Lifting without sliding takes the first, which is the full stop.
+ */
+@Composable
+private fun RowScope.MarkKey(mark: String, more: List<String>, presses: Presses, modifier: Modifier, onType: (String) -> Unit) {
+    val c = Tokens.colors
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val type by rememberUpdatedState(onType)
+    val tapped by rememberUpdatedState(mark)
+    val held by rememberUpdatedState(more)
+    var chosen by remember { mutableStateOf<Int?>(null) }
+    var left by remember { mutableStateOf(0f) }
+    val cell = with(density) { 38.dp.toPx() }
+    // How far the choices move left so that they all fit on the screen.
+    val shift = minOf(0f, view.width - left - cell * more.size)
+    Box(modifier.fillMaxHeight().onGloballyPositioned { left = it.positionInRoot().x }) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(HamsShape.key + 2.dp))
+                .background(c.surface)
+                .semantics {
+                    contentDescription = "$mark Hold for more marks."
+                    onClick { type(tapped); true }
+                }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        val press = presses.down { type(chosen?.let { held.getOrNull(it) } ?: tapped) }
+                        if (withTimeoutOrNull(350) { waitUntilUp() } == null) {
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            chosen = 0
+                            while (true) {
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                chosen = ((change.position.x - down.position.x) / cell).roundToInt().coerceIn(0, held.lastIndex)
+                                change.consume()
+                            }
+                        }
+                        press.finish()
+                        chosen = null
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(more.first(), style = HamsType.small, color = c.muted, modifier = Modifier.align(Alignment.TopEnd).padding(end = 6.dp))
+            Text(mark, style = HamsType.heading, color = c.text)
+        }
+        chosen?.let { pick ->
+            Row(
+                Modifier
+                    // Its own size, above the key and outside it.
+                    .layout { measurable, _ ->
+                        val placed = measurable.measure(Constraints())
+                        layout(0, 0) { placed.place(shift.roundToInt(), -placed.height - 4.dp.roundToPx()) }
+                    }
+                    .size(with(density) { (cell * more.size).toDp() }, 44.dp)
+                    .clip(RoundedCornerShape(HamsShape.key))
+                    .background(c.surface)
+                    .border(1.dp, c.border, RoundedCornerShape(HamsShape.key)),
+            ) {
+                more.forEachIndexed { i, label ->
+                    Box(
+                        Modifier.weight(1f).fillMaxHeight().background(if (i == pick) c.primary else c.surface),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(label, style = HamsType.heading, color = if (i == pick) c.primaryInk else c.text) }
+                }
+            }
+        }
     }
 }
 

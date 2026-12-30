@@ -32,6 +32,7 @@ export type Snippet = Rust.Snippet;
 export type Suggestion = Rust.Suggestion;
 export type ModelStatus = Rust.ModelStatus;
 export type ModelProgress = Rust.ModelProgress;
+export type VoicesStatus = Rust.VoicesStatus;
 export type StyleInfo = Rust.StyleInfo;
 export type StyleView = Rust.StyleView_Serialize;
 export type Permissions = Rust.Permissions;
@@ -90,6 +91,10 @@ export const api = {
   notes: (query = "") => call<Note[]>("notes", { query }),
   noteRename: (id: number, title: string) => call<void>("note_rename", { id, title }),
   noteDelete: (id: number) => call<void>("note_delete", { id }),
+  /** Gives a meeting's "Voice 1" a name. Naming it as another voice joins the two. */
+  noteRenameSpeaker: (id: number, from: string, to: string) => call<void>("note_rename_speaker", { id, from, to }),
+  voicesStatus: () => call<VoicesStatus>("voices_status"),
+  downloadVoices: () => call<void>("download_voices"),
   cancel: () => call<void>("dictation_cancel"),
   microphones: () => call<string[]>("list_microphones"),
   models: () => call<ModelStatus[]>("list_models"),

@@ -77,9 +77,10 @@ Top questions: the app collects user data: **yes**. All of it encrypted in trans
 | Messages: Emails | yes | no | yes | optional | App functionality; Personalization |
 | Messages: Other in-app messages | yes | no | yes | optional | App functionality; Personalization |
 | App activity: Other user-generated content (dictionary words, My style description) | yes | no | **no** (the description is stored) | optional | App functionality; Personalization |
-| App activity: Other actions (cloud words and rewrites used per day) | yes | no | no | optional | App functionality; Fraud prevention and security |
+| App activity: Other actions (cloud words, rewrites and summaries used per day) | yes | no | no | optional | App functionality; Fraud prevention and security |
 
 - **Why all three message types:** Hams is a keyboard, so what someone writes in a texting, mail or chat app can be what they ask it to rewrite, or what My style studies.
+- **Meetings (written 2026-12-30, not released):** meeting audio is *Voice or sound recordings* and may hold other people’s voices; a transcript and voice names sent for a summary are *Other user-generated content*. Voice measures used to tell speakers apart never leave the phone, so they are not collected. Endings sends a typed sentence without a tap once switched on: covered by the message types above, still optional.
 - **Why nothing is "shared":** Cloudflare and Resend work for us (service providers). An AI provider or server of the user's own is their choice, made in the app.
 - **Note 1:** the one exception is a user's own server on their home network, if they type an `http://` address. Everything sent to us or an AI company is HTTPS.
 - **Usage counts:** the PostHog key is empty, so nothing is collected. Before a build with a key goes out, add **App activity: App interactions** and count **Device or other IDs** for **Analytics** too, both optional.
@@ -88,9 +89,9 @@ Google's wording decides: https://support.google.com/googleplay/android-develope
 
 ## Before you press "Send for review"
 
-1. **Privacy page.** Live with today's wording (published 2026-12-25).
+1. **Privacy page.** Wording for meetings, summaries and Endings was written on 2026-12-30 and is **not published**: the live page is the 2026-12-25 one. Publish it before the release, and set the effective date to that day.
 2. **Data safety.** The table above.
 3. **App access.** Sign-in is required, so reviewers need the test login (kept outside the repo).
-4. **Foreground service permission** (microphone), if the console asks: "Keeps recording a dictation the user started when the keyboard is hidden, for example when they switch apps. A notification with Stop and Cancel shows the whole time." It asks for a short screen recording of that.
+4. **Foreground service permission** (microphone), if the console asks: "Keeps recording a dictation the user started when the keyboard is hidden, for example when they switch apps, and records a meeting the user started, also with the screen off. A notification shows the whole time, with Stop and Cancel for a dictation and Finish and Pause for a meeting." It asks for a short screen recording of that.
 5. **Hams cloud.** While the Hams server is off, everyone shares 100 rewrites a day. Start it, or raise the limit, before testers try Mine.
 6. Put the release on a testing track first.

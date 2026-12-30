@@ -27,6 +27,8 @@ use hams_core::input::{Binding, HotkeyAction};
 use hams_core::llm::styles::Style;
 use hams_core::llm::{self, LlmClient, Polisher, Task};
 use hams_core::mystyle::Wrote;
+use hams_core::notes::{self, NoteOptions};
+use hams_core::voices;
 use hams_core::rules;
 use hams_core::settings::{AiProvider, DeliveryMode, SecretCache, SecretStore, Settings, SettingsStore, SpeechEngine};
 use hams_core::store::Store;
@@ -129,6 +131,8 @@ pub struct DictationStatus {
     pub preview: bool,
     /// On an error: the recording is still here, and `retry()` would send it once more.
     pub can_retry: bool,
+    /// The note being recorded or written is a meeting.
+    pub meeting: bool,
 }
 
 impl From<&controller::Status> for DictationStatus {
@@ -156,6 +160,7 @@ impl From<&controller::Status> for DictationStatus {
             app: status.app.clone(),
             preview: status.preview,
             can_retry: status.can_retry,
+            meeting: status.meeting,
         }
     }
 }
@@ -238,6 +243,8 @@ pub trait Host: Send + Sync {
     fn on_level(&self, level: f32);
     /// Live preview text while recording (when enabled).
     fn on_partial(&self, text: String);
+    /// The transcript so far of the meeting or voice note being recorded.
+    fn on_note_progress(&self, text: String);
     /// History, the dictionary or settings changed.
     fn on_data_changed(&self);
     /// Someone signed in or out, or the account's details changed.
@@ -282,20 +289,36 @@ impl MicControl for HostMic {
     }
 }
 
-struct HostUi(Arc<dyn Host>);
+struct HostUi {
+    host: Arc<dyn Host>,
+    /// A meeting or voice note is being recorded or written.
+    noting: Arc<AtomicBool>,
+}
 
 impl Ui for HostUi {
     fn status(&self, status: &controller::Status) {
-        self.0.on_status(status.into());
+        let mut out = DictationStatus::from(status);
+        // A discarded note ends on a plain "idle": it is still the note's.
+        if out.phase == Phase::Idle && self.noting.load(std::sync::atomic::Ordering::SeqCst) {
+            out.kind = DictationKind::Note;
+        }
+        if out.kind == DictationKind::Note {
+            let going = matches!(out.phase, Phase::Recording | Phase::Transcribing | Phase::Polishing);
+            self.noting.store(going, std::sync::atomic::Ordering::SeqCst);
+        }
+        self.host.on_status(out);
     }
     fn level(&self, level: f32) {
-        self.0.on_level(level);
+        self.host.on_level(level);
     }
     fn partial(&self, text: &str) {
-        self.0.on_partial(text.to_string());
+        self.host.on_partial(text.to_string());
+    }
+    fn note_progress(&self, text: &str) {
+        self.host.on_note_progress(text.to_string());
     }
     fn data_changed(&self) {
-        self.0.on_data_changed();
+        self.host.on_data_changed();
     }
 }
 
@@ -634,6 +657,7 @@ pub struct HamsEngine {
     routed: Arc<Routed>,
     host: Arc<dyn Host>,
     recording: Arc<AtomicBool>,
+    noting: Arc<AtomicBool>,
     last: Arc<Mutex<Option<LastCommit>>>,
     rewritten: Mutex<Option<Rewritten>>,
     written: Arc<Written>,
@@ -645,6 +669,30 @@ pub struct HamsEngine {
 }
 
 impl HamsEngine {
+    fn noting(&self) -> bool {
+        self.noting.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Dictation waits while a meeting has the microphone, and says why.
+    fn refused_while_noting(&self) -> bool {
+        if !self.noting() {
+            return false;
+        }
+        self.host.on_status(DictationStatus {
+            phase: Phase::Error,
+            kind: DictationKind::Dictate,
+            locked: false,
+            started_at: 0,
+            message: Some("A meeting is being recorded. Finish it to dictate.".into()),
+            text: None,
+            app: None,
+            preview: false,
+            can_retry: false,
+            meeting: false,
+        });
+        true
+    }
+
     /// The box, if Fix, Polite and Mine may work in it now.
     fn may_rewrite(&self) -> Result<FieldInfo> {
         if self.account.account().is_none() {
@@ -872,7 +920,11 @@ impl HamsEngine {
                 app: None,
                 preview: false,
                 can_retry: false,
+                meeting: false,
             });
+            return;
+        }
+        if self.refused_while_noting() {
             return;
         }
         self.controller.send(Input::Hotkey(HotkeyAction::Pressed(pad.binding())));
@@ -880,6 +932,9 @@ impl HamsEngine {
 
     /// The mic pad came up.
     pub fn release(&self, pad: Pad) {
+        if self.noting() {
+            return;
+        }
         self.controller.send(Input::Hotkey(HotkeyAction::Released(pad.binding())));
     }
 
@@ -888,28 +943,132 @@ impl HamsEngine {
         if !self.is_recording() && self.host.field().kind == FieldKind::Password {
             return self.press(Pad::Dictate);
         }
+        if self.refused_while_noting() {
+            return;
+        }
         self.controller.send(Input::Toggle);
     }
 
     /// Slide-up on the mic: the recording being held goes on hands-free after the finger lifts.
     pub fn lock(&self) {
+        if self.noting() {
+            return;
+        }
         self.controller.send(Input::Lock);
     }
 
     /// Finish the current recording and insert it.
     pub fn stop(&self) {
-        self.controller.send(Input::Stop);
+        // A meeting is only finished by its own button (`finish_note`).
+        if !self.noting() {
+            self.controller.send(Input::Stop);
+        }
     }
 
     /// Send the last dictation that failed in speech-to-text once more (`can_retry` on its
     /// error). The recording is only in memory and is gone after ten minutes or a new recording.
     pub fn retry(&self) {
-        self.controller.send(Input::Retry);
+        if !self.noting() {
+            self.controller.send(Input::Retry);
+        }
     }
 
-    /// Throw the current recording away.
+    /// Throw the current recording away. Never a meeting or voice note: a stray swipe on
+    /// the keyboard must not lose an hour (`discard_note`).
     pub fn cancel(&self) {
-        self.controller.send(Input::Cancel);
+        if !self.noting() {
+            self.controller.send(Input::Cancel);
+        }
+    }
+
+    // ---- meetings and voice notes ------------------------------------------------------
+
+    /// Start recording a meeting or a voice note. It goes on until `finish_note`, and is
+    /// saved as it goes. `label_voices` marks who says what, where the models are here.
+    pub fn start_note(&self, meeting: bool, label_voices: bool) {
+        if self.is_recording() || self.noting() {
+            return;
+        }
+        let options = NoteOptions { project_id: None, meeting, system_audio: false, voices: label_voices };
+        self.controller.send(Input::Note(Some(options)));
+    }
+
+    /// Stop the meeting and write it up.
+    pub fn finish_note(&self) {
+        if self.noting() {
+            self.controller.send(Input::Stop);
+        }
+    }
+
+    /// Stop the meeting and keep nothing of it.
+    pub fn discard_note(&self) {
+        if self.noting() {
+            self.controller.send(Input::Cancel);
+        }
+    }
+
+    /// JSON array of notes, newest first: `{id, created_at, duration_ms, title, transcript,
+    /// summary, words, kind, speakers, …}`.
+    pub fn notes_json(&self, query: String) -> Result<String> {
+        json(&self.store.notes(&query)?)
+    }
+
+    pub fn note_rename(&self, id: i64, title: String) -> Result<()> {
+        self.store.rename_note(id, &title)?;
+        self.host.on_data_changed();
+        Ok(())
+    }
+
+    /// Give a meeting's "Voice 1" a name. Naming it as another voice joins the two.
+    pub fn note_rename_speaker(&self, id: i64, from: String, to: String) -> Result<()> {
+        self.store.rename_speaker(id, &from, &to)?;
+        self.host.on_data_changed();
+        Ok(())
+    }
+
+    pub fn note_delete(&self, id: i64) -> Result<()> {
+        self.store.delete_note(id)?;
+        self.host.on_data_changed();
+        Ok(())
+    }
+
+    /// Whether there is an AI to write summaries.
+    pub fn summaries_available(&self) -> bool {
+        let settings = self.settings.get();
+        let polisher = make_polisher(&self.secrets, &settings, &self.cloud_url);
+        polisher.enabled() && polisher.writes_summaries()
+    }
+
+    /// Blocking (network). Write a note's summary again, or for the first time.
+    pub fn note_summarize(&self, id: i64) -> Result<()> {
+        let note = self.store.note(id)?.ok_or_else(|| failed("That note is gone."))?;
+        if !self.summaries_available() {
+            return Err(failed("Summaries need AI polish, under Settings."));
+        }
+        let polisher = make_polisher(&self.secrets, &self.settings.get(), &self.cloud_url);
+        let vocabulary = text::vocabulary(&self.store.dictionary()?);
+        let meeting = note.kind == "meeting";
+        let summary = self.runtime.block_on(notes::summarize(polisher.as_ref(), &note.transcript, meeting, None, &vocabulary))?;
+        let title = if summary.title.is_empty() { note.title } else { summary.title };
+        self.store.set_note_summary(id, &title, &summary.body, "")?;
+        self.host.on_data_changed();
+        Ok(())
+    }
+
+    /// Whether the two small models that tell voices apart are on this phone.
+    pub fn voices_installed(&self) -> bool {
+        voices::installed()
+    }
+
+    pub fn voices_download_mb(&self) -> u32 {
+        voices::DOWNLOAD_MB
+    }
+
+    /// Blocking (network). Download them; resumes an interrupted download.
+    pub fn download_voices(&self, listener: Arc<dyn DownloadListener>) -> Result<()> {
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.runtime.block_on(voices::download(cancel, |fraction| listener.on_progress(fraction)))?;
+        Ok(())
     }
 
     pub fn is_recording(&self) -> bool {
@@ -1012,6 +1171,31 @@ impl HamsEngine {
             return Err(failed("The text changed, so nothing was done."));
         }
         Ok((new != sentence).then_some(new))
+    }
+
+    /// Blocking (calls the AI). How the unfinished sentence at the cursor might end, to show
+    /// before anything is added. Nothing when there is no good guess.
+    pub fn suggest_ending(&self, sentence: String) -> Result<Option<String>> {
+        let field = self.may_rewrite()?;
+        // Only what really is in the box goes to the AI.
+        if sentence.trim().is_empty() || utf16_len(&sentence) > BOX_MAX || !self.ends_the_box(&sentence) {
+            return Ok(None);
+        }
+        // In their own style once Hams knows it.
+        let (settings, polisher) = if hams_core::mystyle::guide(&self.settings.get()).is_some() {
+            self.restyler(Style::Mine)?
+        } else {
+            let settings = self.writing_settings();
+            let polisher = make_polisher(&self.secrets, &settings, &self.cloud_url);
+            (settings, polisher)
+        };
+        let guide = hams_core::mystyle::guide(&settings).unwrap_or_default();
+        let request = llm::ending::request(&sentence, guide, text::vocabulary(&self.store.dictionary()?));
+        let reply = self.runtime.block_on(polisher.run(request))?;
+        if self.host.field().token != field.token || !self.ends_the_box(&sentence) {
+            return Ok(None);
+        }
+        Ok(llm::ending::ending(&sentence, &reply))
     }
 
     /// Put the version they looked at and tapped in place of their sentence.
@@ -1836,6 +2020,7 @@ impl HamsEngine {
         }
         let routed = Arc::new(routed);
         let stt: Arc<dyn Transcriber> = routed.clone();
+        let noting = Arc::new(AtomicBool::new(false));
         let deps = Deps {
             recorder: Arc::clone(&recorder) as Arc<dyn Recorder>,
             stt: Arc::clone(&stt),
@@ -1845,10 +2030,11 @@ impl HamsEngine {
                 let cloud_url = cloud_url.clone();
                 Arc::new(move |settings| make_polisher(&secrets, settings, &cloud_url))
             },
-            ui: Arc::new(HostUi(Arc::clone(&host))),
+            ui: Arc::new(HostUi { host: Arc::clone(&host), noting: Arc::clone(&noting) }),
             store: Arc::clone(&store),
             settings: Arc::clone(&settings),
             access: account.clone(),
+            voices: Arc::new(hams_core::voices::Installed),
             recording: Arc::clone(&recording),
             // Dictating into Hams's own screens (onboarding's "Try it") should
             // insert like anywhere else, so nothing counts as "self".
@@ -1858,7 +2044,7 @@ impl HamsEngine {
             let _guard = runtime.enter();
             Controller::spawn(deps)
         };
-        Ok(Self { runtime, controller, recorder, store, settings, secrets, stt, routed, host, recording, last, rewritten: Mutex::new(None), written, studying: Mutex::new(()), account, cloud_url })
+        Ok(Self { runtime, controller, recorder, store, settings, secrets, stt, routed, host, recording, noting, last, rewritten: Mutex::new(None), written, studying: Mutex::new(()), account, cloud_url })
     }
 }
 

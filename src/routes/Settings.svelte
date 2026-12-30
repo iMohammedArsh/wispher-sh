@@ -591,7 +591,7 @@
         <div class="panel stack">
           {#if aiChoice === "hams"}
             <p class="small"><strong>The words you dictated are sent to Hams' server</strong>, over HTTPS, as text and never audio. They are tidied there and not saved. Nothing to set up. Needs internet, and has a daily limit.</p>
-            <p class="small muted">Writes dictations and rewrites. Note and meeting summaries need your own provider, because they are long and can hold what other people said on a call. If the cloud can't be reached, Hams pastes your own words.</p>
+            <p class="small muted">Writes dictations and rewrites. A note or meeting summary is written only when you press Write summary, because it sends what other people said too. If the cloud can't be reached, Hams pastes your own words.</p>
             {#if !app.account}
               <p class="small error" role="alert">Sign in to use Hams cloud.</p>
             {:else}

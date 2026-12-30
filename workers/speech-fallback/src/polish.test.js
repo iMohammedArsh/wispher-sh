@@ -143,7 +143,7 @@ test("anything but one system and one user message is refused, and not counted",
 
 test("a body past the limit is refused unread", async () => {
   const { env } = setup();
-  const big = JSON.stringify(chat({ messages: [{ role: "system", content: "s" }, { role: "user", content: "u".repeat(70000) }] }));
+  const big = JSON.stringify(chat({ messages: [{ role: "system", content: "s" }, { role: "user", content: "u".repeat(140000) }] }));
   assert.equal((await worker.fetch(post({ raw: big }), env)).status, 413);
   assert.equal(seen.length, 0);
 });
@@ -275,4 +275,53 @@ test("readMessages takes exactly a system and a user message", () => {
   assert.deepEqual(readMessages(enc(chat())), { system: "Clean up the dictation.", user: `<transcript>${SECRET_WORDS}</transcript>` });
   assert.equal(readMessages(enc({ messages: [] })), null);
   assert.equal(readMessages(new Uint8Array()), null);
+});
+
+const summaryPost = ({ token, user = `<transcript>${SECRET_WORDS}</transcript>` } = {}) => {
+  const body = chat({ messages: [{ role: "system", content: "Summarise." }, { role: "user", content: user }] });
+  const request = post({ token, body });
+  request.headers.set("x-hams-task", "summary");
+  return request;
+};
+
+test("a summary goes straight to the big model and is counted apart from dictations", async () => {
+  const { env, ran, used } = setup();
+  const r = await worker.fetch(summaryPost(), env);
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).choices[0].message.content, " From Cloudflare. ");
+  assert.equal(seen.length, 0, "the Hams server is not asked");
+  assert.match(ran[0].model, /llama-3\.3-70b/);
+  assert.equal(used("user-1:summary"), 1);
+  assert.equal(used("*summary"), 1);
+  assert.equal(used("user-1:polish"), 0);
+  assert.equal(used("*polish-backup"), 0);
+});
+
+test("a summary may be much longer than a dictation, but not without end", async () => {
+  const { env } = setup();
+  assert.equal((await worker.fetch(summaryPost({ user: "word ".repeat(4000) }), env)).status, 200);
+  assert.equal((await worker.fetch(summaryPost({ user: "x".repeat(24001) }), env)).status, 400);
+  const dictation = chat({ messages: [{ role: "system", content: "Clean." }, { role: "user", content: "x".repeat(12001) }] });
+  assert.equal((await worker.fetch(post({ body: dictation }), env)).status, 400);
+});
+
+test("each account has its own summary limit, smaller on the first day", async () => {
+  const { env, ran } = setup({ SUMMARY_PER_DAY: "2", NEW_USER_SUMMARY_PER_DAY: "1" });
+  assert.equal((await worker.fetch(summaryPost(), env)).status, 200);
+  assert.equal((await worker.fetch(summaryPost(), env)).status, 200);
+  const r = await worker.fetch(summaryPost(), env);
+  assert.equal(r.status, 429);
+  assert.match((await r.json()).error.message, /used today's Hams cloud summaries/);
+  assert.equal((await worker.fetch(summaryPost({ token: NEWBIE }), env)).status, 200);
+  assert.equal((await worker.fetch(summaryPost({ token: NEWBIE }), env)).status, 429);
+  assert.equal(ran.length, 3);
+});
+
+test("everyone together has a summary limit, and dictations are still polished after it", async () => {
+  const { env } = setup({ SUMMARY_TOTAL_PER_DAY: "1" });
+  assert.equal((await worker.fetch(summaryPost(), env)).status, 200);
+  const r = await worker.fetch(summaryPost(), env);
+  assert.equal(r.status, 503);
+  assert.match((await r.json()).error.message, /summaries are used up/);
+  assert.equal((await worker.fetch(post(), env)).status, 200);
 });

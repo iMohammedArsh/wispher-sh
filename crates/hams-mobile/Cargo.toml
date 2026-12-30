@@ -17,8 +17,9 @@ path = "src/bin/uniffi-bindgen.rs"
 required-features = ["bindgen"]
 
 [features]
-default = ["local-stt"]
+default = ["local-stt", "voices"]
 local-stt = ["hams-core/local-stt"]
+voices = ["hams-core/voices"]
 bindgen = ["uniffi/cli"]
 
 [dependencies]

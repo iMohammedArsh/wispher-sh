@@ -21,6 +21,7 @@ use crate::input::{Binding, HotkeyAction};
 use crate::llm::styles::{self};
 use crate::llm::Polisher;
 use crate::notes::{self, NoteOptions};
+use crate::voices::VoiceModels;
 use crate::desktop::{AppTarget, Desktop};
 use crate::settings::{DeliveryMode, Settings, SettingsStore};
 use crate::store::{self, Store};
@@ -77,6 +78,11 @@ pub trait Recorder: Send + Sync {
     fn start_with_system_audio(&self, device: Option<&str>) -> AppResult<bool> {
         self.start(device).map(|()| false)
     }
+    /// Some of this recording had to be thrown away: it was made faster than it could
+    /// be written down, for too long.
+    fn lost_audio(&self) -> bool {
+        false
+    }
     /// The level of the computer's audio, while it is being recorded.
     fn system_level(&self) -> Option<f32> {
         None
@@ -127,6 +133,8 @@ pub struct Deps {
     pub store: Arc<Store>,
     pub settings: Arc<SettingsStore>,
     pub access: Arc<dyn Access>,
+    /// The models that tell voices apart in a meeting, where they are on this device.
+    pub voices: Arc<dyn VoiceModels>,
     /// Read by the keyboard hook so Escape is only swallowed while recording.
     pub recording: Arc<AtomicBool>,
     /// Our own process id: dictating into Hams itself only copies.
@@ -670,7 +678,7 @@ impl Actor {
         let started_at = store::now_ms();
         let draft = note.and_then(|n| n.id).map(|id| (id, started_at));
         let refiner = (kind == Kind::Dictate).then(|| self.refiner(&settings, target.as_ref())).flatten();
-        let chunks = matches!(kind, Kind::Note | Kind::Dictate).then(|| spawn_chunks(&self.deps, &settings, kind, link, draft, refiner, session, target.clone()));
+        let chunks = matches!(kind, Kind::Note | Kind::Dictate).then(|| spawn_chunks(&self.deps, &settings, kind, link, draft, refiner, session, target.clone(), note.is_some_and(|n| n.options.meeting && n.options.voices)));
         let rec = Recording {
             session,
             kind,
@@ -870,6 +878,15 @@ mod tests {
     use futures_util::future::BoxFuture;
     use parking_lot::Mutex;
 
+    /// Audio the fake voice models can tell apart: (loudness, seconds) after one another.
+    fn talk(parts: &[(f32, usize)]) -> Arc<crate::audio::RawAudio> {
+        let samples = parts
+            .iter()
+            .flat_map(|&(loud, seconds)| (0..seconds * 16_000).map(move |i| if (i / 40) % 2 == 0 { loud } else { -loud }))
+            .collect();
+        Arc::new(crate::audio::RawAudio { samples, rate: 16_000 })
+    }
+
     #[derive(Default)]
     struct FakeRecorder {
         starts: Mutex<u32>,
@@ -879,6 +896,8 @@ mod tests {
         quiet: Mutex<bool>,
         /// Voice-note chunks still to hand out from `drain`.
         chunks: Mutex<u32>,
+        /// Two people in every chunk, and the first of them again at the end.
+        two_people: Mutex<bool>,
         /// How much audio each `drain` that returned a chunk asked for.
         asked: Mutex<Vec<u32>>,
         /// `stop` returns the untouched recording too, with a faint voice in it.
@@ -907,6 +926,7 @@ mod tests {
             self.closed.store(true, Ordering::SeqCst);
             let raw = (*self.faint_raw.lock()).then(|| Arc::new(crate::audio::RawAudio { samples: vec![0.01; 24_000], rate: 16_000 }));
             let raw = raw.or_else(|| self.tail_level.lock().map(voice));
+            let raw = raw.or_else(|| (*self.two_people.lock()).then(|| talk(&[(0.2, 6)])));
             Ok(Captured { samples: vec![0.0; 16_000], duration_ms: 1_500, has_speech: *self.speech.lock(), quiet: *self.quiet.lock(), raw })
         }
         fn cancel(&self) {
@@ -923,7 +943,8 @@ mod tests {
             (*left > 0).then(|| {
                 *left -= 1;
                 self.asked.lock().push(seconds);
-                Captured { samples: vec![0.0; 16_000], duration_ms: 30_000, has_speech: true, quiet: *self.quiet.lock(), raw: None }
+                let raw = (*self.two_people.lock()).then(|| talk(&[(0.2, 6), (0.0, 1), (0.5, 6)]));
+                Captured { samples: vec![0.0; 16_000], duration_ms: 30_000, has_speech: true, quiet: *self.quiet.lock(), raw }
             })
         }
         fn drain_at_pause(&self, _: &PieceRules, first: bool) -> Option<Captured> {
@@ -1159,14 +1180,14 @@ mod tests {
         harness_with(transcript, Arc::new(FakePolisher(polish)))
     }
 
-    /// Hams cloud polish: on, but it doesn't write summaries.
+    /// Hams cloud polish: it writes summaries, but only when the person asks.
     struct CloudPolisher(Mutex<Vec<String>>);
     impl Polisher for CloudPolisher {
         fn enabled(&self) -> bool {
             true
         }
-        fn writes_summaries(&self) -> bool {
-            false
+        fn summarizes_only_when_asked(&self) -> bool {
+            true
         }
         fn run(&self, request: llm::Request) -> BoxFuture<'static, AppResult<String>> {
             self.0.lock().push(format!("{:?}", request.task).chars().take(12).collect());
@@ -1192,6 +1213,7 @@ mod tests {
             ui: ui.clone(),
             store: store.clone(),
             settings: settings.clone(),
+            voices: Arc::new(crate::voices::tests::Fake),
             recording: Arc::new(AtomicBool::new(false)),
             own_pid: 1,
         });
@@ -2104,6 +2126,37 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_meeting_is_saved_as_who_said_what() {
+        let h = harness("shall we ship on friday", None);
+        *h.recorder.two_people.lock() = true;
+        *h.recorder.chunks.lock() = 1;
+        h.send(Input::Note(Some(NoteOptions { meeting: true, ..NoteOptions::default() })));
+        tokio::time::sleep(Duration::from_millis(1_500)).await;
+        h.send(Input::Note(None));
+        settle().await;
+        let saved = &h.store.notes("").unwrap()[0];
+        assert_eq!(saved.speakers, ["Voice 1", "Voice 2"]);
+        assert_eq!(
+            saved.transcript,
+            "Voice 1: Shall we ship on friday\n\nVoice 2: Shall we ship on friday\n\nVoice 1: Shall we ship on friday"
+        );
+        assert_eq!(saved.words, 15, "the labels aren't counted");
+        h.store.rename_speaker(saved.id, "Voice 2", "Ravi").unwrap();
+        let named = h.store.note(saved.id).unwrap().unwrap();
+        assert_eq!(named.speakers, ["Voice 1", "Ravi"]);
+        assert!(named.transcript.contains("\n\nRavi: Shall"));
+
+        // A voice note, or a meeting with labels switched off, is written plainly.
+        *h.recorder.chunks.lock() = 1;
+        h.send(Input::Note(Some(NoteOptions { meeting: true, voices: false, ..NoteOptions::default() })));
+        tokio::time::sleep(Duration::from_millis(1_500)).await;
+        h.send(Input::Note(None));
+        settle().await;
+        let plain = &h.store.notes("").unwrap()[0];
+        assert!(plain.speakers.is_empty() && !plain.transcript.contains("Voice"), "{}", plain.transcript);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_meeting_without_call_audio_says_so_and_still_records() {
         let h = harness("hello", None);
         h.send(Input::Note(Some(NoteOptions { meeting: true, system_audio: true, ..NoteOptions::default() })));
@@ -2172,7 +2225,7 @@ mod tests {
         settle().await;
         let note = &h.store.notes("").unwrap()[0];
         assert!(note.summary.is_empty() && !note.title.is_empty());
-        assert!(cloud.0.lock().is_empty(), "the transcript of a recording never goes to Hams cloud polish");
+        assert!(cloud.0.lock().is_empty(), "a recording's transcript never goes to Hams cloud by itself");
         let done = h.ui.statuses.lock().last().cloned().unwrap();
         assert!(!done.message.unwrap_or_default().contains("without a summary"), "no error for something it never tried");
     }

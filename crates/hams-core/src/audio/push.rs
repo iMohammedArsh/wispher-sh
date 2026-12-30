@@ -46,6 +46,8 @@ pub struct PushRecorder {
     rate: AtomicU32,
     level: AtomicU32,
     capturing: AtomicBool,
+    /// Audio arrived with the buffer full and was thrown away (until the next start).
+    overflowed: AtomicBool,
     tail: Duration,
     /// Set while the computer's audio is recorded too.
     mixer: Mutex<Option<Mixer>>,
@@ -60,6 +62,7 @@ impl PushRecorder {
             rate: AtomicU32::new(super::TARGET_RATE),
             level: AtomicU32::new(0),
             capturing: AtomicBool::new(false),
+            overflowed: AtomicBool::new(false),
             tail: TAIL,
             mixer: Mutex::new(None),
             system_level: AtomicU32::new(0),
@@ -80,6 +83,7 @@ impl PushRecorder {
             *samples = converted;
         }
         if samples.len() >= rate as usize * MAX_SECONDS {
+            self.overflowed.store(true, Ordering::Relaxed);
             return;
         }
         match self.mixer.lock().as_mut() {
@@ -130,7 +134,12 @@ impl PushRecorder {
 }
 
 impl Recorder for PushRecorder {
+    fn lost_audio(&self) -> bool {
+        self.overflowed.load(Ordering::Relaxed)
+    }
+
     fn start_with_system_audio(&self, device: Option<&str>) -> AppResult<bool> {
+        self.overflowed.store(false, Ordering::Relaxed);
         self.start(device)?;
         *self.mixer.lock() = Some(Mixer::new());
         let started = self.mic.start_system_audio();

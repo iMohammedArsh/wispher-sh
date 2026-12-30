@@ -80,6 +80,7 @@ class EngineOnDeviceTest {
             statuses.add(status)
         }
         override fun onLevel(level: Float) {}
+        override fun onNoteProgress(text: String) {}
         override fun onPartial(text: String) {
             partials.add(System.currentTimeMillis() to text)
         }

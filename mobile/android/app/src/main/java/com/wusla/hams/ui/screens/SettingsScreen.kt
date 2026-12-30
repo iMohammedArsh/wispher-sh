@@ -399,7 +399,7 @@ private fun AiArea(model: AppModel) {
 private fun PrivacyArea(model: AppModel) {
     ScreenTitle("Privacy")
     Panel {
-        Muted("By default your voice is transcribed on this phone by Whisper. Audio is kept in memory only while you dictate and is never saved. It leaves the phone only if you choose Hams cloud or your own server (You → Speech engine): then each recording is sent there over HTTPS. Hams cloud writes it and doesn't save it.")
+        Muted("By default your voice is transcribed on this phone by Whisper. Audio is kept in memory only while you dictate and is never saved. It leaves the phone only if you choose Hams cloud or your own server (You → Speech engine): then each recording is sent there over HTTPS. Hams cloud writes it and doesn't save it. In a meeting, who is speaking is worked out on this phone; only the words and the voice names are kept.")
         Spacer(Modifier.height(10.dp))
         Muted("History, your dictionary and snippets are stored only on this phone and excluded from backups.")
         Spacer(Modifier.height(10.dp))

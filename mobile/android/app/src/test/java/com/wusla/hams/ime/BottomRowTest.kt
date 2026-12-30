@@ -1,0 +1,35 @@
+package com.wusla.hams.ime
+
+import com.wusla.hams.core.FieldKind
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class BottomRowTest {
+    @Test
+    fun writingHasOneKeyWithTheFullStopFirstUnderIt() {
+        val marks = BottomRow.marks(FieldKind.TEXT, numbers = false, comma = ",", stop = ".")
+        assertEquals(",", marks.before)
+        assertEquals(".", marks.hold.first())
+        assertNull(marks.after)
+    }
+
+    @Test
+    fun emailAndWebAddressesKeepTheirSignAndTheDot() {
+        assertEquals(BottomRow.Marks("@", emptyList(), "."), BottomRow.marks(FieldKind.EMAIL, false, "،", "۔"))
+        assertEquals(BottomRow.Marks("/", emptyList(), "."), BottomRow.marks(FieldKind.URL, false, ",", "."))
+    }
+
+    @Test
+    fun numbersAndPasswordsKeepBothMarks() {
+        assertEquals(".", BottomRow.marks(FieldKind.TEXT, numbers = true, comma = ",", stop = ".").after)
+        assertEquals(".", BottomRow.marks(FieldKind.PASSWORD, numbers = false, comma = ",", stop = ".").after)
+    }
+
+    @Test
+    fun anotherScriptKeepsItsOwnMarks() {
+        val marks = BottomRow.marks(FieldKind.TEXT, numbers = false, comma = "،", stop = "۔")
+        assertEquals("،", marks.before)
+        assertEquals(listOf("۔", "؟"), marks.hold.take(2))
+    }
+}

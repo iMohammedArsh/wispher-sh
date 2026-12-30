@@ -11,7 +11,7 @@ class ToolsTest {
     @Test
     fun everything_is_in_the_panel() {
         assertEquals(
-            listOf("Fix", "Polite", "Mine", "Clipboard", "Saved", "Languages", "Emoji", "Settings"),
+            listOf("Fix", "Polite", "Mine", "Clipboard", "Saved", "Languages", "Emoji", "Endings", "Settings"),
             tools(showActions = true, showRewrites = true, hasStyle = true),
         )
     }

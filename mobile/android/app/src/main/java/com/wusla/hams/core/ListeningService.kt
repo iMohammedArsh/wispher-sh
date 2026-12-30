@@ -30,6 +30,8 @@ import kotlinx.coroutines.launch
  * app that isn't on screen, so the recording used to be thrown away when the keyboard
  * went away.
  *
+ * A meeting ([Hams.meeting]) is kept alive the same way, for as long as it lasts.
+ *
  * It owns no dictation state: it follows [Hams.status] and shows it as a notification
  * (a timer, Stop / Pause / Cancel, and on Android 16 a chip in the status bar). The
  * mic itself is still opened and closed by the engine only while someone dictates.
@@ -45,7 +47,7 @@ class ListeningService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> Hams.engineOrNull?.stop()
+            ACTION_STOP -> if (Hams.meeting.value?.phase == Phase.RECORDING) Hams.engineOrNull?.finishNote() else Hams.engineOrNull?.stop()
             ACTION_CANCEL -> Hams.engineOrNull?.cancel()
             ACTION_PAUSE -> if (Mic.paused.value) Mic.resume() else Mic.pause()
         }
@@ -56,6 +58,9 @@ class ListeningService : Service() {
             }
             takeWakeLock()
             follow = scope.launch { follow() }
+        } else if (intent?.action == null) {
+            // Another recording starting while the service is still up: it may need longer awake.
+            takeWakeLock()
         }
         return START_NOT_STICKY
     }
@@ -69,7 +74,7 @@ class ListeningService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         return try {
             ServiceCompat.startForeground(
-                this, ID, listening(Hams.status.value, ""),
+                this, ID, Hams.meeting.value?.let(::meeting) ?: listening(Hams.status.value, ""),
                 if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0,
             )
             foreground = true
@@ -83,15 +88,28 @@ class ListeningService : Service() {
 
     private fun takeWakeLock() {
         val power = getSystemService(PowerManager::class.java)
-        // Not held for good: a recording is capped at ten minutes, and the writing after it is short.
+        // Not held for good: a dictation is capped at ten minutes and the writing after it is
+        // short. A meeting has no cap of its own; past this one the phone may doze.
+        releaseWake()
         wake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hams:listening").apply {
             setReferenceCounted(false)
-            acquire(WAKE_LIMIT_MS)
+            acquire(if (Hams.meeting.value != null) MEETING_WAKE_LIMIT_MS else WAKE_LIMIT_MS)
         }
     }
 
     private suspend fun follow() {
-        combine(Hams.status, Hams.partial, Mic.paused) { status, partial, _ -> status to partial }.collect { (status, partial) ->
+        var inMeeting = false
+        combine(Hams.status, Hams.meeting, Hams.partial, Mic.paused) { status, meeting, partial, _ -> Triple(status, meeting, partial) }.collect { (status, meeting, partial) ->
+            if (meeting != null && meeting.phase in GOING) inMeeting = true
+            if (inMeeting) {
+                when (meeting?.phase) {
+                    null -> finishWith(null)
+                    Phase.DONE -> finishWith(saved())
+                    Phase.ERROR -> finishWith(failed(meeting))
+                    else -> notify(meeting(meeting))
+                }
+                return@collect
+            }
             when (status.phase) {
                 Phase.RECORDING, Phase.TRANSCRIBING, Phase.POLISHING, Phase.DELIVERING -> {
                     notify(listening(status, partial))
@@ -185,6 +203,47 @@ class ListeningService : Service() {
         return b.build()
     }
 
+    /** A meeting's notice has no live words and no Cancel: one stray tap mustn't lose an hour. */
+    private fun meeting(status: DictationStatus): Notification {
+        val recording = status.phase == Phase.RECORDING
+        val title = when {
+            !recording -> "Writing up the meeting…"
+            Mic.paused.value -> "Meeting paused"
+            else -> "Hams is recording a meeting"
+        }
+        val b = builder()
+            .setContentTitle(title)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPublicVersion(publicVersion(title))
+        if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        if (recording && status.startedAt > 0) {
+            if (Mic.paused.value) b.setShowWhen(false)
+            else b.setWhen(status.startedAt + Mic.pausedTotalMs).setUsesChronometer(true).setShowWhen(true)
+        }
+        if (recording) {
+            b.addAction(action("Finish", ACTION_STOP, 1))
+            b.addAction(action(if (Mic.paused.value) "Resume" else "Pause", ACTION_PAUSE, 2))
+        }
+        if (Build.VERSION.SDK_INT >= 36) {
+            b.addExtras(
+                android.os.Bundle().apply {
+                    putBoolean("android.requestPromotedOngoing", true)
+                    putString("android.shortCriticalText", if (recording) "Meeting" else "Writing")
+                },
+            )
+        }
+        return b.build()
+    }
+
+    private fun saved(): Notification =
+        builder()
+            .setContentTitle("Meeting saved")
+            .setOngoing(false)
+            .setAutoCancel(true)
+            .setPublicVersion(publicVersion("Meeting saved"))
+            .build()
+
     private fun done(status: DictationStatus): Notification {
         val copied = Hams.lastDelivery == Delivery.COPIED
         val title = if (copied) "Copied. Paste it anywhere." else "Written${status.app?.takeIf { it.isNotBlank() }?.let { " into $it" } ?: ""}"
@@ -250,6 +309,8 @@ class ListeningService : Service() {
         private const val ACTION_CANCEL = "com.wusla.hams.CANCEL"
         private const val ACTION_PAUSE = "com.wusla.hams.PAUSE"
         private const val WAKE_LIMIT_MS = 11 * 60 * 1000L
+        private const val MEETING_WAKE_LIMIT_MS = 4 * 60 * 60 * 1000L
+        private val GOING = setOf(Phase.RECORDING, Phase.TRANSCRIBING, Phase.POLISHING, Phase.DELIVERING)
         private const val IDLE_GRACE_MS = 1_500L
         private const val WRITTEN_NOTICE_MS = 2_000L
         private const val COPIED_NOTICE_MS = 60_000L

@@ -1,6 +1,8 @@
 //! The work done while the person is still talking: pieces cut at pauses, the live
 //! preview and the background polish.
 
+use crate::audio::TARGET_RATE;
+use crate::voices::Meeting;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -67,6 +69,10 @@ pub(crate) struct Chunks {
     pub(crate) audio_ms: u64,
     /// A stretch of a note couldn't be transcribed (it is marked in the text).
     pub(crate) lost: bool,
+    /// A meeting told apart by voice, and for each of `texts` the voice prints behind
+    /// it (none where it isn't known who spoke). Memory only.
+    pub(crate) meeting: Option<Arc<Mutex<Meeting>>>,
+    pub(crate) prints: Vec<Vec<usize>>,
     /// The audio behind the last of `texts`, for a dictation written at pauses.
     pub(crate) previous: Option<Arc<RawAudio>>,
     /// The pieces were cut at pauses (sentences), not at a fixed length (paragraphs).
@@ -99,6 +105,72 @@ impl Chunks {
             self.heard.push(Arc::clone(raw));
         }
     }
+}
+
+/// What one person said in one go, in a meeting told apart by voice.
+pub(crate) struct Spoken {
+    pub(crate) prints: Vec<usize>,
+    pub(crate) heard: AppResult<String>,
+    /// Where it lies in the piece it came from.
+    pub(crate) at_ms: u64,
+    pub(crate) length_ms: u64,
+}
+
+/// Write a piece of a meeting down one turn at a time, so each sentence has its speaker.
+/// `None` when the voices couldn't be told apart here: the piece is then written whole,
+/// so nothing said is ever lost to this.
+pub(crate) fn hear_turns(meeting: &Mutex<Meeting>, stt: &dyn Transcriber, captured: &Captured, request: &SttRequest) -> Option<Vec<Spoken>> {
+    let raw = captured.raw.as_ref()?;
+    let samples = dsp::resample(&raw.samples, raw.rate, TARGET_RATE);
+    let turns = match meeting.lock().turns(&samples) {
+        Ok(turns) if !turns.is_empty() => turns,
+        Ok(_) => return None,
+        Err(error) => {
+            tracing::warn!("Voices couldn't be told apart: {error}");
+            return None;
+        }
+    };
+    let at = |sample: usize| (sample as u64 * u64::from(raw.rate) / u64::from(TARGET_RATE)) as usize;
+    let ms = |sample: usize| sample as u64 * 1_000 / u64::from(TARGET_RATE);
+    let mut out = Vec::new();
+    for turn in turns {
+        let piece = raw.samples[at(turn.start).min(raw.samples.len())..at(turn.end).min(raw.samples.len())].to_vec();
+        let prepared = dsp::prepare(&piece, raw.rate);
+        if prepared.samples.is_empty() {
+            continue;
+        }
+        let audio = Arc::new(RawAudio { samples: piece, rate: raw.rate });
+        let request = SttRequest { quiet: prepared.quiet, raw: Some(audio), ..request.clone() };
+        out.push(Spoken {
+            prints: turn.prints,
+            heard: transcribe_twice(stt, &prepared.samples, &request),
+            at_ms: ms(turn.start),
+            length_ms: ms(turn.end - turn.start),
+        });
+    }
+    Some(out)
+}
+
+/// A meeting's pieces as one text with who said each, and the labels used.
+pub(crate) fn meeting_text(texts: &[String], prints: &[Vec<usize>], meeting: &Meeting) -> (String, Vec<String>) {
+    let settled = meeting.settle();
+    let voices: Vec<Option<usize>> = prints.iter().map(|p| (!p.is_empty()).then(|| meeting.voice_of(p, &settled))).collect();
+    // Numbered in the order they appear in the text, with no gaps.
+    let mut seen: Vec<usize> = Vec::new();
+    let pieces: Vec<(Option<usize>, &str)> = voices
+        .iter()
+        .zip(texts)
+        .map(|(voice, text)| {
+            let number = voice.map(|v| {
+                seen.iter().position(|s| *s == v).unwrap_or_else(|| {
+                    seen.push(v);
+                    seen.len() - 1
+                })
+            });
+            (number, text.as_str())
+        })
+        .collect();
+    notes::labelled(&pieces)
 }
 
 /// A paragraph of a note written in pieces is at least this long before a new one starts.
@@ -344,7 +416,8 @@ pub(crate) fn preview_possible(deps: &Deps, settings: &Settings) -> bool {
 /// Whisper text, so that "scratch that" and the like still work across a chunk
 /// boundary once the whole text is cleaned in one go.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink, draft: Option<(i64, i64)>, refiner: Option<Refiner>, session: u64, target: Option<AppTarget>) -> ChunkTask {
+pub(crate) fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: PreviewLink, draft: Option<(i64, i64)>, refiner: Option<Refiner>, session: u64, target: Option<AppTarget>, voices: bool) -> ChunkTask {
+    let models = voices.then(|| Arc::clone(&deps.voices));
     let (recorder, stt, ui) = (Arc::clone(&deps.recorder), Arc::clone(&deps.stt), Arc::clone(&deps.ui));
     let desktop = Arc::clone(&deps.desktop);
     // "Type while I speak": a dictation into a field that may be typed into, cut at pauses.
@@ -385,6 +458,13 @@ pub(crate) fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: P
         let show = at_pauses && !preview_shows;
         let mut streaming = type_wanted && at_pauses;
         let mut out = Chunks { by_pause: at_pauses, ..Chunks::default() };
+        if let Some(models) = models {
+            out.meeting = tokio::task::spawn_blocking(move || models.open())
+                .await
+                .ok()
+                .flatten()
+                .map(|model| Arc::new(Mutex::new(Meeting::new(model))));
+        }
         // Only a dictation written in pieces has finished sentences to polish early.
         let refiner = refiner.filter(|_| at_pauses);
         let refines = Arc::new(std::sync::atomic::AtomicU32::new(0));
@@ -397,6 +477,7 @@ pub(crate) fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: P
             let lock = out.language.is_none();
             let seconds = if kind == Kind::Note && out.audio_ms == 0 { FIRST_NOTE_CHUNK_SECONDS } else { CHUNK_SECONDS };
             let first = out.texts.is_empty();
+            let meeting = out.meeting.clone();
             let heard = tokio::task::spawn_blocking(move || {
                 let captured = if at_pauses {
                     recorder.drain_at_pause(&rules, first)?
@@ -405,7 +486,7 @@ pub(crate) fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: P
                 };
                 let length = captured.duration_ms;
                 if !captured.has_speech {
-                    return Some((None, Ok(String::new()), length, None));
+                    return Some((None, Ok(String::new()), length, None, None));
                 }
                 // Kept for a retry (a dictation) and for the rejoin rule (pieces at pauses).
                 let audio = captured.raw.clone();
@@ -416,12 +497,15 @@ pub(crate) fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: P
                 if let Some(language) = &language {
                     chunk_request.language = language.clone();
                 }
-                Some((language, transcribe_twice(stt.as_ref(), &captured.samples, &chunk_request), length, audio))
+                if let Some(turns) = meeting.and_then(|m| hear_turns(&m, stt.as_ref(), &captured, &chunk_request)) {
+                    return Some((language, Ok(String::new()), length, audio, Some(turns)));
+                }
+                Some((language, transcribe_twice(stt.as_ref(), &captured.samples, &chunk_request), length, audio, None))
             })
             .await
             .ok()
             .flatten();
-            let Some((language, heard, length, audio)) = heard else { continue };
+            let Some((language, heard, length, audio, turns)) = heard else { continue };
             let at = out.audio_ms;
             // Even a chunk with no length counts as the first one being taken.
             out.audio_ms += length.max(1);
@@ -451,11 +535,31 @@ pub(crate) fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: P
                     notes::lost_marker(at, length)
                 }
             };
-            if text.is_empty() {
+            let mut added = false;
+            for spoken in turns.into_iter().flatten() {
+                let text = match spoken.heard {
+                    Ok(heard) => text::clean(&heard, &options),
+                    Err(error) => {
+                        tracing::warn!("A turn of the meeting couldn't be transcribed: {error}");
+                        out.lost = true;
+                        notes::lost_marker(at + spoken.at_ms, spoken.length_ms)
+                    }
+                };
+                if !text.is_empty() {
+                    let prints = if notes::is_lost_marker(&text) { Vec::new() } else { spoken.prints };
+                    out.texts.push(text);
+                    out.prints.push(prints);
+                    added = true;
+                }
+            }
+            if text.is_empty() && !added {
                 continue;
             }
             let for_field = streaming.then(|| text.clone());
-            out.texts.push(text);
+            if !text.is_empty() {
+                out.texts.push(text);
+                out.prints.push(Vec::new());
+            }
             out.previous = audio;
             // Not once the recording has ended: the final delivery has this piece already.
             if let Some(heard) = for_field.filter(|_| !*stopped.borrow()) {
@@ -471,9 +575,12 @@ pub(crate) fn spawn_chunks(deps: &Deps, settings: &Settings, kind: Kind, link: P
                 }
             }
             if kind == Kind::Note {
-                let so_far = note_text(&out.texts, at_pauses);
+                let (so_far, speakers) = match &out.meeting {
+                    Some(meeting) => meeting_text(&out.texts, &out.prints, &meeting.lock()),
+                    None => (note_text(&out.texts, at_pauses), Vec::new()),
+                };
                 if let Some((id, started_at)) = draft {
-                    if let Err(error) = store.update_note_draft(id, &so_far, store::now_ms() - started_at) {
+                    if let Err(error) = store.update_note_draft(id, &so_far, &speakers, store::now_ms() - started_at) {
                         tracing::error!("Could not save the note so far: {error}");
                     }
                 }

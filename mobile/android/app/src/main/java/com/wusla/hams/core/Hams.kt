@@ -51,6 +51,26 @@ object Hams {
     private val _partial = MutableStateFlow("")
     val partial: StateFlow<String> = _partial.asStateFlow()
 
+    private val _meeting = MutableStateFlow<DictationStatus?>(null)
+    /**
+     * The meeting being recorded or written, or how it ended (until [clearMeeting]). Kept apart
+     * from [status], so the keyboard and the mic buttons don't take it for a dictation.
+     */
+    val meeting: StateFlow<DictationStatus?> = _meeting.asStateFlow()
+
+    private val _transcript = MutableStateFlow("")
+    /** What has been written of the meeting so far. */
+    val transcript: StateFlow<String> = _transcript.asStateFlow()
+
+    /** The screen has shown how the meeting ended. */
+    fun clearMeeting() {
+        val phase = _meeting.value?.phase
+        if (phase == Phase.DONE || phase == Phase.ERROR) {
+            _meeting.value = null
+            _transcript.value = ""
+        }
+    }
+
     private val _dataVersion = MutableStateFlow(0)
     /** Bumped whenever history, the dictionary or settings change. */
     val dataVersion: StateFlow<Int> = _dataVersion.asStateFlow()
@@ -174,6 +194,7 @@ object Hams {
         }
 
         override fun onStatus(status: DictationStatus) {
+            if (status.kind == DictationKind.NOTE) return onMeeting(status)
             if (status.phase == Phase.RECORDING && _status.value.phase != Phase.RECORDING) {
                 lastDelivery = Delivery.NONE
                 // The recording must outlive the keyboard window, so Android needs to know before it hides.
@@ -187,6 +208,21 @@ object Hams {
                 _level.value = 0f
                 _partial.value = ""
             }
+        }
+
+        private fun onMeeting(status: DictationStatus) {
+            if (status.phase == Phase.RECORDING && _meeting.value?.phase != Phase.RECORDING) {
+                _transcript.value = ""
+                // Set first: the service reads it to know how long it may have to stay awake.
+                _meeting.value = status
+                main.post { ListeningService.start(app) }
+            }
+            _meeting.value = status.takeIf { it.phase != Phase.IDLE }
+            if (status.phase != Phase.RECORDING) _level.value = 0f
+        }
+
+        override fun onNoteProgress(text: String) {
+            _transcript.value = text
         }
 
         override fun onLevel(level: Float) {
@@ -216,7 +252,7 @@ object Hams {
 
     fun idleStatus() = DictationStatus(
         phase = Phase.IDLE, kind = DictationKind.DICTATE, locked = false, startedAt = 0L,
-        message = null, text = null, app = null, preview = false, canRetry = false,
+        message = null, text = null, app = null, preview = false, canRetry = false, meeting = false,
     )
 }
 

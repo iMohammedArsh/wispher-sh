@@ -107,6 +107,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         store: Arc::clone(&store),
         settings: Arc::clone(&settings),
         access: account.clone(),
+        voices: Arc::new(hams_core::voices::Installed),
         recording: Arc::clone(&recording),
         own_pid: std::process::id() as i64,
     };
@@ -293,6 +294,9 @@ pub fn run() {
             commands::notes,
             commands::note_rename,
             commands::note_delete,
+            commands::note_rename_speaker,
+            commands::voices_status,
+            commands::download_voices,
             commands::note_options,
             commands::system_audio_available,
             commands::note_set_project,

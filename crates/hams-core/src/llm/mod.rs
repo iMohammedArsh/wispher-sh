@@ -1,6 +1,7 @@
 //! Optional AI polish: one HTTP call to the user's chosen provider, with a hard
 //! timeout. Any failure falls back to the locally cleaned text.
 
+pub mod ending;
 pub mod facts;
 pub mod ollama;
 pub mod prompts;
@@ -75,10 +76,18 @@ pub struct Request {
 
 pub trait Polisher: Send + Sync {
     fn enabled(&self) -> bool;
-    /// Whether this can write note and meeting summaries. Hams cloud polish can't: those are
-    /// long, and hold what other people said on a call.
+    /// Whether this can write note and meeting summaries.
     fn writes_summaries(&self) -> bool {
         self.enabled()
+    }
+    /// Whether a summary waits to be asked for. A transcript holds what other people said, so
+    /// it goes to Hams cloud only when the person taps Write summary, never by itself.
+    fn summarizes_only_when_asked(&self) -> bool {
+        false
+    }
+    /// About how many characters of transcript fit in one request, where that is limited too.
+    fn context_chars(&self) -> usize {
+        usize::MAX
     }
     fn run(&self, request: Request) -> BoxFuture<'static, AppResult<String>>;
     /// About how many words of transcript fit in one request.
@@ -90,7 +99,14 @@ pub trait Polisher: Send + Sync {
 const UNPROTECTED: &str = "the AI server's address must start with https://, unless it is on this computer or your own network";
 
 /// Said when a task Hams cloud doesn't do is asked of it.
-const CLOUD_DICTATION_ONLY: &str = "Hams cloud polish writes dictations and rewrites. Summaries and reports need your own AI provider in Settings → AI.";
+const CLOUD_NO_REPORTS: &str = "Hams cloud doesn't write reports. They need your own AI provider in Settings → AI.";
+
+/// A summary on Hams cloud goes to a big model on Cloudflare, so it takes far more at a time
+/// than the small local ones: half an hour of talk in one or two parts. The worker refuses
+/// more than 24,000 characters (`MAX_SUMMARY_USER`); scripts with long words reach the
+/// character limit first.
+const CLOUD_SECTION_WORDS: usize = 4_000;
+const CLOUD_SECTION_CHARS: usize = 20_000;
 
 /// Talks to Gemini, Anthropic, or anything OpenAI-compatible.
 pub struct LlmClient {
@@ -123,7 +139,7 @@ impl LlmClient {
     /// One request with a system and a user message, to the configured provider. Used by the
     /// Hams server to pass cloud polish on to its own model.
     pub async fn chat(self: std::sync::Arc<Self>, system: String, user: String) -> AppResult<String> {
-        self.call(system, user, Duration::ZERO).await
+        self.call(system, user, Duration::ZERO, false).await
     }
 
     pub fn default_model(provider: AiProvider) -> &'static str {
@@ -161,7 +177,7 @@ impl LlmClient {
         }
     }
 
-    async fn call(self: std::sync::Arc<Self>, system: String, user: String, min_timeout: Duration) -> AppResult<String> {
+    async fn call(self: std::sync::Arc<Self>, system: String, user: String, min_timeout: Duration, summary: bool) -> AppResult<String> {
         let provider = self.settings.provider;
         let key = self.api_key.clone().unwrap_or_default();
         if provider == AiProvider::Hams && key.is_empty() {
@@ -218,6 +234,10 @@ impl LlmClient {
                 if !key.is_empty() {
                     builder = builder.bearer_auth(key);
                 }
+                // Hams cloud writes a summary with a bigger model, and counts it apart.
+                if summary && provider == AiProvider::Hams {
+                    builder = builder.header("x-hams-task", "summary");
+                }
                 builder
             }
         };
@@ -270,25 +290,33 @@ impl Polisher for std::sync::Arc<LlmClient> {
     /// Ollama silently cuts off what doesn't fit its small default context, so
     /// give it a long recording in much smaller parts.
     fn context_words(&self) -> usize {
-        // Hams cloud runs a small model on the Hams server, with the same limit.
-        if matches!(self.settings.provider, AiProvider::Ollama | AiProvider::Hams) { 1_500 } else { 6_000 }
+        match self.settings.provider {
+            AiProvider::Ollama => 1_500,
+            AiProvider::Hams => CLOUD_SECTION_WORDS,
+            _ => 6_000,
+        }
     }
 
     fn enabled(&self) -> bool {
         self.settings.provider != AiProvider::Off
     }
 
-    fn writes_summaries(&self) -> bool {
-        self.enabled() && self.settings.provider != AiProvider::Hams
+    fn summarizes_only_when_asked(&self) -> bool {
+        self.settings.provider == AiProvider::Hams
+    }
+
+    fn context_chars(&self) -> usize {
+        if self.settings.provider == AiProvider::Hams { CLOUD_SECTION_CHARS } else { usize::MAX }
     }
 
     fn run(&self, request: Request) -> BoxFuture<'static, AppResult<String>> {
-        if self.settings.provider == AiProvider::Hams && matches!(request.task, Task::Summarize { .. } | Task::Report { .. }) {
-            return Box::pin(async { Err(AppError::Polish(CLOUD_DICTATION_ONLY.into())) });
+        if self.settings.provider == AiProvider::Hams && matches!(request.task, Task::Report { .. }) {
+            return Box::pin(async { Err(AppError::Polish(CLOUD_NO_REPORTS.into())) });
         }
+        let summary = matches!(request.task, Task::Summarize { .. });
         let (system, user) = prompts::build(&request);
         let client = std::sync::Arc::clone(self);
-        Box::pin(client.call(system, user, request.task.min_timeout()))
+        Box::pin(client.call(system, user, request.task.min_timeout(), summary))
     }
 }
 
@@ -314,6 +342,14 @@ impl Polisher for Backed {
 
     fn writes_summaries(&self) -> bool {
         self.first.writes_summaries()
+    }
+
+    fn summarizes_only_when_asked(&self) -> bool {
+        self.first.summarizes_only_when_asked()
+    }
+
+    fn context_chars(&self) -> usize {
+        self.first.context_chars()
     }
 
     fn context_words(&self) -> usize {
@@ -358,7 +394,7 @@ mod tests {
     }
 
     async fn ask(client: Arc<LlmClient>) -> String {
-        client.call("system".into(), "what was said".into(), Duration::ZERO).await.unwrap_err().to_string()
+        client.call("system".into(), "what was said".into(), Duration::ZERO, false).await.unwrap_err().to_string()
     }
 
     #[tokio::test]
@@ -453,19 +489,42 @@ mod tests {
         assert!(seen.lock().unwrap().is_empty());
     }
 
+    fn summary_request() -> Request {
+        let task = Task::Summarize { transcript: "we ship on friday".into(), of: SummaryOf::Recording, meeting: true, projects: None };
+        Request { task, style_prompt: String::new(), vocabulary: vec![] }
+    }
+
     #[tokio::test]
-    async fn hams_cloud_does_not_write_summaries_or_reports() {
+    async fn hams_cloud_writes_a_summary_when_asked_and_says_it_is_one() {
+        let (cloud, seen) = capture("200 OK", r#"{"choices":[{"message":{"content":"Shipping"}}]}"#).await;
+        let client = hams(&cloud, Some("session-token"));
+        assert!(client.writes_summaries() && client.summarizes_only_when_asked());
+        assert_eq!(client.run(summary_request()).await.unwrap(), "Shipping");
+        assert!(seen.lock().unwrap().to_lowercase().contains("x-hams-task: summary"));
+    }
+
+    #[test]
+    fn the_worker_takes_a_summary_part_of_the_size_the_app_sends() {
+        let worker = include_str!("../../../../workers/speech-fallback/src/polish.js");
+        assert!(worker.contains("x-hams-task"));
+        assert!(worker.contains("const MAX_SUMMARY_USER = 24000;"));
+        const { assert!(super::CLOUD_SECTION_CHARS < 24_000) };
+    }
+
+    #[tokio::test]
+    async fn a_dictation_is_not_sent_as_a_summary() {
+        let (cloud, seen) = capture("200 OK", r#"{"choices":[{"message":{"content":"Hello there."}}]}"#).await;
+        hams(&cloud, Some("session-token")).run(polish_request()).await.unwrap();
+        assert!(!seen.lock().unwrap().to_lowercase().contains("x-hams-task"));
+    }
+
+    #[tokio::test]
+    async fn hams_cloud_does_not_write_reports() {
         let (cloud, seen) = capture("200 OK", "{}").await;
         let client = hams(&cloud, Some("session-token"));
-        assert!(client.enabled() && !client.writes_summaries());
-        for task in [
-            Task::Summarize { transcript: "x".into(), of: SummaryOf::Recording, meeting: false, projects: None },
-            Task::Report { transcript: "x".into() },
-        ] {
-            let request = Request { task, style_prompt: String::new(), vocabulary: vec![] };
-            let error = client.run(request).await.unwrap_err();
-            assert!(error.user_message().contains("your own AI provider"), "{error}");
-        }
+        let request = Request { task: Task::Report { transcript: "x".into() }, style_prompt: String::new(), vocabulary: vec![] };
+        let error = client.run(request).await.unwrap_err();
+        assert!(error.user_message().contains("your own AI provider"), "{error}");
         assert!(seen.lock().unwrap().is_empty(), "nothing may be sent");
     }
 

@@ -39,12 +39,13 @@ const NOTE_SHAPE: &str = "\n\
 
 const MEETING_SHAPE: &str = "\n\
 This is a meeting.\n\
+- A transcript line may start with who spoke, such as \"Voice 1:\" or a name. Use those exact labels for who decided or owns something, and never guess anyone's real name.\n\
 - First line: a short title of at most 8 words, with no quotes or trailing punctuation.\n\
 - Then a blank line, then these sections in this order, each heading alone on its line exactly as written here:\n\
 Overview\n(two or three sentences on what the meeting was about)\n\
 Key points\n(\"- \" bullets in the order they came up, keeping names, numbers and dates)\n\
 Decisions\n(\"- \" bullets, only what was actually decided)\n\
-Action items\n(\"- \" bullets, written \"Owner: task, by when\" when an owner or date was said)\n\
+Action items\n(\"- \" bullets. When it is known who will do it, start with their label or name and a colon, then the task and by when. Never write the word Owner)\n\
 Open questions\n(\"- \" bullets, what was raised and left unresolved)\n\
 - Leave out any section that has nothing in it, including its heading.";
 

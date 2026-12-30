@@ -107,6 +107,7 @@ impl Host for FakeHost {
         self.statuses.lock().push(status);
     }
     fn on_level(&self, _level: f32) {}
+    fn on_note_progress(&self, _: String) {}
     fn on_partial(&self, _text: String) {}
     fn on_data_changed(&self) {}
     fn on_account_changed(&self) {}
@@ -512,6 +513,23 @@ fn a_preview_is_not_put_in_once_the_text_has_moved_on() {
     assert_eq!(*host.text.lock(), "helo ther friend");
     let refused = engine.preview_rewrite(BoxAction::Fix, "helo ther".into()).unwrap_err().to_string();
     assert!(refused.contains("text changed"), "{refused}");
+}
+
+#[test]
+fn an_ending_is_only_offered_and_never_in_a_password_box() {
+    let host = FakeHost::new(FieldKind::Text);
+    let engine = engine_with_ai(&host, "by tomorrow morning.");
+    *host.text.lock() = "I will send the report".into();
+    let ending = engine.suggest_ending("I will send the report".into()).unwrap();
+    assert_eq!(ending.as_deref(), Some(" by tomorrow morning."));
+    assert_eq!(*host.text.lock(), "I will send the report", "only shown");
+    // Words that aren't in the box are never sent.
+    assert_eq!(engine.suggest_ending("something else entirely".into()).unwrap(), None);
+
+    let host = FakeHost::new(FieldKind::Password);
+    let engine = engine_with_ai(&host, "anything");
+    *host.text.lock() = "my secret words here".into();
+    assert!(engine.suggest_ending("my secret words here".into()).is_err());
 }
 
 #[test]
@@ -1225,4 +1243,50 @@ fn what_hams_wrote_is_not_learned_as_their_typing() {
     let asked = to_cloud.lock().len();
     assert!(!engine.study_if_due(), "they haven't turned it on");
     assert_eq!(to_cloud.lock().len(), asked);
+}
+
+#[test]
+fn a_meeting_cannot_be_lost_to_the_keyboard() {
+    let host = FakeHost::new(FieldKind::Text);
+    let engine = engine_with_ai(&host, "unused");
+    engine.start_note(true, false);
+    let started = host.wait_for(Phase::Recording);
+    assert_eq!((started.kind, started.meeting), (DictationKind::Note, true));
+
+    // The keyboard's ways of ending a dictation leave the meeting recording.
+    engine.cancel();
+    engine.stop();
+    engine.toggle();
+    engine.press(Pad::Dictate);
+    engine.release(Pad::Dictate);
+    let refused = host.wait_for(Phase::Error);
+    assert_eq!(refused.kind, DictationKind::Dictate);
+    assert!(refused.message.unwrap().contains("meeting"));
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(host.mic_open.load(Ordering::SeqCst), "still recording");
+
+    engine.finish_note();
+    let done = host.wait_for(Phase::Done);
+    assert_eq!(done.kind, DictationKind::Note);
+    let notes: serde_json::Value = serde_json::from_str(&engine.notes_json(String::new()).unwrap()).unwrap();
+    assert_eq!(notes.as_array().unwrap().len(), 1);
+    assert_eq!(notes[0]["kind"], "meeting");
+    assert_eq!(*host.text.lock(), "", "nothing was typed anywhere");
+}
+
+#[test]
+fn a_discarded_meeting_keeps_nothing_and_dictation_works_again() {
+    let host = FakeHost::new(FieldKind::Text);
+    let engine = engine_with_ai(&host, "unused");
+    engine.start_note(true, false);
+    host.wait_for(Phase::Recording);
+    engine.discard_note();
+    let ended = host.wait_for(Phase::Idle);
+    assert_eq!(ended.kind, DictationKind::Note);
+    std::thread::sleep(Duration::from_millis(100));
+    let notes: serde_json::Value = serde_json::from_str(&engine.notes_json(String::new()).unwrap()).unwrap();
+    assert!(notes.as_array().unwrap().is_empty());
+    host.statuses.lock().clear();
+    engine.press(Pad::Dictate);
+    assert_eq!(host.wait_for(Phase::Recording).kind, DictationKind::Dictate);
 }

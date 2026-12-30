@@ -13,6 +13,7 @@ use crate::error::{AppError, AppResult};
 use crate::llm::styles::Style;
 use crate::llm::{self, Backed, LlmClient, Polisher, Task};
 use crate::mystyle;
+use hams_core::voices;
 use crate::notes::{self, NoteOptions};
 use crate::settings::{AiProvider, Settings};
 use crate::state::AppState;
@@ -190,6 +191,52 @@ pub fn note_rename(app: AppHandle, state: State<'_, AppState>, id: i64, title: S
     state.store.rename_note(id, &title)?;
     let _ = app.emit("data-changed", ());
     Ok(())
+}
+
+/// Give a meeting's "Voice 1" a name.
+#[tauri::command]
+pub fn note_rename_speaker(app: AppHandle, state: State<'_, AppState>, id: i64, from: String, to: String) -> AppResult<()> {
+    state.store.rename_speaker(id, &from, &to)?;
+    let _ = app.emit("data-changed", ());
+    Ok(())
+}
+
+/// Whether meetings can be labelled by who speaks.
+#[derive(Clone, Serialize)]
+#[cfg_attr(test, derive(specta::Type))]
+pub struct VoicesStatus {
+    pub installed: bool,
+    pub download_mb: u32,
+}
+
+#[tauri::command]
+pub fn voices_status() -> VoicesStatus {
+    VoicesStatus { installed: voices::installed(), download_mb: voices::DOWNLOAD_MB }
+}
+
+/// The key of the voice models among the downloads, for [`cancel_model_download`].
+const VOICES_DOWNLOAD: &str = "voices";
+
+/// Fetch the two small models that tell voices apart. Progress comes as `model-progress`.
+#[tauri::command]
+pub async fn download_voices(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    {
+        let mut downloads = state.downloads.lock();
+        if downloads.contains_key(VOICES_DOWNLOAD) {
+            return Err(AppError::Model("this model is already downloading".into()));
+        }
+        downloads.insert(VOICES_DOWNLOAD.into(), Arc::clone(&cancel));
+    }
+    let result = voices::download(cancel, |progress| {
+        let _ = app.emit("model-progress", ModelProgress { id: VOICES_DOWNLOAD, progress });
+    })
+    .await;
+    state.downloads.lock().remove(VOICES_DOWNLOAD);
+    match result {
+        Err(error) if models::was_cancelled(&error) => Ok(()),
+        other => other,
+    }
 }
 
 #[tauri::command]

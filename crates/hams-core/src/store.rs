@@ -124,6 +124,11 @@ const MIGRATIONS: &[&str] = &[
         style      TEXT    NOT NULL
     );
     "#,
+    // v6: who spoke in a meeting. The labels the transcript's paragraphs start with,
+    // one per line. Only the names: nothing that describes a voice is ever saved.
+    r#"
+    ALTER TABLE notes ADD COLUMN speakers TEXT NOT NULL DEFAULT '';
+    "#,
 ];
 
 pub fn now_ms() -> i64 {
@@ -224,6 +229,9 @@ pub struct Note {
     pub suggested_project: String,
     /// "mic", or "mic+system" when the computer's audio was recorded too.
     pub audio_sources: String,
+    /// Who spoke in a meeting ("Voice 1", or the name it was given): the transcript's
+    /// paragraphs start with these. Empty when voices weren't told apart.
+    pub speakers: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -616,7 +624,7 @@ impl Store {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(&format!(
             "SELECT n.id, n.created_at, n.duration_ms, n.title, n.transcript, n.summary, n.words,
-                    n.project_id, n.kind, n.suggested_project, n.audio_sources
+                    n.project_id, n.kind, n.suggested_project, n.audio_sources, n.speakers
              FROM notes n {tail}"
         ))?;
         let rows = stmt
@@ -633,6 +641,7 @@ impl Store {
                     kind: r.get(8)?,
                     suggested_project: r.get(9)?,
                     audio_sources: r.get(10)?,
+                    speakers: r.get::<_, String>(11)?.lines().map(str::to_string).collect(),
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -652,19 +661,19 @@ impl Store {
     }
 
     /// The transcript so far of a recording in progress.
-    pub fn update_note_draft(&self, id: i64, transcript: &str, duration_ms: i64) -> AppResult<()> {
+    pub fn update_note_draft(&self, id: i64, transcript: &str, speakers: &[String], duration_ms: i64) -> AppResult<()> {
         self.conn.lock().execute(
-            "UPDATE notes SET transcript = ?2, words = ?3, duration_ms = ?4 WHERE id = ?1 AND status = 'recording'",
-            params![id, transcript, word_count(transcript), duration_ms],
+            "UPDATE notes SET transcript = ?2, words = ?3, duration_ms = ?4, speakers = ?5 WHERE id = ?1 AND status = 'recording'",
+            params![id, transcript, crate::notes::words(transcript, speakers), duration_ms, speakers.join("\n")],
         )?;
         Ok(())
     }
 
-    pub fn finish_note(&self, id: i64, title: &str, transcript: &str, summary: &str, duration_ms: i64, suggested_project: &str) -> AppResult<()> {
+    pub fn finish_note(&self, id: i64, title: &str, transcript: &str, speakers: &[String], summary: &str, duration_ms: i64, suggested_project: &str) -> AppResult<()> {
         let changed = self.conn.lock().execute(
             "UPDATE notes SET title = ?2, transcript = ?3, summary = ?4, words = ?5, duration_ms = ?6,
-                    suggested_project = ?7, status = 'done' WHERE id = ?1",
-            params![id, title, transcript, summary, word_count(transcript), duration_ms, suggested_project],
+                    suggested_project = ?7, speakers = ?8, status = 'done' WHERE id = ?1",
+            params![id, title, transcript, summary, crate::notes::words(transcript, speakers), duration_ms, suggested_project, speakers.join("\n")],
         )?;
         if changed == 0 {
             return Err(crate::error::AppError::Other("the note's row is gone".into()));
@@ -681,7 +690,7 @@ impl Store {
                 self.delete_note(note.id)?;
                 continue;
             }
-            let title = format!("Recovered: {}", crate::notes::fallback_title(&note.transcript));
+            let title = format!("Recovered: {}", crate::notes::fallback_title(&crate::notes::without_labels(&note.transcript, &note.speakers)));
             self.conn.lock().execute("UPDATE notes SET status = 'done', title = ?2 WHERE id = ?1", params![note.id, title])?;
             recovered += 1;
         }
@@ -752,6 +761,18 @@ impl Store {
 
     pub fn rename_note(&self, id: i64, title: &str) -> AppResult<()> {
         self.conn.lock().execute("UPDATE notes SET title = ?2 WHERE id = ?1", params![id, title.trim()])?;
+        Ok(())
+    }
+
+    /// Give a meeting's voice a name. Naming it as another voice joins the two, for when
+    /// one person was taken for two. The summary's mentions are renamed with it.
+    pub fn rename_speaker(&self, id: i64, from: &str, to: &str) -> AppResult<()> {
+        let Some(note) = self.note(id)? else { return Ok(()) };
+        let renamed = crate::notes::rename_speaker(&note, from, to)?;
+        self.conn.lock().execute(
+            "UPDATE notes SET transcript = ?2, summary = ?3, speakers = ?4, words = ?5 WHERE id = ?1",
+            params![id, renamed.transcript, renamed.summary, renamed.speakers.join("\n"), crate::notes::words(&renamed.transcript, &renamed.speakers)],
+        )?;
         Ok(())
     }
 
@@ -949,13 +970,14 @@ impl Store {
             .collect::<Result<Vec<_>, _>>()?;
         let notes = conn
             .prepare(
-                "SELECT created_at, duration_ms, title, transcript, summary, kind FROM notes
+                "SELECT created_at, duration_ms, title, transcript, summary, kind, speakers FROM notes
                  WHERE status = 'done' ORDER BY created_at",
             )?
             .query_map([], |r| {
                 Ok(serde_json::json!({
                     "created_at": r.get::<_, i64>(0)?, "duration_ms": r.get::<_, i64>(1)?, "title": r.get::<_, String>(2)?,
                     "transcript": r.get::<_, String>(3)?, "summary": r.get::<_, String>(4)?, "kind": r.get::<_, String>(5)?,
+                    "speakers": r.get::<_, String>(6)?,
                 }))
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -1014,9 +1036,9 @@ impl Store {
             }
             let kind = if n.kind.is_empty() { "voice" } else { n.kind.as_str() };
             tx.execute(
-                "INSERT INTO notes(created_at, duration_ms, title, transcript, summary, words, kind)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![n.created_at, n.duration_ms, n.title, n.transcript, n.summary, word_count(&n.transcript), kind],
+                "INSERT INTO notes(created_at, duration_ms, title, transcript, summary, words, kind, speakers)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![n.created_at, n.duration_ms, n.title, n.transcript, n.summary, crate::notes::words(&n.transcript, &n.speakers.lines().map(String::from).collect::<Vec<_>>()), kind, n.speakers],
             )?;
             out.notes += 1;
         }
@@ -1207,6 +1229,9 @@ struct BackupNote {
     summary: String,
     #[serde(default)]
     kind: String,
+    /// Newline-separated, as stored.
+    #[serde(default)]
+    speakers: String,
 }
 
 #[derive(Deserialize)]
@@ -1348,7 +1373,7 @@ mod tests {
     fn a_recording_cut_short_is_recovered() {
         let store = Store::open_in_memory().unwrap();
         let kept = store.start_note(true, Some(999), "mic").unwrap();
-        store.update_note_draft(kept, "we agreed to ship", 30_000).unwrap();
+        store.update_note_draft(kept, "we agreed to ship", &[], 30_000).unwrap();
         store.start_note(false, None, "mic").unwrap(); // nothing was said yet
         assert!(store.notes("").unwrap().is_empty(), "drafts aren't listed");
         assert_eq!(store.recover_note_drafts().unwrap(), 1);
@@ -1495,7 +1520,8 @@ mod tests {
                 old.set_pinned(id, true).unwrap();
             }
         }
-        old.add_note("Standup", "We shipped it", "Shipped", 5000).unwrap();
+        let note = old.add_note("Standup", "Voice 1: we shipped it", "Shipped", 5000).unwrap();
+        old.conn.lock().execute("UPDATE notes SET speakers = 'Voice 1' WHERE id = ?1", [note]).unwrap();
         old.upsert_dictionary("Hams", Some("Hams"), "user").unwrap();
         old.upsert_snippet("addr", "1 Main Street").unwrap();
         let file = old.backup().unwrap();
@@ -1506,7 +1532,8 @@ mod tests {
         assert_eq!(fresh.stats().unwrap().current_streak, 3, "the streak is counted from the restored dictations");
         let newest = fresh.recent_history(1).unwrap().remove(0);
         assert_eq!((newest.style.as_str(), newest.app.as_str(), newest.raw.as_str(), newest.pinned), ("casual", "Mail", "send the notes to anna", true));
-        assert_eq!(fresh.notes("").unwrap().len(), 1);
+        let notes = fresh.notes("").unwrap();
+        assert_eq!((notes.len(), notes[0].speakers.clone(), notes[0].words), (1, vec!["Voice 1".to_string()], 3));
         assert_eq!(fresh.snippets().unwrap()[0].expansion, "1 Main Street");
     }
 

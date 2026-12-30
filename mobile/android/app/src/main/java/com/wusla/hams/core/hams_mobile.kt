@@ -690,12 +690,15 @@ internal interface UniffiCallbackInterfaceHostMethod11 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`text`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceHostMethod12 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+    fun callback(`uniffiHandle`: Long,`text`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceHostMethod13 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceHostMethod14 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceHostMethod15 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`level`: Byte,`message`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceSecretVaultMethod0 : com.sun.jna.Callback {
@@ -723,7 +726,7 @@ internal open class UniffiVTableCallbackInterfaceDownloadListener(
     }
 
 }
-@Structure.FieldOrder("uniffiFree", "uniffiClone", "micStart", "micStop", "field", "textBeforeCursor", "selectedText", "fieldText", "commit", "deleteBeforeCursor", "copy", "onStatus", "onLevel", "onPartial", "onDataChanged", "onAccountChanged", "log")
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "micStart", "micStop", "field", "textBeforeCursor", "selectedText", "fieldText", "commit", "deleteBeforeCursor", "copy", "onStatus", "onLevel", "onPartial", "onNoteProgress", "onDataChanged", "onAccountChanged", "log")
 internal open class UniffiVTableCallbackInterfaceHost(
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
     @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
@@ -739,9 +742,10 @@ internal open class UniffiVTableCallbackInterfaceHost(
     @JvmField internal var `onStatus`: UniffiCallbackInterfaceHostMethod9? = null,
     @JvmField internal var `onLevel`: UniffiCallbackInterfaceHostMethod10? = null,
     @JvmField internal var `onPartial`: UniffiCallbackInterfaceHostMethod11? = null,
-    @JvmField internal var `onDataChanged`: UniffiCallbackInterfaceHostMethod12? = null,
-    @JvmField internal var `onAccountChanged`: UniffiCallbackInterfaceHostMethod13? = null,
-    @JvmField internal var `log`: UniffiCallbackInterfaceHostMethod14? = null,
+    @JvmField internal var `onNoteProgress`: UniffiCallbackInterfaceHostMethod12? = null,
+    @JvmField internal var `onDataChanged`: UniffiCallbackInterfaceHostMethod13? = null,
+    @JvmField internal var `onAccountChanged`: UniffiCallbackInterfaceHostMethod14? = null,
+    @JvmField internal var `log`: UniffiCallbackInterfaceHostMethod15? = null,
 ) : Structure() {
     class UniffiByValue(
         `uniffiFree`: UniffiCallbackInterfaceFree? = null,
@@ -758,10 +762,11 @@ internal open class UniffiVTableCallbackInterfaceHost(
         `onStatus`: UniffiCallbackInterfaceHostMethod9? = null,
         `onLevel`: UniffiCallbackInterfaceHostMethod10? = null,
         `onPartial`: UniffiCallbackInterfaceHostMethod11? = null,
-        `onDataChanged`: UniffiCallbackInterfaceHostMethod12? = null,
-        `onAccountChanged`: UniffiCallbackInterfaceHostMethod13? = null,
-        `log`: UniffiCallbackInterfaceHostMethod14? = null,
-    ): UniffiVTableCallbackInterfaceHost(`uniffiFree`,`uniffiClone`,`micStart`,`micStop`,`field`,`textBeforeCursor`,`selectedText`,`fieldText`,`commit`,`deleteBeforeCursor`,`copy`,`onStatus`,`onLevel`,`onPartial`,`onDataChanged`,`onAccountChanged`,`log`,), Structure.ByValue
+        `onNoteProgress`: UniffiCallbackInterfaceHostMethod12? = null,
+        `onDataChanged`: UniffiCallbackInterfaceHostMethod13? = null,
+        `onAccountChanged`: UniffiCallbackInterfaceHostMethod14? = null,
+        `log`: UniffiCallbackInterfaceHostMethod15? = null,
+    ): UniffiVTableCallbackInterfaceHost(`uniffiFree`,`uniffiClone`,`micStart`,`micStop`,`field`,`textBeforeCursor`,`selectedText`,`fieldText`,`commit`,`deleteBeforeCursor`,`copy`,`onStatus`,`onLevel`,`onPartial`,`onNoteProgress`,`onDataChanged`,`onAccountChanged`,`log`,), Structure.ByValue
 
    internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceHost) {
         `uniffiFree` = other.`uniffiFree`
@@ -778,6 +783,7 @@ internal open class UniffiVTableCallbackInterfaceHost(
         `onStatus` = other.`onStatus`
         `onLevel` = other.`onLevel`
         `onPartial` = other.`onPartial`
+        `onNoteProgress` = other.`onNoteProgress`
         `onDataChanged` = other.`onDataChanged`
         `onAccountChanged` = other.`onAccountChanged`
         `log` = other.`log`
@@ -883,7 +889,11 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_dictionary_upsert(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_discard_note(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_download_model(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_download_voices(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_edit_style_guide(
     ): Int
@@ -892,6 +902,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hams_mobile_checksum_method_hamsengine_erase_everything(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_export_data(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_finish_note(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_forget_style(
     ): Int
@@ -930,6 +942,16 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hams_mobile_checksum_method_hamsengine_models_json(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_my_style_json(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_note_delete(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_note_rename(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_note_rename_speaker(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_note_summarize(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_notes_json(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_press(
     ): Int
@@ -989,6 +1011,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_speech_server_json(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_start_note(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_stats_json(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_stop(
@@ -1003,9 +1027,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_styles_json(
     ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_suggest_ending(
+    ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_suggestion_resolve(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_suggestions_json(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_summaries_available(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_sync_style(
     ): Int
@@ -1026,6 +1054,10 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hams_mobile_checksum_method_hamsengine_use_hams_for_style(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_uses_cloud(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_voices_download_mb(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_hamsengine_voices_installed(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_hamsengine_warm_up(
     ): Int
@@ -1052,6 +1084,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_hams_mobile_checksum_method_host_on_level(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_host_on_partial(
+    ): Int
+    external fun uniffi_hams_mobile_checksum_method_host_on_note_progress(
     ): Int
     external fun uniffi_hams_mobile_checksum_method_host_on_data_changed(
     ): Int
@@ -1148,7 +1182,11 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_dictionary_upsert(`ptr`: Long,`term`: RustBuffer.ByValue,`replacement`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_discard_note(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_download_model(`ptr`: Long,`id`: RustBuffer.ByValue,`listener`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_download_voices(`ptr`: Long,`listener`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_edit_style_guide(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1158,6 +1196,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_export_data(`ptr`: Long,`json`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_hams_mobile_fn_method_hamsengine_finish_note(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_forget_style(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_google_client_id(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1195,6 +1235,16 @@ internal object UniffiLib {
     external fun uniffi_hams_mobile_fn_method_hamsengine_models_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_my_style_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_hams_mobile_fn_method_hamsengine_note_delete(`ptr`: Long,`id`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_note_rename(`ptr`: Long,`id`: Long,`title`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_note_rename_speaker(`ptr`: Long,`id`: Long,`from`: RustBuffer.ByValue,`to`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_note_summarize(`ptr`: Long,`id`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_hams_mobile_fn_method_hamsengine_notes_json(`ptr`: Long,`query`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_press(`ptr`: Long,`pad`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1254,6 +1304,8 @@ internal object UniffiLib {
     ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_speech_server_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_hams_mobile_fn_method_hamsengine_start_note(`ptr`: Long,`meeting`: Byte,`labelVoices`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_stats_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_stop(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1268,10 +1320,14 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_styles_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_hams_mobile_fn_method_hamsengine_suggest_ending(`ptr`: Long,`sentence`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_hams_mobile_fn_method_hamsengine_suggestion_resolve(`ptr`: Long,`id`: Long,`approve`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_suggestions_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_hams_mobile_fn_method_hamsengine_summaries_available(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_sync_style(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_test_ai(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1291,6 +1347,10 @@ internal object UniffiLib {
     external fun uniffi_hams_mobile_fn_method_hamsengine_use_hams_for_style(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_hamsengine_uses_cloud(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
+    external fun uniffi_hams_mobile_fn_method_hamsengine_voices_download_mb(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Int
+    external fun uniffi_hams_mobile_fn_method_hamsengine_voices_installed(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_hams_mobile_fn_method_hamsengine_warm_up(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1323,6 +1383,8 @@ internal object UniffiLib {
     external fun uniffi_hams_mobile_fn_method_host_on_level(`ptr`: Long,`level`: Float,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_host_on_partial(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_hams_mobile_fn_method_host_on_note_progress(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_hams_mobile_fn_method_host_on_data_changed(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1520,7 +1582,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_can_write_mine() and 0xFFFF) != 17088) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_cancel() and 0xFFFF) != 42416) {
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_cancel() and 0xFFFF) != 40477) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_cloud_usage_json() and 0xFFFF) != 48642) {
@@ -1541,7 +1603,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_dictionary_upsert() and 0xFFFF) != 34911) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_discard_note() and 0xFFFF) != 16086) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_download_model() and 0xFFFF) != 48724) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_download_voices() and 0xFFFF) != 27440) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_edit_style_guide() and 0xFFFF) != 54001) {
@@ -1554,6 +1622,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_export_data() and 0xFFFF) != 38243) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_finish_note() and 0xFFFF) != 31717) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_forget_style() and 0xFFFF) != 24190) {
@@ -1611,6 +1682,21 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_my_style_json() and 0xFFFF) != 14010) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_note_delete() and 0xFFFF) != 50203) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_note_rename() and 0xFFFF) != 53383) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_note_rename_speaker() and 0xFFFF) != 22770) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_note_summarize() and 0xFFFF) != 14030) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_notes_json() and 0xFFFF) != 6743) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_press() and 0xFFFF) != 13682) {
@@ -1700,6 +1786,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_speech_server_json() and 0xFFFF) != 45033) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_start_note() and 0xFFFF) != 18779) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_stats_json() and 0xFFFF) != 27561) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1721,10 +1810,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_styles_json() and 0xFFFF) != 46010) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_suggest_ending() and 0xFFFF) != 30598) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_suggestion_resolve() and 0xFFFF) != 30389) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_suggestions_json() and 0xFFFF) != 196) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_summaries_available() and 0xFFFF) != 59579) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_sync_style() and 0xFFFF) != 23349) {
@@ -1755,6 +1850,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_uses_cloud() and 0xFFFF) != 60834) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_voices_download_mb() and 0xFFFF) != 64365) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_voices_installed() and 0xFFFF) != 30962) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_hamsengine_warm_up() and 0xFFFF) != 16993) {
@@ -1796,13 +1897,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_hams_mobile_checksum_method_host_on_partial() and 0xFFFF) != 28846) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_hams_mobile_checksum_method_host_on_data_changed() and 0xFFFF) != 55281) {
+    if ((lib.uniffi_hams_mobile_checksum_method_host_on_note_progress() and 0xFFFF) != 61858) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_hams_mobile_checksum_method_host_on_account_changed() and 0xFFFF) != 40957) {
+    if ((lib.uniffi_hams_mobile_checksum_method_host_on_data_changed() and 0xFFFF) != 59239) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_hams_mobile_checksum_method_host_log() and 0xFFFF) != 56191) {
+    if ((lib.uniffi_hams_mobile_checksum_method_host_on_account_changed() and 0xFFFF) != 51570) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_hams_mobile_checksum_method_host_log() and 0xFFFF) != 47366) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_hams_mobile_checksum_method_secretvault_get() and 0xFFFF) != 53562) {
@@ -2751,7 +2855,8 @@ public interface HamsEngineInterface {
     fun `canWriteMine`(): kotlin.Boolean
     
     /**
-     * Throw the current recording away.
+     * Throw the current recording away. Never a meeting or voice note: a stray swipe on
+     * the keyboard must not lose an hour (`discard_note`).
      */
     fun `cancel`()
     
@@ -2778,9 +2883,19 @@ public interface HamsEngineInterface {
     fun `dictionaryUpsert`(`term`: kotlin.String, `replacement`: kotlin.String?)
     
     /**
+     * Stop the meeting and keep nothing of it.
+     */
+    fun `discardNote`()
+    
+    /**
      * Blocking (network). Download a model; resumes an interrupted download.
      */
     fun `downloadModel`(`id`: kotlin.String, `listener`: DownloadListener)
+    
+    /**
+     * Blocking (network). Download them; resumes an interrupted download.
+     */
+    fun `downloadVoices`(`listener`: DownloadListener)
     
     /**
      * Blocking (disk). The person's own edit of the guide; empty removes it.
@@ -2803,6 +2918,11 @@ public interface HamsEngineInterface {
      * Everything Hams keeps of what the person said or wrote, as a Markdown or JSON file's text.
      */
     fun `exportData`(`json`: kotlin.Boolean): kotlin.String
+    
+    /**
+     * Stop the meeting and write it up.
+     */
+    fun `finishNote`()
     
     /**
      * Blocking (disk). Forget how the person writes: the kept messages, the numbers and the
@@ -2893,6 +3013,26 @@ public interface HamsEngineInterface {
      * JSON `StyleView`: how far the learning is, the guide and the numbers, and what to offer.
      */
     fun `myStyleJson`(): kotlin.String
+    
+    fun `noteDelete`(`id`: kotlin.Long)
+    
+    fun `noteRename`(`id`: kotlin.Long, `title`: kotlin.String)
+    
+    /**
+     * Give a meeting's "Voice 1" a name. Naming it as another voice joins the two.
+     */
+    fun `noteRenameSpeaker`(`id`: kotlin.Long, `from`: kotlin.String, `to`: kotlin.String)
+    
+    /**
+     * Blocking (network). Write a note's summary again, or for the first time.
+     */
+    fun `noteSummarize`(`id`: kotlin.Long)
+    
+    /**
+     * JSON array of notes, newest first: `{id, created_at, duration_ms, title, transcript,
+     * summary, words, kind, speakers, …}`.
+     */
+    fun `notesJson`(`query`: kotlin.String): kotlin.String
     
     /**
      * The mic pad went down. Hold to talk; tap twice quickly for hands-free.
@@ -3059,6 +3199,12 @@ public interface HamsEngineInterface {
     fun `speechServerJson`(): kotlin.String
     
     /**
+     * Start recording a meeting or a voice note. It goes on until `finish_note`, and is
+     * saved as it goes. `label_voices` marks who says what, where the models are here.
+     */
+    fun `startNote`(`meeting`: kotlin.Boolean, `labelVoices`: kotlin.Boolean)
+    
+    /**
      * JSON `Stats`.
      */
     fun `statsJson`(): kotlin.String
@@ -3098,9 +3244,20 @@ public interface HamsEngineInterface {
      */
     fun `stylesJson`(): kotlin.String
     
+    /**
+     * Blocking (calls the AI). How the unfinished sentence at the cursor might end, to show
+     * before anything is added. Nothing when there is no good guess.
+     */
+    fun `suggestEnding`(`sentence`: kotlin.String): kotlin.String?
+    
     fun `suggestionResolve`(`id`: kotlin.Long, `approve`: kotlin.Boolean)
     
     fun `suggestionsJson`(): kotlin.String
+    
+    /**
+     * Whether there is an AI to write summaries.
+     */
+    fun `summariesAvailable`(): kotlin.Boolean
     
     /**
      * Blocking (network). Bring this phone and the account to the same style. Returns whether
@@ -3155,6 +3312,13 @@ public interface HamsEngineInterface {
      * the word meters. Speech on the phone and a person's own AI never count.
      */
     fun `usesCloud`(): kotlin.Boolean
+    
+    fun `voicesDownloadMb`(): kotlin.UInt
+    
+    /**
+     * Whether the two small models that tell voices apart are on this phone.
+     */
+    fun `voicesInstalled`(): kotlin.Boolean
     
     /**
      * Load the speech model in the background so the first dictation is fast.
@@ -3560,7 +3724,8 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 
     
     /**
-     * Throw the current recording away.
+     * Throw the current recording away. Never a meeting or voice note: a stray swipe on
+     * the keyboard must not lose an hour (`discard_note`).
      */override fun `cancel`()
         = 
     callWithHandle {
@@ -3672,6 +3837,21 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 
     
     /**
+     * Stop the meeting and keep nothing of it.
+     */override fun `discardNote`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_discard_note(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
      * Blocking (network). Download a model; resumes an interrupted download.
      */
     @Throws(HamsException::class)override fun `downloadModel`(`id`: kotlin.String, `listener`: DownloadListener)
@@ -3682,6 +3862,23 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
         it,
         
         FfiConverterString.lower(`id`),
+        FfiConverterTypeDownloadListener.lower(`listener`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Blocking (network). Download them; resumes an interrupted download.
+     */
+    @Throws(HamsException::class)override fun `downloadVoices`(`listener`: DownloadListener)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_download_voices(
+        it,
+        
         FfiConverterTypeDownloadListener.lower(`listener`),_status)
 }
     }
@@ -3756,6 +3953,21 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
     }
     )
     }
+    
+
+    
+    /**
+     * Stop the meeting and write it up.
+     */override fun `finishNote`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_finish_note(
+        it,
+        _status)
+}
+    }
+    
     
 
     
@@ -4068,6 +4280,90 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
     UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_my_style_json(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(HamsException::class)override fun `noteDelete`(`id`: kotlin.Long)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_note_delete(
+        it,
+        
+        FfiConverterLong.lower(`id`),_status)
+}
+    }
+    
+    
+
+    
+    @Throws(HamsException::class)override fun `noteRename`(`id`: kotlin.Long, `title`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_note_rename(
+        it,
+        
+        FfiConverterLong.lower(`id`),
+        FfiConverterString.lower(`title`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Give a meeting's "Voice 1" a name. Naming it as another voice joins the two.
+     */
+    @Throws(HamsException::class)override fun `noteRenameSpeaker`(`id`: kotlin.Long, `from`: kotlin.String, `to`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_note_rename_speaker(
+        it,
+        
+        FfiConverterLong.lower(`id`),
+        FfiConverterString.lower(`from`),
+        FfiConverterString.lower(`to`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Blocking (network). Write a note's summary again, or for the first time.
+     */
+    @Throws(HamsException::class)override fun `noteSummarize`(`id`: kotlin.Long)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_note_summarize(
+        it,
+        
+        FfiConverterLong.lower(`id`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * JSON array of notes, newest first: `{id, created_at, duration_ms, title, transcript,
+     * summary, words, kind, speakers, …}`.
+     */
+    @Throws(HamsException::class)override fun `notesJson`(`query`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_notes_json(
+        it,
+        
+        FfiConverterString.lower(`query`),_status)
 }
     }
     )
@@ -4585,6 +4881,24 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
 
     
     /**
+     * Start recording a meeting or a voice note. It goes on until `finish_note`, and is
+     * saved as it goes. `label_voices` marks who says what, where the models are here.
+     */override fun `startNote`(`meeting`: kotlin.Boolean, `labelVoices`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_start_note(
+        it,
+        
+        FfiConverterBoolean.lower(`meeting`),
+        FfiConverterBoolean.lower(`labelVoices`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * JSON `Stats`.
      */
     @Throws(HamsException::class)override fun `statsJson`(): kotlin.String {
@@ -4705,6 +5019,25 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
     
 
     
+    /**
+     * Blocking (calls the AI). How the unfinished sentence at the cursor might end, to show
+     * before anything is added. Nothing when there is no good guess.
+     */
+    @Throws(HamsException::class)override fun `suggestEnding`(`sentence`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HamsException) { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_suggest_ending(
+        it,
+        
+        FfiConverterString.lower(`sentence`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(HamsException::class)override fun `suggestionResolve`(`id`: kotlin.Long, `approve`: kotlin.Boolean)
         = 
     callWithHandle {
@@ -4725,6 +5058,22 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
     callWithHandle {
     uniffiRustCallWithError(HamsException) { _status ->
     UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_suggestions_json(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Whether there is an AI to write summaries.
+     */override fun `summariesAvailable`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_summaries_available(
         it,
         _status)
 }
@@ -4894,6 +5243,35 @@ open class HamsEngine: Disposable, AutoCloseable, HamsEngineInterface
     callWithHandle {
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_uses_cloud(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    override fun `voicesDownloadMb`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_voices_download_mb(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Whether the two small models that tell voices apart are on this phone.
+     */override fun `voicesInstalled`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_hamsengine_voices_installed(
         it,
         _status)
 }
@@ -5108,6 +5486,11 @@ public interface Host {
      * Live preview text while recording (when enabled).
      */
     fun `onPartial`(`text`: kotlin.String)
+    
+    /**
+     * The transcript so far of the meeting or voice note being recorded.
+     */
+    fun `onNoteProgress`(`text`: kotlin.String)
     
     /**
      * History, the dictionary or settings changed.
@@ -5422,6 +5805,22 @@ open class HostImpl: Disposable, AutoCloseable, Host
 
     
     /**
+     * The transcript so far of the meeting or voice note being recorded.
+     */override fun `onNoteProgress`(`text`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_hams_mobile_fn_method_host_on_note_progress(
+        it,
+        
+        FfiConverterString.lower(`text`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * History, the dictionary or settings changed.
      */override fun `onDataChanged`()
         = 
@@ -5626,7 +6025,19 @@ internal object uniffiCallbackInterfaceHost {
             uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
         }
     }
-    internal object `onDataChanged`: UniffiCallbackInterfaceHostMethod12 {
+    internal object `onNoteProgress`: UniffiCallbackInterfaceHostMethod12 {
+        override fun callback(`uniffiHandle`: Long,`text`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeHost.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onNoteProgress`(
+                    FfiConverterString.lift(`text`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `onDataChanged`: UniffiCallbackInterfaceHostMethod13 {
         override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeHost.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -5637,7 +6048,7 @@ internal object uniffiCallbackInterfaceHost {
             uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
         }
     }
-    internal object `onAccountChanged`: UniffiCallbackInterfaceHostMethod13 {
+    internal object `onAccountChanged`: UniffiCallbackInterfaceHostMethod14 {
         override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeHost.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -5648,7 +6059,7 @@ internal object uniffiCallbackInterfaceHost {
             uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
         }
     }
-    internal object `log`: UniffiCallbackInterfaceHostMethod14 {
+    internal object `log`: UniffiCallbackInterfaceHostMethod15 {
         override fun callback(`uniffiHandle`: Long,`level`: Byte,`message`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeHost.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -5689,6 +6100,7 @@ internal object uniffiCallbackInterfaceHost {
         `onStatus`,
         `onLevel`,
         `onPartial`,
+        `onNoteProgress`,
         `onDataChanged`,
         `onAccountChanged`,
         `log`,
@@ -6259,6 +6671,11 @@ data class DictationStatus (
      * On an error: the recording is still here, and `retry()` would send it once more.
      */
     var `canRetry`: kotlin.Boolean
+    , 
+    /**
+     * The note being recorded or written is a meeting.
+     */
+    var `meeting`: kotlin.Boolean
     
 ){
     
@@ -6284,6 +6701,7 @@ public object FfiConverterTypeDictationStatus: FfiConverterRustBuffer<DictationS
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -6296,7 +6714,8 @@ public object FfiConverterTypeDictationStatus: FfiConverterRustBuffer<DictationS
             FfiConverterOptionalString.allocationSize(value.`text`) +
             FfiConverterOptionalString.allocationSize(value.`app`) +
             FfiConverterBoolean.allocationSize(value.`preview`) +
-            FfiConverterBoolean.allocationSize(value.`canRetry`)
+            FfiConverterBoolean.allocationSize(value.`canRetry`) +
+            FfiConverterBoolean.allocationSize(value.`meeting`)
     )
 
     override fun write(value: DictationStatus, buf: ByteBuffer) {
@@ -6309,6 +6728,7 @@ public object FfiConverterTypeDictationStatus: FfiConverterRustBuffer<DictationS
             FfiConverterOptionalString.write(value.`app`, buf)
             FfiConverterBoolean.write(value.`preview`, buf)
             FfiConverterBoolean.write(value.`canRetry`, buf)
+            FfiConverterBoolean.write(value.`meeting`, buf)
     }
 }
 

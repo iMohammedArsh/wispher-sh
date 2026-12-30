@@ -39,6 +39,8 @@ internal fun ToolsPanel(
     groups: List<Tools.Group>,
     /** The rewrite that can still be undone: its button says so. */
     changed: BoxAction?,
+    /** Whether sentence endings are suggested: that button says on or off. */
+    endings: Boolean,
     onPick: (Tools.Tool) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -76,7 +78,12 @@ internal fun ToolsPanel(
                         ) {
                             HamsIcon(if (undo) R.drawable.ic_undo else icon(tool), tint = c.text, size = 20.dp)
                             Spacer(Modifier.height(2.dp))
-                            Text(if (undo) "Undo ${tool.label}" else tool.label, style = HamsType.label, color = c.text, maxLines = 1)
+                            val label = when {
+                                undo -> "Undo ${tool.label}"
+                                tool == Tools.Tool.ENDINGS -> if (endings) "Endings on" else "Endings off"
+                                else -> tool.label
+                            }
+                            Text(label, style = HamsType.label, color = c.text, maxLines = 1)
                         }
                     }
                 }
@@ -95,5 +102,6 @@ private fun icon(tool: Tools.Tool): Int = when (tool) {
     Tools.Tool.SAVED -> R.drawable.ic_book
     Tools.Tool.LANGUAGES -> R.drawable.ic_globe
     Tools.Tool.EMOJI -> R.drawable.ic_emoji
+    Tools.Tool.ENDINGS -> R.drawable.ic_sparkle
     Tools.Tool.SETTINGS -> R.drawable.ic_styles
 }

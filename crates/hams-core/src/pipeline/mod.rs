@@ -69,7 +69,7 @@ pub(crate) async fn process_note(deps: &Deps, job: Job, note: ChunkTask) {
     deps.ui.status(&status(Phase::Transcribing));
 
     let _ = note.stop.send(true);
-    let Chunks { texts: mut chunks, language, audio_ms, mut lost, by_pause, .. } = note.chunks.await.unwrap_or_default();
+    let Chunks { texts: mut chunks, language, audio_ms, mut lost, by_pause, meeting, mut prints, .. } = note.chunks.await.unwrap_or_default();
     let recorder = Arc::clone(&deps.recorder);
     let rest = match blocking(move || recorder.stop()).await {
         Ok(rest) => rest,
@@ -92,28 +92,50 @@ pub(crate) async fn process_note(deps: &Deps, job: Job, note: ChunkTask) {
         if let Some(language) = language {
             request.language = language;
         }
-        let (stt, samples, length) = (Arc::clone(&deps.stt), rest.samples, rest.duration_ms);
-        match blocking(move || transcribe_twice(stt.as_ref(), &samples, &request)).await {
-            Ok(heard) => {
-                let options = text::Options { voice_commands: settings.voice_commands, remove_fillers: settings.remove_fillers };
-                let text = text::clean(&heard, &options);
-                if !text.is_empty() {
-                    chunks.push(text);
+        let (stt, length) = (Arc::clone(&deps.stt), rest.duration_ms);
+        let voices = meeting.clone();
+        // The end of the recording, turn by turn where voices are told apart.
+        let heard = blocking(move || {
+            Ok(match voices.and_then(|m| hear_turns(&m, stt.as_ref(), &rest, &request)) {
+                Some(turns) => turns,
+                None => vec![Spoken { prints: Vec::new(), heard: transcribe_twice(stt.as_ref(), &rest.samples, &request), at_ms: 0, length_ms: length }],
+            })
+        })
+        .await
+        .unwrap_or_default();
+        let options = text::Options { voice_commands: settings.voice_commands, remove_fillers: settings.remove_fillers };
+        for spoken in heard {
+            match spoken.heard {
+                Ok(heard) => {
+                    let text = text::clean(&heard, &options);
+                    if !text.is_empty() {
+                        chunks.push(text);
+                        prints.push(spoken.prints);
+                    }
                 }
-            }
-            Err(error) if chunks.is_empty() => {
-                discard();
-                return deps.ui.status(&Status { message: Some(error.user_message()), ..status(Phase::Error) });
-            }
-            Err(error) => {
-                tracing::warn!("The end of a voice note couldn't be transcribed: {error}");
-                lost = true;
-                chunks.push(notes::lost_marker(audio_ms, length));
+                Err(error) if chunks.is_empty() => {
+                    discard();
+                    return deps.ui.status(&Status { message: Some(error.user_message()), ..status(Phase::Error) });
+                }
+                Err(error) => {
+                    tracing::warn!("The end of a voice note couldn't be transcribed: {error}");
+                    lost = true;
+                    chunks.push(notes::lost_marker(audio_ms + spoken.at_ms, spoken.length_ms));
+                    prints.push(Vec::new());
+                }
             }
         }
     }
 
-    let transcript = text::apply_replacements(&note_text(&chunks, by_pause), &dictionary);
+    let (transcript, speakers) = match &meeting {
+        Some(meeting) => {
+            let fixed: Vec<String> = chunks.iter().map(|c| text::apply_replacements(c, &dictionary)).collect();
+            meeting_text(&fixed, &prints, &meeting.lock())
+        }
+        None => (text::apply_replacements(&note_text(&chunks, by_pause), &dictionary), Vec::new()),
+    };
+    // The voice prints are done with: only the labels are kept.
+    drop(meeting);
     if transcript.trim().is_empty() {
         discard();
         return deps.ui.status(&Status { message: Some("No speech was heard, so no note was saved.".into()), ..status(Phase::Error) });
@@ -121,13 +143,16 @@ pub(crate) async fn process_note(deps: &Deps, job: Job, note: ChunkTask) {
     deps.ui.note_progress(&transcript);
     // The transcript is safe on disk before the AI is asked anything.
     if let Some(id) = run.id {
-        let _ = deps.store.update_note_draft(id, &transcript, duration_ms);
+        let _ = deps.store.update_note_draft(id, &transcript, &speakers, duration_ms);
     }
 
     let polisher = (deps.polisher)(&settings);
     let mut summary = notes::Summary::default();
     let mut notice = lost.then(|| "Part of the recording couldn't be transcribed. It's marked in the note.".to_string());
-    if polisher.writes_summaries() && store::word_count(&transcript) >= NOTE_SUMMARY_MIN_WORDS {
+    if deps.recorder.lost_audio() {
+        notice = Some("This device couldn't keep up, so some of the recording is missing.".into());
+    }
+    if polisher.writes_summaries() && !polisher.summarizes_only_when_asked() && notes::words(&transcript, &speakers) >= NOTE_SUMMARY_MIN_WORDS {
         deps.ui.status(&status(Phase::Polishing));
         // Only a note the user didn't file gets a project suggested.
         let projects: Option<Vec<String>> = run
@@ -142,7 +167,7 @@ pub(crate) async fn process_note(deps: &Deps, job: Job, note: ChunkTask) {
         }
     }
     if summary.title.is_empty() {
-        summary.title = notes::fallback_title(&transcript);
+        summary.title = notes::fallback_title(&notes::without_labels(&transcript, &speakers));
     }
 
     let store = Arc::clone(&deps.store);
@@ -152,7 +177,7 @@ pub(crate) async fn process_note(deps: &Deps, job: Job, note: ChunkTask) {
             Some(id) => id,
             None => store.start_note(run.options.meeting, run.options.project_id, "mic")?,
         };
-        store.finish_note(id, &summary.title, &saved_transcript, &summary.body, duration_ms, &summary.project)
+        store.finish_note(id, &summary.title, &saved_transcript, &speakers, &summary.body, duration_ms, &summary.project)
     })
     .await;
     match saved {

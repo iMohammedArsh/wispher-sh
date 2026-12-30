@@ -239,6 +239,8 @@ export type NoteOptions_Deserialize = {
 	meeting?: boolean,
 	/**  Also record what the computer plays (the other people on a call). */
 	system_audio?: boolean,
+	/**  Label who said what in a meeting, where the voice models are on this device. */
+	voices?: boolean,
 };
 
 /**  What the user chose when starting a note. */
@@ -248,6 +250,8 @@ export type NoteOptions_Serialize = {
 	meeting: boolean,
 	/**  Also record what the computer plays (the other people on a call). */
 	system_audio: boolean,
+	/**  Label who said what in a meeting, where the voice models are on this device. */
+	voices: boolean,
 };
 
 export type Note_Deserialize = {
@@ -266,6 +270,11 @@ export type Note_Deserialize = {
 	suggested_project: string,
 	/**  "mic", or "mic+system" when the computer's audio was recorded too. */
 	audio_sources: string,
+	/**
+	 *  Who spoke in a meeting ("Voice 1", or the name it was given): the transcript's
+	 *  paragraphs start with these. Empty when voices weren't told apart.
+	 */
+	speakers: string[],
 };
 
 export type Note_Serialize = {
@@ -284,6 +293,11 @@ export type Note_Serialize = {
 	suggested_project: string,
 	/**  "mic", or "mic+system" when the computer's audio was recorded too. */
 	audio_sources: string,
+	/**
+	 *  Who spoke in a meeting ("Voice 1", or the name it was given): the transcript's
+	 *  paragraphs start with these. Empty when voices weren't told apart.
+	 */
+	speakers: string[],
 };
 
 export type Permissions = {
@@ -881,6 +895,12 @@ export type UpdateProgress_Deserialize = {
 export type UpdateProgress_Serialize = {
 	downloaded: number,
 	total: number | null,
+};
+
+/**  Whether meetings can be labelled by who speaks. */
+export type VoicesStatus = {
+	installed: boolean,
+	download_mb: number,
 };
 
 /**  The week that just ended, Saturday to Friday. */
