@@ -288,6 +288,8 @@ function cloudUsageView() {
 // My style: main.html?styleready shows it ready to study, ?styled shows a learned style; otherwise it is still learning.
 let mineGuide: string | null = location.search.includes("styled") ? "Writes short, relaxed messages in small letters, with few full stops. Uses contractions and the odd emoji." : null;
 const mineReady = location.search.includes("styleready") || mineGuide !== null;
+let writing = { work: "", chat: "" };
+
 function myStyleView() {
   return {
     learning: true,
@@ -362,9 +364,11 @@ export function mockCall(command: string, args: Record<string, unknown> = {}): u
       return list.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.created_at - a.created_at).slice(0, Number(args.limit ?? 300));
     }
     case "history_recent": return [...history].sort((a, b) => b.created_at - a.created_at).slice(0, Number(args.limit ?? 5));
+    case "writing_samples": return writing;
+    case "set_writing_samples": writing = args.samples as typeof writing; return;
     case "rewrite_pasted": {
       const text = String(args.text).replaceAll("**", "").replace(/\b(Moreover|Furthermore), /g, "").trim();
-      return new Promise<string>((done) => setTimeout(() => done(args.professional ? text : text.toLowerCase()), 700));
+      return new Promise<string>((done) => setTimeout(() => done(args.work ? text : text.toLowerCase()), 700));
     }
     case "style_try": {
       const said = String(args.text ?? "").replace(/\b(um|uh)\b\s*/g, "").trim();

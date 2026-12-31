@@ -961,6 +961,86 @@ pub fn forget(store: &Store, settings: &SettingsStore) -> AppResult<()> {
     store.set_json(DELETE_KEY, &true)
 }
 
+// ---- their own writing, for Rewrite -----------------------------------------------------------
+
+const WRITING_KEY: &str = "style_writing";
+/// Of each kind. Small enough that it fits the instructions Hams cloud accepts.
+pub const MAX_WRITING_CHARS: usize = 2_500;
+
+/// Things the person typed themselves and saved for Rewrite to copy: one kind for work, one for
+/// chats, because nobody writes to their manager the way they write to a friend. Kept on this
+/// computer; unlike the guide (learned mostly from speech) these show their written words.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(default)]
+pub struct WritingSamples {
+    pub work: String,
+    pub chat: String,
+}
+
+pub fn writing_samples(store: &Store) -> WritingSamples {
+    store.get_json(WRITING_KEY).ok().flatten().unwrap_or_default()
+}
+
+pub fn set_writing_samples(store: &Store, samples: &WritingSamples) -> AppResult<()> {
+    let kept = |text: &str| cut(text.trim(), MAX_WRITING_CHARS).to_string();
+    store.set_json(WRITING_KEY, &WritingSamples { work: kept(&samples.work), chat: kept(&samples.chat) })
+}
+
+// ---- words Hams never adds --------------------------------------------------------------------
+
+/// Ways of calling someone that a learned style picks up from speech and then puts everywhere.
+const NICKNAMES: [&str; 8] = ["bro", "bruh", "brother", "dude", "buddy", "yaar", "machan", "macha"];
+
+/// `reply` without any nickname that `source` doesn't have: "bro" must never arrive in an email
+/// because the person says it to friends.
+pub fn without_added_nicknames(source: &str, reply: &str) -> String {
+    let bare = |word: &str| word.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+    let said: HashSet<String> = source.split_whitespace().map(bare).collect();
+    let added = |word: &str| {
+        let word = bare(word);
+        NICKNAMES.contains(&word.as_str()) && !said.contains(&word)
+    };
+    let lines: Vec<String> = reply
+        .split('\n')
+        .map(|line| {
+            if !line.split_whitespace().any(added) {
+                return line.to_string();
+            }
+            let indent = &line[..line.len() - line.trim_start().len()];
+            let mut words: Vec<String> = Vec::new();
+            let mut capital = false;
+            for word in line.split_whitespace() {
+                if !added(word) {
+                    let mut word = word.to_string();
+                    if std::mem::take(&mut capital) {
+                        let mut chars = word.chars();
+                        word = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
+                    }
+                    words.push(word);
+                    continue;
+                }
+                // "Bro, can you" → "Can you"; "see you bro." → "see you."
+                if words.is_empty() {
+                    capital = word.starts_with(char::is_uppercase);
+                }
+                let tail = &word[word.trim_end_matches(|c: char| !c.is_alphanumeric()).len()..];
+                if let Some(last) = words.last_mut() {
+                    if tail.starts_with(['.', '?', '!', ',']) {
+                        let kept = last.trim_end_matches(',').len();
+                        last.truncate(kept);
+                        if !last.ends_with(['.', '?', '!']) {
+                            last.push_str(tail);
+                        }
+                    }
+                }
+            }
+            format!("{indent}{}", words.join(" "))
+        })
+        .collect();
+    lines.join("\n")
+}
+
 /// Bring this device and the account to the same guide. What was changed here goes up; what
 /// changed on another device comes down. Returns whether this device's guide changed.
 pub async fn sync(store: &Store, settings: &SettingsStore, account: &AccountState) -> AppResult<bool> {

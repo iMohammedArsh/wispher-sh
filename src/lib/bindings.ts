@@ -917,3 +917,30 @@ export type Wrap = {
 	styles: Counted[],
 	languages: LanguageUse[],
 };
+
+/**
+ *  Things the person typed themselves and saved for Rewrite to copy: one kind for work, one for
+ *  chats, because nobody writes to their manager the way they write to a friend. Kept on this
+ *  computer; unlike the guide (learned mostly from speech) these show their written words.
+ */
+export type WritingSamples = WritingSamples_Serialize | WritingSamples_Deserialize;
+
+/**
+ *  Things the person typed themselves and saved for Rewrite to copy: one kind for work, one for
+ *  chats, because nobody writes to their manager the way they write to a friend. Kept on this
+ *  computer; unlike the guide (learned mostly from speech) these show their written words.
+ */
+export type WritingSamples_Deserialize = {
+	work?: string,
+	chat?: string,
+};
+
+/**
+ *  Things the person typed themselves and saved for Rewrite to copy: one kind for work, one for
+ *  chats, because nobody writes to their manager the way they write to a friend. Kept on this
+ *  computer; unlike the guide (learned mostly from speech) these show their written words.
+ */
+export type WritingSamples_Serialize = {
+	work: string,
+	chat: string,
+};

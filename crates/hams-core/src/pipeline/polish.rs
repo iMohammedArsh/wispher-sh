@@ -44,7 +44,10 @@ pub async fn restyle(
         llm::prompts::vet_polish(&cleaned, &reply).map_err(|why| AppError::Polish(why.into()))?;
         llm::facts::check(&cleaned, &reply, style.is_report())
             .map_err(|slip| AppError::Polish(format!("{slip}, so the rewrite wasn't used")))?;
-        reply
+        match style {
+            Style::Mine => crate::mystyle::without_added_nicknames(&cleaned, &reply),
+            _ => reply,
+        }
     } else {
         cleaned
     };

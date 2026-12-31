@@ -4,6 +4,7 @@
 
 use crate::error::{AppError, AppResult};
 use crate::llm::{self, facts, prompts, Polisher, Task};
+use crate::mystyle;
 
 /// The most text one rewrite takes.
 pub const MAX_CHARS: usize = 4_000;
@@ -11,13 +12,24 @@ pub const MAX_CHARS: usize = 4_000;
 /// rewritten a piece at a time.
 const PIECE_CHARS: usize = 1_800;
 
-/// `text` rewritten in `style` (empty when Hams hasn't learned one: plain writing then).
+/// What the rewrite copies.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Voice {
+    /// Something they typed themselves (see `mystyle::WritingSamples`): the best there is.
+    Own(String),
+    /// The learned description of their style, for chats only: it was learned from speech.
+    Guide(String),
+    /// Plain writing that fits the kind of message.
+    Plain,
+}
+
+/// `text` (a draft, or rough notes) written in `voice`, as a work message or a chat.
 /// A piece whose numbers or "not"s change is asked for once more, then refused: there is
 /// no half-right answer to send to someone.
 pub async fn pasted(
     text: &str,
-    style: &str,
-    professional: bool,
+    voice: &Voice,
+    work: bool,
     vocabulary: Vec<String>,
     polisher: &dyn Polisher,
 ) -> AppResult<String> {
@@ -28,20 +40,35 @@ pub async fn pasted(
     if text.chars().count() > MAX_CHARS {
         return Err(AppError::Other(format!("That's too long. Rewrite takes up to {MAX_CHARS} characters at a time.")));
     }
-    let style = if latin(&text) { style.to_string() } else { without_latin_phrases(style) };
+    // English examples and quoted words get copied into text in another script.
+    let (style, own_writing) = match voice {
+        Voice::Own(sample) if latin(&text) == latin(sample) => {
+            (format!("<example>{}</example>", prompts::escape(&mystyle::mask(sample.trim()))), true)
+        }
+        Voice::Guide(guide) if latin(&text) => (guide.clone(), false),
+        Voice::Guide(guide) => (without_latin_phrases(guide), false),
+        Voice::Own(_) | Voice::Plain => (String::new(), false),
+    };
+    let listed = list_lines(&text) >= 3;
     let mut out = String::new();
     for (piece, gap) in pieces(&text, PIECE_CHARS) {
         let mut careful = false;
         let written = loop {
             let reply = polisher
                 .run(llm::Request {
-                    task: Task::Rewrite { text: piece.to_string(), professional, careful },
+                    task: Task::Rewrite { text: piece.to_string(), work, own_writing, listed, careful },
                     style_prompt: style.clone(),
                     vocabulary: vocabulary.clone(),
                 })
                 .await?;
             let reply = as_written(piece, without_ai_marks(&plain(&reply)));
+            let mut reply = mystyle::without_added_nicknames(piece, &reply);
+            if work {
+                reply = spelled_for_work(&reply);
+            }
             match check(piece, &reply) {
+                // Lost bullets are asked for again, but aren't worth refusing over.
+                Ok(()) if !careful && lost_layout(piece, &reply) => careful = true,
                 Ok(()) => break reply,
                 Err(_) if !careful => careful = true,
                 Err(why) => return Err(AppError::Other(format!("{why}, so the rewrite wasn't used. Try again."))),
@@ -122,7 +149,50 @@ fn latin(text: &str) -> bool {
 fn without_set_phrases(text: &str) -> String {
     const SET: [&str; 8] =
         ["don't hesitate", "do not hesitate", "not just", "not only", "no need to worry", "no worries", "no problem", "no doubt"];
-    SET.iter().fold(text.to_lowercase().replace('\u{2019}', "'"), |text, phrase| text.replace(phrase, " "))
+    let text = SET.iter().fold(text.to_lowercase().replace('\u{2019}', "'"), |text, phrase| text.replace(phrase, " "));
+    // "Unable to" says what "can't" says.
+    text.replace("unable", "not able")
+}
+
+/// Bulleted and numbered lines.
+fn list_lines(text: &str) -> usize {
+    text.lines()
+        .map(str::trim_start)
+        .filter(|line| {
+            let number = line.trim_start_matches(|c: char| c.is_ascii_digit());
+            line.starts_with("* ") || line.starts_with("- ") || line.starts_with("\u{2022} ")
+                || (number.len() < line.len() && (number.starts_with(". ") || number.starts_with(") ")))
+        })
+        .count()
+}
+
+/// Whether most of the list lines are gone.
+fn lost_layout(source: &str, reply: &str) -> bool {
+    let before = list_lines(source);
+    before >= 3 && list_lines(reply) * 3 < before * 2
+}
+
+/// Chat shorthand that typed notes carry into a work message, whatever the model is told.
+fn spelled_for_work(text: &str) -> String {
+    const FIXES: [(&str, &str); 10] = [
+        ("cant", "can't"), ("dont", "don't"), ("didnt", "didn't"), ("doesnt", "doesn't"), ("isnt", "isn't"),
+        ("im", "I'm"), ("ive", "I've"), ("pls", "please"), ("plz", "please"), ("u", "you"),
+    ];
+    let fix = |word: &str| {
+        let core = word.trim_matches(|c: char| !c.is_alphanumeric());
+        let Some((_, right)) = FIXES.iter().find(|(wrong, _)| core.eq_ignore_ascii_case(wrong)) else { return word.to_string() };
+        // "U.S." is not "you", and neither is the u in "u-turn".
+        let at = word.find(core).unwrap_or(0);
+        if word[at + core.len()..].starts_with(['.', '-']) && word.len() > at + core.len() + 1 {
+            return word.to_string();
+        }
+        let mut right = right.to_string();
+        if core.starts_with(char::is_uppercase) {
+            right[..1].make_ascii_uppercase();
+        }
+        word.replacen(core, &right, 1)
+    };
+    text.split('\n').map(|line| line.split(' ').map(fix).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n")
 }
 
 /// Without the Markdown marks an AI leaves in its text: bold and headings.
@@ -201,6 +271,7 @@ mod tests {
     struct Fake {
         replies: Mutex<Vec<String>>,
         seen: Arc<Mutex<Vec<(String, bool)>>>,
+        styles: Mutex<Vec<(String, bool)>>,
     }
 
     impl Polisher for Fake {
@@ -209,7 +280,8 @@ mod tests {
         }
 
         fn run(&self, request: llm::Request) -> BoxFuture<'static, AppResult<String>> {
-            let Task::Rewrite { text, careful, .. } = request.task else { panic!("only rewrites here") };
+            let Task::Rewrite { text, careful, own_writing, .. } = request.task else { panic!("only rewrites here") };
+            self.styles.lock().unwrap().push((request.style_prompt.clone(), own_writing));
             self.seen.lock().unwrap().push((text.clone(), careful));
             let mut replies = self.replies.lock().unwrap();
             let reply = if replies.is_empty() { text } else { replies.remove(0) };
@@ -222,7 +294,7 @@ mod tests {
     }
 
     async fn rewrite(text: &str, fake: &Fake) -> AppResult<String> {
-        pasted(text, "", false, vec![], fake).await
+        pasted(text, &Voice::Plain, false, vec![], fake).await
     }
 
     #[tokio::test]
@@ -260,6 +332,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_nickname_the_text_doesnt_have_is_never_added() {
+        let fake = fake(&["Hi Sam, bro,\nBro, can you send it, bro? Thanks buddy."]);
+        assert_eq!(rewrite("Hi Sam,\nCan you send it? Thanks.", &fake).await.unwrap(), "Hi Sam,\nCan you send it? Thanks.");
+        assert_eq!(mystyle::without_added_nicknames("ok bro", "okay bro, done"), "okay bro, done");
+    }
+
+    #[tokio::test]
+    async fn their_own_writing_is_sent_as_the_example_with_addresses_hidden() {
+        let fake = fake(&[]);
+        let voice = Voice::Own("Hi, mail me at a@b.com. Cheers".into());
+        pasted("See you Monday.", &voice, true, vec![], &fake).await.unwrap();
+        pasted("أراك غدا", &voice, true, vec![], &fake).await.unwrap();
+        let styles = fake.styles.lock().unwrap();
+        assert_eq!(styles[0], ("<example>Hi, mail me at [email]. Cheers</example>".to_string(), true));
+        // English writing isn't copied into Arabic text.
+        assert_eq!(styles[1], (String::new(), false));
+    }
+
+    #[tokio::test]
+    async fn lost_bullets_are_asked_for_again_but_not_refused() {
+        let list = "- apples\n- pears\n- plums";
+        let fake = fake(&["apples, pears, plums", "apples, pears, plums"]);
+        assert_eq!(rewrite(list, &fake).await.unwrap(), "apples, pears, plums");
+        assert_eq!(fake.seen.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn work_messages_are_spelled_properly_and_chats_left_alone() {
+        let reply = "Cant make it, pls tell u.s. team im out. Thank u.";
+        let at_work = pasted(reply, &Voice::Plain, true, vec![], &fake(&[])).await.unwrap();
+        assert_eq!(at_work, "Can't make it, please tell u.s. team I'm out. Thank you.");
+        assert_eq!(rewrite(reply, &fake(&[])).await.unwrap(), reply);
+    }
+
+    #[tokio::test]
     async fn a_changed_number_is_asked_again_and_then_refused() {
         let once = fake(&["Pay 600 by Friday.", "Pay 500 by Friday."]);
         assert_eq!(rewrite("Please pay 500 by Friday.", &once).await.unwrap(), "Pay 500 by Friday.");
@@ -283,6 +390,12 @@ mod tests {
         let fake = fake(&["Ask me if you have questions."]);
         let text = "Please don\u{2019}t hesitate to ask me, not only now, if you have questions.";
         assert_eq!(rewrite(text, &fake).await.unwrap(), "Ask me if you have questions.");
+    }
+
+    #[tokio::test]
+    async fn unable_to_is_the_same_as_cant() {
+        let fake = fake(&["I am unable to send it."]);
+        assert_eq!(rewrite("I cant send it.", &fake).await.unwrap(), "I am unable to send it.");
     }
 
     #[tokio::test]

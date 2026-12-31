@@ -376,13 +376,14 @@ pub async fn style_try(state: State<'_, AppState>, style: Style, text: String) -
     Ok(RestyleResult { text: restyled.text, polished: restyled.polished })
 }
 
-/// The Rewrite page: pasted text written the way they write. Nothing is saved. Once Hams
-/// knows their style it is written like My style; before that, plainly, by their AI.
+/// The Rewrite page: a draft or rough notes written as a work message or a chat. It copies what
+/// they typed and saved for that kind; without that, chats follow My style and work is plain,
+/// because My style was learned from speech. Nothing is saved.
 #[tauri::command]
-pub async fn rewrite_pasted(state: State<'_, AppState>, text: String, professional: bool) -> AppResult<String> {
+pub async fn rewrite_pasted(state: State<'_, AppState>, text: String, work: bool) -> AppResult<String> {
     let learned = mystyle::guide(&state.settings.get()).is_some();
-    let (settings, polisher) = if learned {
-        restyler(&state, Style::Mine)?
+    let (mut settings, polisher) = if learned {
+        style_ai(&state)?
     } else {
         let settings = mystyle::writing_settings(&state.store, state.settings.get(), backup_ai(&state));
         let polisher = state.polisher_for(&settings);
@@ -391,11 +392,30 @@ pub async fn rewrite_pasted(state: State<'_, AppState>, text: String, profession
     if !polisher.enabled() {
         return Err(AppError::Other("Rewrite needs AI. Choose one in Settings, under AI polish.".into()));
     }
-    let style = if learned { mystyle::guide(&settings).unwrap_or_default() } else { String::new() };
+    let samples = mystyle::writing_samples(&state.store);
+    let own = if work { samples.work } else { samples.chat };
+    let voice = if !own.trim().is_empty() {
+        rewrite::Voice::Own(own)
+    } else if work || !learned {
+        rewrite::Voice::Plain
+    } else {
+        mystyle::add_examples(&state.store, &mut settings);
+        mystyle::guide(&settings).map_or(rewrite::Voice::Plain, rewrite::Voice::Guide)
+    };
     let vocabulary = crate::text::vocabulary(&state.store.dictionary()?);
-    let written = rewrite::pasted(&text, &style, professional, vocabulary, polisher.as_ref()).await?;
+    let written = rewrite::pasted(&text, &voice, work, vocabulary, polisher.as_ref()).await?;
     analytics::track(&settings, &state.store, Event::Used(Feature::Rewrite));
     Ok(written)
+}
+
+#[tauri::command]
+pub fn writing_samples(state: State<AppState>) -> mystyle::WritingSamples {
+    mystyle::writing_samples(&state.store)
+}
+
+#[tauri::command]
+pub fn set_writing_samples(state: State<AppState>, samples: mystyle::WritingSamples) -> AppResult<()> {
+    mystyle::set_writing_samples(&state.store, &samples)
 }
 
 #[tauri::command]

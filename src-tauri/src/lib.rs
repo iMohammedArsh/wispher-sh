@@ -318,6 +318,8 @@ pub fn run() {
             commands::history_restyle,
             commands::style_try,
             commands::rewrite_pasted,
+            commands::writing_samples,
+            commands::set_writing_samples,
             commands::history_pin,
             commands::history_delete,
             commands::history_clear,

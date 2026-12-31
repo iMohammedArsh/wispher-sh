@@ -24,9 +24,13 @@ pub enum Task {
     /// Pasted text written again the way the person writes (see `rewrite`).
     Rewrite {
         text: String,
-        /// Fit for work, whatever their chat style is like.
-        professional: bool,
-        /// Asked a second time, after the first answer changed a number or a "not".
+        /// An email or work message, not a chat.
+        work: bool,
+        /// The style is something they typed themselves, to be copied, not a description.
+        own_writing: bool,
+        /// The text has bullets or numbered lines that must stay.
+        listed: bool,
+        /// Asked a second time, after the first answer changed a number, a "not" or the layout.
         careful: bool,
     },
     /// Command mode: apply a spoken instruction to the selection (or write new text).

@@ -15,7 +15,7 @@ use crate::cloud_usage::CloudUsage;
 use crate::commands::{ModelProgress, RestyleResult, SettingsView, SpeechProbe, SpeechStatus, StyleInfo, VoicesStatus};
 use crate::controller::Status;
 use crate::insights::Wrap;
-use crate::mystyle::StyleView;
+use crate::mystyle::{StyleView, WritingSamples};
 use crate::notes::NoteOptions;
 use crate::platform::Permissions;
 use crate::store::{DictionaryEntry, HistoryItem, Note, Project, Snippet, Stats, Suggestion};
@@ -44,6 +44,7 @@ fn generate() -> String {
         .register::<VoicesStatus>()
         .register::<StyleInfo>()
         .register::<StyleView>()
+        .register::<WritingSamples>()
         .register::<CloudUsage>()
         .register::<Permissions>()
         .register::<RestyleResult>()

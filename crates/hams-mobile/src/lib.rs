@@ -792,7 +792,11 @@ impl HamsEngine {
         analytics::track(&settings, &self.store, analytics::Event::Used(feature));
         let lead = &original[..original.len() - original.trim_start().len()];
         let trail = &original[original.trim_end().len()..];
-        Ok(format!("{lead}{}{trail}", hams_core::text::apply_replacements(reply, &dictionary)))
+        let reply = match action {
+            BoxAction::Mine => hams_core::mystyle::without_added_nicknames(core, reply),
+            _ => reply.to_string(),
+        };
+        Ok(format!("{lead}{}{trail}", hams_core::text::apply_replacements(&reply, &dictionary)))
     }
 
     /// Type `new` where `before` was just taken out (or selected), and remember both for Undo.

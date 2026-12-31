@@ -506,6 +506,7 @@ pub(crate) async fn process(deps: &Deps, job: Job, chunks: Option<ChunkTask>, re
                         // What you said goes to a model, so its reply is checked before it is typed.
                         Ok(text) => match llm::prompts::vet_polish(&cleaned, &text) {
                             Ok(()) => match llm::facts::check(&cleaned, &text, style.is_report()) {
+                                Ok(()) if style == Style::Mine => (crate::mystyle::without_added_nicknames(&cleaned, &text), None),
                                 Ok(()) => (text, None),
                                 Err(slip) => {
                                     // The slip quotes what was said, so only the fact of it is logged.
